@@ -11,6 +11,9 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Added
+- ★ **The Ctrl tap for the TermLens popup is back, as an option.** In the TermLens settings (Settings → Termbases), **TermLens popup key** now offers **Alt+L** (the default, as before), **Ctrl tap** (press and release Ctrl on its own, as in memoQ and Workbench; Alt+L then does nothing) or **Both**. The tap was retired in 18.20.186 because Studio could not tell it from another program's Ctrl shortcut whose letter that program had swallowed, so the popup opened by itself. The tap that comes back is much stricter. It is watched at the lowest level Windows offers, where keys that another program's registered shortcut takes are still visible. Ctrl must be held for 0.3 seconds at most, with no other key, mouse click, scroll wheel or held mouse button with it. Keys a program types for you (text expanders, macros, Supervertaler's own voice commands) never count, and they cancel a tap during or just after them. A Ctrl press right after typing or a click is ignored. The popup opens only after 0.15 seconds with nothing else happening, and only while the same Studio editor window is still in front: never in a dialog or while you type in another program, and never late if Studio was busy. What it still cannot see is a program that hooks the keyboard itself, swallows its own shortcut's letter and then does nothing a keyboard or mouse would. So with a macro or text-expander tool running, Alt+L remains the safer choice, and the setting says so. Alt+L stays registered in Studio whichever option you choose, and Escape closes the popup as before.
+
 ## [18.20.210 / 19.20.210] – 2026-11-26
 
 ### Added

@@ -12,9 +12,12 @@ namespace Supervertaler.Trados
     /// for keyboard-only term selection.
     ///
     /// Alt+L — two keys, because this is used constantly and a three-key
-    /// chord is too slow for it. It replaces the old Ctrl tap, which could not
-    /// be told apart from any other program's Ctrl-modified shortcut and so
-    /// opened the popup unbidden (see TermLensEditorViewPart.Initialize).
+    /// chord is too slow for it. It replaced the Ctrl tap in 186, which could
+    /// not be told apart from another program's Ctrl-modified shortcut and so
+    /// opened the popup unbidden. Since 211 the tap is an opt-in again (TermLens
+    /// settings, "TermLens popup key": Alt+L / Ctrl tap / both; see
+    /// CtrlTapHook). The shortcut stays registered whatever the setting; with
+    /// "Ctrl tap" alone it does nothing.
     ///
     /// Alt+L sits beside Alt+P for TermPicker, the sibling feature. Note that
     /// Alt is the ribbon's KeyTip prefix, so an Alt+letter can collide with a
@@ -33,6 +36,10 @@ namespace Supervertaler.Trados
     {
         protected override void Execute()
         {
+            // "Ctrl tap" only: the key stays registered, so it reaches us, and does nothing.
+            if (global::Supervertaler.Trados.Settings.SettingsService.Current?.PopupOnAltL == false)
+                return;
+
             if (!LicenseManager.Instance.HasTier1Access)
             {
                 LicenseManager.ShowLicenseRequiredMessage();

@@ -27,15 +27,6 @@ namespace Supervertaler.Trados.VoiceControl
         [DllImport("user32.dll")] private static extern IntPtr GetFocus();
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
 
-        /// <summary>
-        /// UTC time of the last synthetic keystroke this executor sent.
-        /// CtrlTapFilter consults this to ignore the Ctrl press/release pairs
-        /// that SendKeys synthesises for Ctrl-modified chords ("zoom in" →
-        /// Ctrl+Alt+PgUp) – without it, the tap detector sees a phantom
-        /// Ctrl tap and pops the TermLens popup after every such command.
-        /// </summary>
-        internal static DateTime LastSyntheticKeystrokeUtc { get; private set; } = DateTime.MinValue;
-
         private readonly Dictionary<string, VoiceCommand> _byPhrase =
             new Dictionary<string, VoiceCommand>(StringComparer.OrdinalIgnoreCase);
         /// <summary>
@@ -364,12 +355,11 @@ namespace Supervertaler.Trados.VoiceControl
                     var keys = ChordToSendKeys(cmd.Action);   // chords keep their colons? no - chords have none
                     if (keys != null)
                     {
-                        // Bracket the send so CtrlTapFilter can ignore the
-                        // synthetic Ctrl press/release pair (message delivery
-                        // can trail SendWait, hence the trailing stamp too).
-                        LastSyntheticKeystrokeUtc = DateTime.UtcNow;
+                        // SendKeys uses SendInput, so Windows marks these keys
+                        // as injected; the opt-in Ctrl tap (CtrlTapDetector)
+                        // ignores them by that flag. Until 211 this was bracketed
+                        // with a timestamp for the old message-filter tap.
                         SendKeys.SendWait(keys);
-                        LastSyntheticKeystrokeUtc = DateTime.UtcNow;
                     }
                 }
             }

@@ -14,9 +14,9 @@ namespace Supervertaler.Trados.Controls
     ///
     /// Lifecycle:
     ///   - Opened via TermLensEditorViewPart.HandleTermLensPopup() – bound to
-    ///     Alt+L (TermLensPopupAction). It was a Ctrl tap until the tap was
-    ///     retired; CtrlTapFilter is still registered, with ctrlTapEnabled:
-    ///     false, for its Escape handling only. (This said "and Ctrl+Alt+G
+    ///     Alt+L (TermLensPopupAction) and, when switched on in the TermLens
+    ///     settings, a Ctrl tap (CtrlTapHook; retired in 186, opt-in since
+    ///     211). (This said "and Ctrl+Alt+G
     ///     (fallback)" until 20.184; Ctrl+Alt+G has been the AutoTagger for
     ///     some time - see
     ///     AutoTagActiveSegmentAction - so the two files each claimed the same
