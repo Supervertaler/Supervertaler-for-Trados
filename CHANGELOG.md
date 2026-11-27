@@ -11,6 +11,9 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Added
+- ★ **TermLens shows the segment's comments, readable at a glance.** Under the terms, each comment is a card with its severity (Error, Warning, Info), the words it is on, its text, author and date; the TermLens popup shows them too. In the pane, click a card to edit it, ✕ to delete it, and 💬 or **+ Add comment** to add one. A segment without comments looks exactly as before.
+
 ## [18.20.210 / 19.20.210] – 2026-11-26
 
 ### Added
