@@ -1205,22 +1205,7 @@ namespace Supervertaler.Trados.Controls
             };
 
             // ✕ remove button (top-right corner)
-            var btnRemove = new Button
-            {
-                Text = "\u00D7", // ×
-                Size = new Size(ChipRemove, ChipRemove),
-                Location = new Point(ChipRemoveLeft, 0),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", UiScale.FontSize(7f), FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(180, 60, 60),
-                Cursor = Cursors.Hand,
-                TabStop = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
-            btnRemove.FlatAppearance.BorderSize = 0;
-            btnRemove.Click += (s, e) => RemoveDocument(doc);
+            var btnRemove = RemoveCorner(() => RemoveDocument(doc));
 
             // Tooltip with filename and size (a PDF has its own, with the choice: DecoratePdfChip)
             if (!_pdfChoices.ContainsKey(doc))
@@ -1334,10 +1319,43 @@ namespace Supervertaler.Trados.Controls
 
         // ─── Chip sizes ───────────────────────────────────────────
 
+        /// <summary>
+        /// The red remove corner of a chip: a Label, not a Button. A flat Button's
+        /// own text padding clipped the × to a "v" in Studio 2026 at 125%, and it
+        /// had no tooltip (211). The glyph is sized to fit its box at every scale
+        /// (the chat PDF test measures it at 125% and 150%).
+        /// </summary>
+        internal Label RemoveCorner(Action remove)
+        {
+            var corner = new Label
+            {
+                Name = "removeCorner",
+                Text = "✕", // ✕
+                AutoSize = false,
+                Size = new Size(ChipRemove, ChipRemove),
+                Location = new Point(ChipRemoveLeft, 0),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", UiScale.FontSize(7.5f), FontStyle.Bold),
+                ForeColor = Color.White,
+                BackColor = Color.FromArgb(180, 60, 60),
+                Cursor = Cursors.Hand,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+            };
+            corner.Click += (s, e) => remove();
+            corner.MouseEnter += (s, e) => corner.BackColor = Color.FromArgb(210, 40, 40);
+            corner.MouseLeave += (s, e) => corner.BackColor = Color.FromArgb(180, 60, 60);
+            _removeTips.SetToolTip(corner, "Remove this attachment");
+            return corner;
+        }
+
+        private readonly ToolTip _removeTips = new ToolTip { InitialDelay = 300 };
+
+
         /// <summary>A chip in the attachment strip, its picture and its remove corner, all scaled together.</summary>
         private static int ChipSize => UiScale.Pixels(54);
         private static int ChipPicture => UiScale.Pixels(48);
-        private static int ChipRemove => UiScale.Pixels(16);
+        private static int ChipRemove => UiScale.Pixels(18);
         /// <summary>The remove corner overlaps the picture's top-right corner, inside the chip.</summary>
         private static int ChipRemoveLeft => ChipPicture - ChipRemove + UiScale.Pixels(2);
         private static int StripMaxHeight => ChipSize + 6;
@@ -1376,22 +1394,7 @@ namespace Supervertaler.Trados.Controls
             }
 
             // ✕ remove button (top-right corner of thumbnail)
-            var btnRemove = new Button
-            {
-                Text = "\u00D7", // ×
-                Size = new Size(ChipRemove, ChipRemove),
-                Location = new Point(ChipRemoveLeft, 0),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", UiScale.FontSize(7f), FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(180, 60, 60),
-                Cursor = Cursors.Hand,
-                TabStop = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
-            btnRemove.FlatAppearance.BorderSize = 0;
-            btnRemove.Click += (s, e) => RemoveImage(attachment);
+            var btnRemove = RemoveCorner(() => RemoveImage(attachment));
 
             // Tooltip with filename
             var tip = new ToolTip();

@@ -325,6 +325,20 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
             if ($chip.Bottom -gt $strip.MaximumSize.Height) { $cut += "$($chip.Tag.FileName): chip below the strip" }
         }
         Check ($cut.Count -eq 0) "at $([int]($factor * 100))%: the remove corner, the badge and the picture fit inside each chip$(if ($cut) { ': ' + ($cut -join '; ') })"
+        # The ✕ itself, measured as WinForms draws it, fits its box; a tooltip says what it does;
+        # it does not overlap the PDF badge (Studio 2026 at 125% showed a clipped "v", 211).
+        $removeTips = F '_removeTips'
+        $bad = @()
+        foreach ($chip in @($strip.Controls)) {
+            $corner = @($chip.Controls) | Where-Object { $_.Name -eq 'removeCorner' }
+            if (-not $corner) { $bad += "$($chip.Tag.FileName): no remove corner"; continue }
+            $glyph = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
+            if ($glyph.Width -gt $corner.ClientSize.Width -or $glyph.Height -gt $corner.ClientSize.Height) { $bad += "$($chip.Tag.FileName): glyph $glyph in $($corner.ClientSize)" }
+            if ($removeTips.GetToolTip($corner) -ne 'Remove this attachment') { $bad += "$($chip.Tag.FileName): tooltip '$($removeTips.GetToolTip($corner))'" }
+            $badge = @($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }
+            if ($badge -and $badge.Bounds.IntersectsWith($corner.Bounds)) { $bad += "$($chip.Tag.FileName): the corner overlaps the badge" }
+        }
+        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner shows a whole ✕ with the tooltip 'Remove this attachment', apart from the badge$(if ($bad) { ': ' + ($bad -join '; ') })"
         $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
     }
     $uiScale.GetProperty('UserFactor').SetValue($null, [single]1.0, $null)
