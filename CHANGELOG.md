@@ -11,6 +11,14 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Added
+- ★ **AI Assistant chat: a PDF goes to the AI as the PDF itself, or as its text only: your choice.** Until now the chat sent only the text it could pull out of a PDF, so the AI never saw its layout, tables, drawings or scanned pages, and a scanned PDF could not be attached at all. Now a PDF goes as the file itself, which Claude, OpenAI, Gemini and OpenRouter read page by page. Click the PDF under the box to choose **Send as text only** instead: much cheaper, and enough when only the words matter. Hover over it to see roughly what each way costs. A model that cannot read PDFs (Grok, Mistral, DeepSeek, Ollama, a custom server) gets the text; a scanned PDF has no text, so for those models the chat says it cannot be sent and why. The PDFs in one message can be 20 MB together.
+
+### Changed
+- **A long chat no longer pays for an attached document again and again.** An attached document (a PDF, Word file or anything else) now goes to the AI with its own question and the next two; after that, the AI is told it was attached earlier, and its own answers about it stay in the chat. Attach it again to ask more about it. Before a question with large attachments goes out, the cost warning says how many tokens the attachments are, roughly what they cost, and that a PDF sent as text only costs much less. Chats saved by earlier versions open and continue as before.
+- **PDF bytes are not kept in the saved chat.** The saved chat keeps each PDF's name and pages, not the file, so it stays small; after Studio restarts, the AI is told that a PDF from before is no longer available.
+- **PDF text is now read with PdfPig instead of iTextSharp.** The plugin no longer includes iTextSharp or BouncyCastle.
+
 ## [18.20.210 / 19.20.210] – 2026-11-26
 
 ### Added

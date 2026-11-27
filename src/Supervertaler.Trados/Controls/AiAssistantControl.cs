@@ -18,7 +18,7 @@ namespace Supervertaler.Trados.Controls
     ///   - Batch Translate: BatchTranslateControl for bulk AI translation
     /// Gear and help buttons float at the top-right, visible on all tabs.
     /// </summary>
-    public class AiAssistantControl : UserControl, IUIControl
+    public partial class AiAssistantControl : UserControl, IUIControl
     {
         // Tab control + floating buttons
         private readonly TabControl _tabControl;
@@ -1112,14 +1112,16 @@ namespace Supervertaler.Trados.Controls
 
         private void AddDocumentFromFile(string filePath)
         {
-            if (_pendingDocuments.Count >= MaxDocuments) return;
+            // A PDF goes as the file, or as its text if the translator chooses (AiAssistantControl.Pdf.cs).
+            if (ChatAttachmentFiles.IsPdf(filePath)) { AddPdfFromFile(filePath); return; }
+            if (_pendingDocuments.Count + _readingPdfs >= MaxDocuments) return;
 
             try
             {
                 var fi = new FileInfo(filePath);
                 if (!fi.Exists) return;
 
-                var extractedText = DocumentTextExtractor.ExtractText(filePath);
+                var extractedText = Supervertaler.Core.ChatDocumentText.ExtractText(filePath);
 
                 var doc = new DocumentAttachment
                 {
@@ -1150,6 +1152,7 @@ namespace Supervertaler.Trados.Controls
         private void RemoveDocument(DocumentAttachment doc)
         {
             _pendingDocuments.Remove(doc);
+            _pdfChoices.Remove(doc);
             RemoveStripItem(doc);
             UpdateAttachmentStripVisibility();
             LayoutInputPanel();
@@ -1198,13 +1201,14 @@ namespace Supervertaler.Trados.Controls
             btnRemove.Click += (s, e) => RemoveDocument(doc);
 
             // Tooltip with filename and size
-            var sizeStr = DocumentTextExtractor.FormatFileSize(doc.FileSize);
+            var sizeStr = ChatDocumentText.FormatFileSize(doc.FileSize);
             var tip = new ToolTip();
             tip.SetToolTip(iconLabel, $"{doc.FileName} ({sizeStr})");
 
             chipPanel.Controls.Add(btnRemove);
             chipPanel.Controls.Add(iconLabel);
             btnRemove.BringToFront();
+            DecoratePdfChip(chipPanel, iconLabel, doc);
 
             _attachmentStrip.Controls.Add(chipPanel);
         }
@@ -1247,6 +1251,7 @@ namespace Supervertaler.Trados.Controls
         {
             _pendingImages.Clear();
             _pendingDocuments.Clear();
+            _pdfChoices.Clear();
             _attachmentStrip.SuspendLayout();
             foreach (Control ctrl in _attachmentStrip.Controls)
                 ctrl.Dispose();
@@ -1354,12 +1359,12 @@ namespace Supervertaler.Trados.Controls
 
             foreach (var file in files)
             {
-                if (DocumentTextExtractor.IsImageFile(file))
+                if (ChatAttachmentFiles.IsImageFile(file))
                 {
                     if (_pendingImages.Count < MaxImages)
                         AddImageFromFile(file);
                 }
-                else if (DocumentTextExtractor.IsDocumentFile(file))
+                else if (ChatAttachmentFiles.IsDocumentFile(file))
                 {
                     if (_pendingDocuments.Count < MaxDocuments)
                         AddDocumentFromFile(file);
@@ -1370,7 +1375,7 @@ namespace Supervertaler.Trados.Controls
         private static bool HasSupportedFiles(string[] files)
         {
             foreach (var f in files)
-                if (DocumentTextExtractor.IsImageFile(f) || DocumentTextExtractor.IsDocumentFile(f))
+                if (ChatAttachmentFiles.IsImageFile(f) || ChatAttachmentFiles.IsDocumentFile(f))
                     return true;
             return false;
         }
@@ -1399,12 +1404,12 @@ namespace Supervertaler.Trados.Controls
                 {
                     foreach (var file in dlg.FileNames)
                     {
-                        if (DocumentTextExtractor.IsImageFile(file))
+                        if (ChatAttachmentFiles.IsImageFile(file))
                         {
                             if (_pendingImages.Count < MaxImages)
                                 AddImageFromFile(file);
                         }
-                        else if (DocumentTextExtractor.IsDocumentFile(file))
+                        else if (ChatAttachmentFiles.IsDocumentFile(file))
                         {
                             if (_pendingDocuments.Count < MaxDocuments)
                                 AddDocumentFromFile(file);
@@ -1434,6 +1439,18 @@ namespace Supervertaler.Trados.Controls
 
             if (!hasText && !hasImages && !hasDocs) return;
 
+            // A PDF still being read, or one this model cannot take: nothing is sent,
+            // what was typed stays in the box, and a notice in the chat says why
+            // (shown only; never saved or sent to the model).
+            var pdfProblem = _readingPdfs > 0
+                ? "The attached PDF is still being read. Send again in a moment."
+                : UnsendablePdfProblem();
+            if (pdfProblem != null)
+            {
+                AddMessage(ChatPrompt.Notice(pdfProblem));
+                return;
+            }
+
             _txtInput.Clear();
 
             // Capture and clear pending images
@@ -1444,7 +1461,7 @@ namespace Supervertaler.Trados.Controls
             // Capture and clear pending documents
             List<DocumentAttachment> documents = null;
             if (hasDocs)
-                documents = new List<DocumentAttachment>(_pendingDocuments);
+                documents = PreparedDocuments();
 
             if (hasImages || hasDocs)
                 ClearAttachments();
@@ -2035,6 +2052,7 @@ namespace Supervertaler.Trados.Controls
         {
             _currentProvider = provider;
             _currentModel = model;
+            RefreshPdfChips();
             _lblStatus.Text = !string.IsNullOrEmpty(provider) && !string.IsNullOrEmpty(model)
                 ? $"{provider} / {model}"
                 : "";

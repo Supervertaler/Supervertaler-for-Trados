@@ -649,28 +649,20 @@ namespace Supervertaler.Trados
                 && (documents == null || documents.Count == 0))
                 return;
 
-            // Prepend document content to the message text for the AI
+            // The documents go with the question as attachments; their text (or
+            // the PDF itself) is put in front of it when it is sent
+            // (ChatAttachments.ForModel), not written into it, so a document can
+            // leave the chat after a few questions (211).
             string displayText = args.DisplayText;
             if (documents != null && documents.Count > 0)
             {
-                var docParts = new System.Text.StringBuilder();
-                foreach (var doc in documents)
-                {
-                    docParts.AppendLine($"[Attached file: {doc.FileName}]");
-                    docParts.AppendLine(doc.ExtractedText);
-                    docParts.AppendLine();
-                }
-
                 // Build display summary (short) for the chat bubble
                 var docNames = new List<string>();
                 foreach (var doc in documents)
-                    docNames.Add($"{doc.FileName} ({DocumentTextExtractor.FormatFileSize(doc.FileSize)})");
+                    docNames.Add($"{doc.FileName} ({ChatDocumentText.FormatFileSize(doc.FileSize)})");
 
                 var displaySummary = string.Join(", ", docNames);
                 var userText = messageText ?? "";
-
-                // Full text sent to AI: document content + user's message
-                messageText = docParts.ToString() + userText;
 
                 // Display text: show short summary instead of full extracted content
                 if (string.IsNullOrEmpty(displayText))
@@ -890,6 +882,15 @@ namespace Supervertaler.Trados
                 return;
             }
 
+            // Each question's documents in front of it: a PDF as the file for a model
+            // that reads PDFs, text as text; a document goes with its question and
+            // the next two, then a note stands in for it. PDFs no longer sent are let
+            // go of in memory.
+            var acceptsPdf = LlmClient.ProviderAcceptsPdf(provider);
+            var attachmentTokens = ChatAttachments.EstimatedTokens(_chatHistory[_chatHistory.Count - 1], provider, model, acceptsPdf);
+            messagesToSend = ChatAttachments.ForModel(messagesToSend, acceptsPdf);
+            ChatAttachments.ForgetRetiredPdfBytes(_chatHistory);
+
             // 6. Show thinking state
             _control.Value.SetThinking(true);
             _chatCts?.Cancel();
@@ -913,24 +914,38 @@ namespace Supervertaler.Trados
 
             // 7. Call LLM async – calculate prompt size for diagnostics
             var promptCharCount = 0;
+            var pdfTokens = 0;
             foreach (var m in capturedMessages)
+            {
                 promptCharCount += m.Content?.Length ?? 0;
+                if (m.HasDocuments)
+                    foreach (var d in m.Documents)
+                        if (d.Data != null) pdfTokens += ChatAttachmentCost.PdfTokens(capturedProvider, capturedModel, d.Pages, d.FileSize);
+            }
             promptCharCount += capturedSystemPrompt?.Length ?? 0;
 
-            // Cost guard: warn if estimated cost exceeds $0.50
-            var estimatedTokens = promptCharCount / 4; // rough: 1 token ≈ 4 chars
+            // Cost guard: warn if estimated cost exceeds $0.50, or when this question's
+            // attachments are large (a PDF is read page by page: thousands of tokens a page).
+            var estimatedTokens = promptCharCount / 4 + pdfTokens; // rough: 1 token ≈ 4 chars
             var estimatedCost = TokenEstimator.EstimateInputCost(capturedModel, estimatedTokens);
             // Not for an AutoPrompt request large enough to have had its own question
             // ("Large document – AutoPrompt"), a moment ago: one box, not two.
             var askedByAutoPrompt = capturedFeature == PromptLogFeature.PromptGeneration
                 && Core.AutoPromptSizeCheck.Asks(TokenEstimator.EstimateTokens(messageText));
-            if (estimatedCost > 0.50m && !askedByAutoPrompt)
+            var bigAttachments = attachmentTokens > ChatAttachmentCost.AskAboveTokens;
+            if ((estimatedCost > 0.50m || bigAttachments) && !askedByAutoPrompt)
             {
                 var costStr = estimatedCost.ToString("F2");
                 var tokenStr = estimatedTokens.ToString("N0");
+                var attachmentLine = attachmentTokens > 0
+                    ? $"Of that, your attachments are {ChatAttachmentCost.Describe(capturedProvider, capturedModel, attachmentTokens)}; " +
+                      $"they go with this question and the next {ChatAttachmentCost.QuestionsPerDocument - 1}.\n" +
+                      "A PDF sent as text only costs much less (click the PDF under the box to choose).\n"
+                    : "";
                 var result = System.Windows.Forms.MessageBox.Show(
                     $"This request will send approximately {tokenStr} tokens to {capturedModel}.\n" +
-                    $"Estimated input cost: ~${costStr}\n\n" +
+                    (TokenEstimator.HasPricing(capturedModel) ? $"Estimated input cost: ~${costStr}\n" : "") +
+                    attachmentLine + "\n" +
                     // Deliberately names no model: this dialog fires for whichever provider
                     // is selected, and the tip used to recommend OpenAI models to users on
                     // Claude, Gemini or Ollama.
@@ -1104,7 +1119,7 @@ namespace Supervertaler.Trados
                 Directory.CreateDirectory(Path.GetDirectoryName(archivePath));
                 var serializer = new DataContractJsonSerializer(typeof(List<ChatMessage>));
                 using (var fs = new FileStream(archivePath, FileMode.Create, FileAccess.Write))
-                    serializer.WriteObject(fs, _chatHistory);
+                    serializer.WriteObject(fs, ChatAttachments.ForSaving(_chatHistory));
             }
             catch { /* archive is best-effort – never block the clear */ }
         }
@@ -16515,7 +16530,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 var path = UserDataPath.ChatHistoryFilePath;
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write))
-                    serializer.WriteObject(fs, _chatHistory);
+                    serializer.WriteObject(fs, ChatAttachments.ForSaving(_chatHistory));
             }
             catch { /* ignore save failures */ }
         }

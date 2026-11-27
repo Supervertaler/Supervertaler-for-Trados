@@ -560,7 +560,7 @@ namespace Supervertaler.Trados.Controls
             };
 
             // Convert markdown to RTF and set content
-            rtb.Rtf = MarkdownToRtf.Convert(valueText);
+            rtb.Rtf = ChatMarkdown.Convert(valueText);
 
             // Auto-size height to content
             // Use GetPositionFromCharIndex to find the bottom of the last character

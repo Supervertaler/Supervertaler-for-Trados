@@ -181,7 +181,12 @@
        "SQLite.Interop.dll"), completely sidestepping the version-fingerprint
        entry-point conflicts. -->
   <ItemGroup>
-    <PackageReference Include="iTextSharp" Version="5.5.13.5" />
+    <!-- PdfPig (Apache-2.0) reads a PDF's text for the chat's "Send as text
+         only" (27 Nov 2026); it replaced iTextSharp, which was AGPL. The official
+         package is "PdfPig": "UglyToad.PdfPig" on nuget.org is a look-alike by
+         someone else and must never be used. The reader itself is core's
+         pdfpig/ChatPdfText.cs, linked below; core takes no packages. -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.0" />
     <!-- The native SQLite engine, pinned above what Microsoft.Data.Sqlite 8.0.0
          asks for: its SQLitePCLRaw 2.1.6 is SQLite 3.41.2, which has
@@ -204,9 +209,15 @@
          versions. Microsoft.Data.Sqlite 8.0.0 needs System.Memory >= 4.5.4
          and System.Buffers >= 4.5.1; pinning to the matching shipped versions
          ensures MSBuild ships the binaries SQLite expects at runtime. -->
-    <PackageReference Include="System.Memory" Version="4.5.5" />
-    <PackageReference Include="System.Buffers" Version="4.5.1" />
-    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.0.0" />
+    <!-- 27 Nov 2026: raised to what PdfPig 0.1.16 asks for (System.Memory 4.6.0,
+         assembly 4.0.2.0). Studio 2024 and 2026 ship 4.0.5.0 and redirect every
+         older request to it, so nothing changes there. Studio 2022 ships 4.0.1.2
+         and redirects only up to that, so PdfPig's request is answered by our
+         copy through AppInitializer's resolver, while Studio and SQLite keep
+         Studio's own. -->
+    <PackageReference Include="System.Memory" Version="4.6.0" />
+    <PackageReference Include="System.Buffers" Version="4.6.0" />
+    <PackageReference Include="System.Runtime.CompilerServices.Unsafe" Version="6.1.0" />
   </ItemGroup>
 
   <!-- SQLitePCLRaw's own targets copy only the x86 and x64 engines for .NET
@@ -362,6 +373,11 @@
        than referenced as a DLL, so nothing new has to be packaged into the
        .sdlplugin or resolved at runtime. See core/README.md. -->
   <Import Project="..\..\core\Supervertaler.Core.props" />
+  <!-- Core's PDF text reader: outside core/src because it needs PdfPig, which
+       core itself does not take. -->
+  <ItemGroup>
+    <Compile Include="..\..\core\pdfpig\ChatPdfText.cs" Link="Core\ChatPdfText.cs" />
+  </ItemGroup>
 
   <!-- SuperVault's index (Lucene.NET), shared with memoQ but opt-in: core/src
        itself takes no NuGet packages. See core/supervault/Supervertaler.SuperVault.props. -->
