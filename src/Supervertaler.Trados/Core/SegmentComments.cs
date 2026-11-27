@@ -201,7 +201,9 @@ namespace Supervertaler.Trados.Core
             string why;
             var pair = Resolve(doc, shown, out var current, out why);
             if (pair == null) return why;
-            return Run(doc, pair, () => doc.UpdateCommentOnSegment(pair, current, text, severity), "changed");
+            return Write(doc, pair, shown, current, "changed",
+                (f, isRange) => StudioCommentNodes.Update(doc, f, text, severity, isRange),
+                () => doc.UpdateCommentOnSegment(pair, current, text, severity));
         }
 
         /// <summary>Deletes one comment. Returns null on success, or why not.</summary>
@@ -210,7 +212,46 @@ namespace Supervertaler.Trados.Core
             string why;
             var pair = Resolve(doc, shown, out var current, out why);
             if (pair == null) return why;
-            return Run(doc, pair, () => doc.DeleteCommentOnSegment(pair, current), "deleted");
+            return Write(doc, pair, shown, current, "deleted",
+                (f, isRange) => StudioCommentNodes.Delete(doc, f, isRange),
+                () => doc.DeleteCommentOnSegment(pair, current));
+        }
+
+        /// <summary>
+        /// Edits or deletes through the comment's own container node, the way
+        /// Studio's Comments pane does (see <see cref="StudioCommentNodes"/>).
+        ///
+        /// <para>Studio's public UpdateCommentOnSegment / DeleteCommentOnSegment
+        /// are used ONLY as a fallback, and only for a comment on the whole target
+        /// segment, the one case they handle: given a comment on some words they
+        /// add an empty whole-segment comment and leave the real one alone (211
+        /// live test, 27 Nov 2026).</para>
+        /// </summary>
+        private static string Write(IStudioDocument doc, ISegmentPair pair, SegmentComment shown, IComment current,
+            string verb, Func<StudioCommentNodes.Found, bool, string> viaNode, Action publicFallback)
+        {
+            string whyNot;
+            var found = StudioCommentNodes.Find(doc, pair, shown, out whyNot);
+            if (found != null)
+            {
+                bool isRange = !(StudioCommentNodes.IsSegmentContainer(doc, found) ?? !shown.IsRange);
+                var levelBefore = SafeLevel(pair);
+                var failure = viaNode(found, isRange);
+                if (failure != null)
+                {
+                    try { DiagnosticLog.WriteAlways("Comments", "comment not " + verb + ": " + failure); } catch { }
+                    return "Studio did not let the comment be " + verb + ": " + failure;
+                }
+                RestoreLevel(doc, pair, levelBefore);
+                return null;
+            }
+
+            if (!shown.OnSource && !shown.IsRange && current != null)
+                return Run(doc, pair, publicFallback, verb);
+
+            try { DiagnosticLog.WriteAlways("Comments", "comment not " + verb + ": " + whyNot); } catch { }
+            return "The comment could not be " + verb + " from TermLens (" + whyNot +
+                   "). Use Studio's Comments pane for this one. Nothing was changed.";
         }
 
         /// <summary>

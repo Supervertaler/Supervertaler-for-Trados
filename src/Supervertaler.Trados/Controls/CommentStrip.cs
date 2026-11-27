@@ -282,7 +282,9 @@ namespace Supervertaler.Trados.Controls
             if (!string.IsNullOrWhiteSpace(c.Author)) parts.Add(c.Author);
             if (c.Date.HasValue) parts.Add(c.Date.Value.ToString("d MMM yyyy HH:mm", System.Globalization.CultureInfo.InvariantCulture));
             if (c.Version != null && c.Version != "1.0") parts.Add("version " + c.Version);
-            if (c.GroupSize > 1) parts.Add(c.PositionInGroup + " of " + c.GroupSize + " on these words");
+            // Studio keeps a comment's versions together on the same words
+            // (IDocumentComment.VersionCount); each version is a card.
+            if (c.GroupSize > 1) parts.Add("version " + c.PositionInGroup + " of " + c.GroupSize);
             return string.Join(" · ", parts);
         }
 

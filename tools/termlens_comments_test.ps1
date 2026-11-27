@@ -133,7 +133,7 @@ function CsType([Type]$t) {
     return 'global::' + $t.FullName.Replace('+', '.')
 }
 $special = @('UpdateCommentOnSegment', 'DeleteCommentOnSegment', 'AddCommentOnSegment', 'AddCommentOnTargetSelection', 'UpdateSegmentPairProperties')
-$specialProps = @('ActiveSegmentPair')
+$specialProps = @('ActiveSegmentPair', 'PropertiesFactory')
 $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('public partial class FakeDocument : ' + (CsType $iface) + ' {')
 foreach ($i in @($iface) + $iface.GetInterfaces()) {
@@ -185,8 +185,79 @@ public partial class FakeDocument
     public ISegmentPair Active;
     public List<string> Calls = new List<string>();
     public string ThrowOnWrite;   // a document Studio will not let us change
+    public static IPropertiesFactory PF;
     ISegmentPair FakeActiveSegmentPair { get { return Active; } }
-    void Write(string what) { if (ThrowOnWrite != null) throw new InvalidOperationException(ThrowOnWrite); Calls.Add(what); }
+    IPropertiesFactory FakePropertiesFactory { get { return PF; } }
+    public void Write(string what) { if (ThrowOnWrite != null) throw new InvalidOperationException(ThrowOnWrite); Calls.Add(what); }
+
+    // What Studio's Document holds (found by name, as the plugin looks for it):
+    // the editor's internal document. Null = a Studio without it.
+    public FakeInternal Internal;
+    internal FakeInternal InternalDocument { get { return Internal; } }
+}
+
+// Studio's internal editor document (ITranslatableDocument), as much of it as the
+// comment code reaches: its bilingual document's node trees and the three
+// comment calls Studio's own Comments pane uses.
+public class FakeInternal
+{
+    public FakeDocument Doc;
+    public FakeInternal(FakeDocument d) { Doc = d; }
+    public FakeBilingual NativeBilingualDocument { get { return new FakeBilingual(Doc); } }
+    static string Texts(ICommentProperties p)
+    {
+        var parts = new List<string>();
+        for (int i = 0; i < p.Count; i++) parts.Add(p.GetItem(i).Text);
+        return string.Join("+", parts.ToArray());
+    }
+    public void UpdateRangeComment(object node, ICommentProperties p) { Doc.Write("internal-range|" + Texts(p)); }
+    public void UpdateSegmentComment(object node, ICommentProperties p) { Doc.Write("internal-segment|" + Texts(p)); }
+    public void DeleteCommentNode(object node) { Doc.Write("internal-delete|" + ((FakeCommentNode)node).CommentMarker.Comments.GetItem(0).Text); }
+}
+public class FakeBilingual
+{
+    FakeDocument Doc;
+    public FakeBilingual(FakeDocument d) { Doc = d; }
+    public FakeSide Source { get { return new FakeSide(Doc, true); } }
+    public FakeSide Target { get { return new FakeSide(Doc, false); } }
+}
+public class FakeSide
+{
+    FakeDocument Doc; bool IsSource;
+    public FakeSide(FakeDocument d, bool src) { Doc = d; IsSource = src; }
+    public object GetSegment(ParagraphUnitId pu, SegmentId seg)
+    {
+        var pair = Doc.Active;
+        if (pair == null || pair.Properties.Id.Id != seg.Id) return null;
+        return FakeNode.Build(IsSource ? (IAbstractMarkupDataContainer)pair.Source : pair.Target);
+    }
+}
+// Studio's editor nodes mirror the markup: containers enumerate their children,
+// a comment container has a CommentMarker.
+public class FakeNode : IEnumerable
+{
+    public List<object> Children = new List<object>();
+    public IEnumerator GetEnumerator() { return Children.GetEnumerator(); }
+    public static FakeNode Build(IAbstractMarkupDataContainer c)
+    {
+        var marker = c as ICommentMarker;
+        var node = marker != null ? new FakeCommentNode(marker) : new FakeNode();
+        foreach (var item in c)
+        {
+            var inner = item as IAbstractMarkupDataContainer;
+            node.Children.Add(inner != null ? (object)Build(inner) : new object());
+        }
+        return node;
+    }
+}
+public class FakeCommentNode : FakeNode
+{
+    public FakeCommentNode(ICommentMarker m) { CommentMarker = m; }
+    public ICommentMarker CommentMarker { get; private set; }
+}
+
+public partial class FakeDocument
+{
     void FakeUpdateCommentOnSegment(ISegmentPair p, IComment c, string text, Severity s) { Write("update|" + c.Text + "|" + text + "|" + s); }
     void FakeDeleteCommentOnSegment(ISegmentPair p, IComment c) { Write("delete|" + c.Text); }
     void FakeAddCommentOnSegment(ISegmentPair p, string text, Severity s) { Write("add-segment|" + text + "|" + s); }
@@ -234,7 +305,24 @@ public static class CommentsTest
         props.ConfirmationLevel = level;
         var s = F.CreateSegment(props); foreach (var i in source) s.Add(i);
         var t = F.CreateSegment(props); foreach (var i in target) t.Add(i);
+        // In a paragraph, as in a real document: the comment code asks for the
+        // segment's paragraph id to find it in Studio's editor.
+        var pu = F.CreateParagraphUnit(LockTypeFlags.Unlocked);
+        pu.Properties.ParagraphUnitId = new ParagraphUnitId("pu-" + id);
+        pu.Source.Add(s); pu.Target.Add(t);
         return F.CreateSegmentPair(s, t);
+    }
+    static FakeDocument Doc(ISegmentPair active, bool withInternal = true)
+    {
+        var d = new FakeDocument(); d.Active = active;
+        if (withInternal) d.Internal = new FakeInternal(d);
+        return d;
+    }
+    static string TargetCommentText(ISegmentPair p)
+    {
+        var r = SegmentComments.Read(p);
+        foreach (var c in r) if (!c.OnSource) return c.Text;
+        return null;
     }
     static IAbstractMarkupData[] A(params IAbstractMarkupData[] x) { return x; }
     static IComment Raw(SegmentComment c) { return (IComment)typeof(SegmentComment).GetField("Comment", Any).GetValue(c); }
@@ -264,7 +352,7 @@ public static class CommentsTest
         var two = Pair("5", A(T("Twee.")), A(M(A(T("Two.")), C("First.", Severity.Low), C("Second.", Severity.High, "pm"))));
         r = SegmentComments.Read(two);
         Check(r.Count == 2 && r[0].PositionInGroup == 1 && r[1].PositionInGroup == 2 && r[0].GroupSize == 2,
-              "A two comments on the same words: both, numbered 1 of 2 and 2 of 2");
+              "A two comments on the same words: both, numbered version 1 of 2 and 2 of 2");
 
         var shared = C("Listed once.", Severity.Low);
         var nested = Pair("6", A(T("Genest.")), A(M(A(T("Ne"), M(A(T("sted.")), shared)), shared)));
@@ -285,22 +373,82 @@ public static class CommentsTest
     // ── B: writing ──────────────────────────────────────────────────
     static void CaseWrite()
     {
-        Func<ISegmentPair> mk = () => Pair("10", A(T("Bron.")),
+        // A comment on SOME target words - the 211 live-test case.
+        Func<ISegmentPair> range = () => Pair("10", A(T("Bron.")),
             A(T("Some "), M(A(T("words")), C("Old text.", Severity.Low)), T(" here.")));
+        // A comment on the WHOLE target segment.
+        Func<ISegmentPair> whole = () => Pair("12", A(T("Bron.")),
+            A(M(A(T("All of the target.")), C("Old text.", Severity.Low))));
+        // A comment on the whole source.
+        Func<ISegmentPair> source = () => Pair("13", A(M(A(T("Bron.")), C("Old text.", Severity.Low))),
+            A(T("Target.")));
+        // Two versions of one comment on the same words.
+        Func<ISegmentPair> versions = () => Pair("14", A(T("Bron.")),
+            A(T("Some "), M(A(T("words")), C("First.", Severity.Low), C("Second.", Severity.Medium)), T(" here.")));
 
-        var d = new FakeDocument(); d.Active = mk();
+        // Edit a comment on some words: through its own range container, never
+        // through UpdateCommentOnSegment (which added an empty whole-segment comment).
+        var d = Doc(range());
         var shown = SegmentComments.Read(d.Active)[0];
         var why = SegmentComments.Update(d, shown, "New text.", Severity.High);
-        Check(why == null && d.Calls.Contains("update|Old text.|New text.|High"), "B edit: Studio's UpdateCommentOnSegment, the same comment, new text and severity");
+        Check(why == null && d.Calls.Contains("internal-range|New text."), "B edit a comment on some words: Studio's UpdateRangeComment on that comment's own container");
+        Check(!d.Calls.Any(c => c.StartsWith("update|") || c.StartsWith("internal-segment|") || c.StartsWith("add")),
+              "B edit a comment on some words: no whole-segment comment written or added (the live-test bug)");
+        var after = SegmentComments.Read(d.Active);
+        Check(after.Count == 1 && after[0].IsRange && after[0].On == "words" && after[0].Text == "New text." && after[0].Severity == Severity.High,
+              "B edit a comment on some words: still on the same words, with the new text and severity");
         Check(d.Calls.Contains("status|Translated"), "B edit: the segment's status is put back (Translated)");
 
-        d = new FakeDocument(); d.Active = mk();
+        d = Doc(whole());
+        shown = SegmentComments.Read(d.Active)[0];
+        why = SegmentComments.Update(d, shown, "New text.", Severity.Medium);
+        Check(why == null && d.Calls.Contains("internal-segment|New text.") && !d.Calls.Any(c => c.StartsWith("internal-range")),
+              "B edit a whole-segment comment: Studio's UpdateSegmentComment");
+
+        d = Doc(source());
+        shown = SegmentComments.Read(d.Active)[0];
+        why = SegmentComments.Update(d, shown, "New text.", Severity.Low);
+        Check(why == null && shown.OnSource && d.Calls.Contains("internal-segment|New text."), "B edit a source comment: found on the source side and changed there");
+
+        d = Doc(versions());
+        shown = SegmentComments.Read(d.Active)[1];
+        why = SegmentComments.Update(d, shown, "Second, edited.", Severity.Medium);
+        Check(why == null && d.Calls.Contains("internal-range|First.+Second, edited."), "B edit one version: the other version is kept, in order");
+
+        // Delete.
+        d = Doc(range());
         shown = SegmentComments.Read(d.Active)[0];
         why = SegmentComments.Delete(d, shown);
-        Check(why == null && d.Calls.Contains("delete|Old text."), "B delete: Studio's DeleteCommentOnSegment with that comment");
+        Check(why == null && d.Calls.Contains("internal-delete|Old text.") && !d.Calls.Any(c => c.StartsWith("delete|") || c.StartsWith("internal-segment")),
+              "B delete the only comment on some words: its container goes (no empty highlight left)");
+        d = Doc(versions());
+        shown = SegmentComments.Read(d.Active)[0];
+        why = SegmentComments.Delete(d, shown);
+        Check(why == null && d.Calls.Contains("internal-range|Second."), "B delete one of two versions: the other stays on the same words");
+        d = Doc(whole());
+        shown = SegmentComments.Read(d.Active)[0];
+        Check(SegmentComments.Delete(d, shown) == null && d.Calls.Contains("internal-delete|Old text."), "B delete a whole-segment comment: its container goes");
+
+        // A Studio without the internal document: a whole-target comment falls back
+        // to the public call (correct for that case); anything else is refused.
+        d = Doc(whole(), withInternal: false);
+        shown = SegmentComments.Read(d.Active)[0];
+        Check(SegmentComments.Update(d, shown, "New text.", Severity.High) == null && d.Calls.Contains("update|Old text.|New text.|High"),
+              "B no internal document, whole-target comment: Studio's public UpdateCommentOnSegment");
+        d = Doc(range(), withInternal: false);
+        shown = SegmentComments.Read(d.Active)[0];
+        why = SegmentComments.Update(d, shown, "New text.", Severity.High);
+        Check(Has(why, "Comments pane") && d.Calls.Count == 0 && TargetCommentText(d.Active) == "Old text.",
+              "B no internal document, comment on some words: refused, nothing written (not the public call)");
+        why = SegmentComments.Delete(d, shown);
+        Check(Has(why, "Comments pane") && d.Calls.Count == 0, "B no internal document, delete on some words: refused, nothing written");
+        d = Doc(source(), withInternal: false);
+        shown = SegmentComments.Read(d.Active)[0];
+        Check(Has(SegmentComments.Update(d, shown, "x", Severity.Low), "Comments pane") && d.Calls.Count == 0,
+              "B no internal document, source comment: refused (the public call only knows the target)");
 
         // Deleted meanwhile: the card was read, then the comment went (Studio's pane, an MCP tool).
-        d = new FakeDocument(); d.Active = mk();
+        d = Doc(range());
         shown = SegmentComments.Read(d.Active)[0];
         foreach (var item in d.Active.Target)
         {
@@ -313,24 +461,25 @@ public static class CommentsTest
         Check(Has(why, "in the meantime") && d.Calls.Count == 0, "B delete of a comment deleted meanwhile: refused, nothing written");
 
         // Studio handed out a new object for the same comment: still found by what it says.
-        d = new FakeDocument(); d.Active = mk();
-        var fresh = new FakeDocument(); fresh.Active = mk();
-        shown = SegmentComments.Read(fresh.Active)[0];   // read from another copy of the same segment
+        d = Doc(range());
+        shown = SegmentComments.Read(range())[0];   // read from another copy of the same segment
         why = SegmentComments.Update(d, shown, "New text.", Severity.Low);
-        Check(why == null && d.Calls.Contains("update|Old text.|New text.|Low"), "B edit when Studio rebuilt the comment object: found by author, date, text");
+        Check(why == null && d.Calls.Contains("internal-range|New text."), "B edit when Studio rebuilt the comment object: found by author, date, text");
 
         // Moved to another segment between reading and writing.
-        d = new FakeDocument(); d.Active = mk();
+        d = Doc(range());
         shown = SegmentComments.Read(d.Active)[0];
         d.Active = Pair("11", A(T("Ander.")), A(T("Other.")));
         why = SegmentComments.Update(d, shown, "x", Severity.Low);
         Check(Has(why, "another segment") && d.Calls.Count == 0, "B edit after moving to another segment: refused, nothing written");
 
         // A document Studio will not let us change (read-only file, protected segment).
-        d = new FakeDocument(); d.Active = mk(); d.ThrowOnWrite = "The document is read-only.";
+        d = Doc(range()); d.ThrowOnWrite = "The document is read-only.";
         shown = SegmentComments.Read(d.Active)[0];
-        why = SegmentComments.Update(d, shown, "x", Severity.Low);
+        why = SegmentComments.Update(d, shown, "x", Severity.High);
         Check(Has(why, "did not let") && Has(why, "read-only") && d.Calls.Count == 0, "B edit in a read-only document: Studio's reason shown, no status write");
+        var kept = SegmentComments.Read(d.Active)[0];
+        Check(kept.Text == "Old text." && kept.Severity == Severity.Low, "B edit refused: the comment keeps its old text and severity (not half-changed)");
         why = SegmentComments.Delete(d, shown);
         Check(Has(why, "read-only") && d.Calls.Count == 0, "B delete in a read-only document: refused with Studio's reason");
         why = SegmentComments.Add(d, "x", Severity.Low, false);
@@ -341,18 +490,18 @@ public static class CommentsTest
         Check(Has(SegmentComments.Update(null, shown, "x", Severity.Low), "No document"), "B edit with no document open: refused");
         Check(Has(SegmentComments.Delete(null, shown), "No document"), "B delete with no document open: refused");
         Check(Has(SegmentComments.Add(null, "x", Severity.Low, false), "No document"), "B add with no document open: refused");
-        d = new FakeDocument();
+        d = Doc(null);
         Check(Has(SegmentComments.Add(d, "x", Severity.Low, false), "No segment") && d.Calls.Count == 0, "B add with no active segment: refused");
         Check(Has(SegmentComments.Update(d, shown, "x", Severity.Low), "No segment"), "B edit with no active segment: refused");
-        d.Active = mk();
+        d.Active = range();
         Check(Has(SegmentComments.Add(d, "   ", Severity.Low, false), "empty") && d.Calls.Count == 0, "B add with empty text: refused");
         Check(Has(SegmentComments.Update(d, SegmentComments.Read(d.Active)[0], "", Severity.Low), "empty") && d.Calls.Count == 0, "B edit to empty text: refused");
 
-        // Adding.
-        d = new FakeDocument(); d.Active = mk();
+        // Adding: Studio's own public calls, which handle both cases correctly.
+        d = Doc(range());
         Check(SegmentComments.Add(d, "Whole.", Severity.Medium, false) == null && d.Calls.Contains("add-segment|Whole.|Medium"),
               "B add with nothing selected: Studio's AddCommentOnSegment");
-        d = new FakeDocument(); d.Active = mk();
+        d = Doc(range());
         Check(SegmentComments.Add(d, "Words.", Severity.High, true) == null && d.Calls.Contains("add-selection|Words.|High"),
               "B add with target words selected: Studio's AddCommentOnTargetSelection");
         Check(!SegmentComments.HasTargetSelection(d) && !SegmentComments.HasTargetSelection(null),
@@ -518,6 +667,7 @@ public static class CommentsTest
         PF = (IPropertiesFactory)Activator.CreateInstance(Type.GetType(
             "Sdl.FileTypeSupport.Framework.Native.PropertiesFactory, Sdl.FileTypeSupport.Framework.Implementation", true));
         F.PropertiesFactory = PF;
+        FakeDocument.PF = PF;
 
         CaseRead();
         CaseWrite();
