@@ -166,8 +166,9 @@ namespace Supervertaler.Trados.Controls
             {
                 Name = "pdfBadge",
                 AutoSize = false,
-                Size = new Size(46, UiScale.Pixels(13)),
-                Location = new Point(1, 48 - UiScale.Pixels(13) - 1),
+                // Inside the picture, scaled with it (ChipPicture), so nothing is cut off at 125% (211).
+                Size = new Size(ChipPicture - 2, UiScale.Pixels(13)),
+                Location = new Point(1, ChipPicture - UiScale.Pixels(13) - 1),
                 TextAlign = ContentAlignment.MiddleCenter,
                 Font = new Font("Segoe UI", UiScale.FontSize(6.5f), FontStyle.Bold),
                 ForeColor = Color.White,
@@ -185,7 +186,8 @@ namespace Supervertaler.Trados.Controls
         {
             if (!_pdfChoices.TryGetValue(doc, out var c)) return;
             var cannot = !c.HasText && !ModelReadsPdf;
-            badge.Text = cannot ? "CAN'T SEND" : SendsAsText(c) ? "TEXT" : "PDF";
+            // The ▾ says the badge opens a menu: in Studio 2022 nobody found it (211).
+            badge.Text = cannot ? "CAN'T SEND" : SendsAsText(c) ? "TEXT ▾" : "PDF ▾";
             badge.BackColor = cannot ? Color.Firebrick : SendsAsText(c) ? Color.FromArgb(90, 120, 90) : Color.FromArgb(80, 120, 180);
             var tip = PdfTip(doc, c);
             _pdfTips.SetToolTip(icon, tip);
@@ -196,6 +198,8 @@ namespace Supervertaler.Trados.Controls
         {
             var lines = new List<string>
             {
+                // First, so it is read: the choice was not found in Studio 2022 (211).
+                "Click to choose: send as PDF or as text only.",
                 d.FileName + " (" + (d.Pages > 0 ? d.Pages + (d.Pages == 1 ? " page, " : " pages, ") : "") +
                 Supervertaler.Core.ChatDocumentText.FormatFileSize(d.FileSize) + ")",
                 ModelReadsPdf
@@ -204,7 +208,6 @@ namespace Supervertaler.Trados.Controls
             };
             if (c.HasText) lines.Add("As text only: " + ChatAttachmentCost.Describe(_currentProvider, _currentModel, ChatAttachmentCost.TextTokens(c.Text)));
             if (c.Remark != null) lines.Add(c.Remark);
-            lines.Add("Click to choose how it is sent.");
             return string.Join("\n", lines);
         }
 

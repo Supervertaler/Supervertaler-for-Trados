@@ -658,8 +658,13 @@ namespace Supervertaler.Trados
             {
                 // Build display summary (short) for the chat bubble
                 var docNames = new List<string>();
+                // A PDF says how it went, "as PDF" or "as text" (211); saved with
+                // the chat in DisplayContent, so a reloaded chat says it too.
                 foreach (var doc in documents)
-                    docNames.Add($"{doc.FileName} ({ChatDocumentText.FormatFileSize(doc.FileSize)})");
+                {
+                    var how = ChatAttachmentCost.SentAs(doc);
+                    docNames.Add($"{doc.FileName} ({ChatDocumentText.FormatFileSize(doc.FileSize)}{(how != null ? ", " + how : "")})");
+                }
 
                 var displaySummary = string.Join(", ", docNames);
                 var userText = messageText ?? "";
@@ -685,6 +690,7 @@ namespace Supervertaler.Trados
                 Documents = documents
             };
             _chatHistory.Add(userMsg);
+            ShowStillSent();
 
             // For display, use assistant role if this is a system-initiated message
             var displayMsg = args.ShowAsStatus
@@ -1108,7 +1114,21 @@ namespace Supervertaler.Trados
 
             _chatHistory.Clear();
             _control.Value.ClearMessages();
+            ShowStillSent();
             SaveChatHistory();
+        }
+
+        /// <summary>
+        /// The line above the box naming the documents the next questions still
+        /// send (211): a chip leaves the strip on Send, but its document goes with
+        /// the next two questions too. Questions saved before 211 hold their text
+        /// inside and are left out: they follow the older rule.
+        /// </summary>
+        private void ShowStillSent()
+        {
+            var still = ChatAttachmentCost.StillSent(_chatHistory);
+            still.RemoveAll(s => ChatAttachments.HasTextInside(s.Question));
+            _control.Value.ShowStillSent(still);
         }
 
         private void ArchiveChatHistory()
@@ -16549,6 +16569,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 _chatHistory.AddRange(history);
                 foreach (var msg in history)
                     _control.Value.AddMessage(msg);
+                ShowStillSent();
             }
             catch { /* ignore load failures – start with empty history */ }
         }

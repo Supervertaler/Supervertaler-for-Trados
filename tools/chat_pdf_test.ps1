@@ -20,6 +20,10 @@
 #      System.Memory 4.0.2.0 and Studio 2022 ships 4.0.1.2, so in an application
 #      domain set up like Studio 2022's, the plugin's own resolver must supply its
 #      copy and the text must still come out
+#   7  from Michael's Studio 2022 test: the chip's remove corner and badge fit at
+#      100-200%; the badge's menu mark and tooltip; the line naming what is still
+#      sent, counting down and cleared; the same file twice sent once, with a
+#      cancelled or failed send losing neither copy; 2,000 questions x 5 documents
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\chat_pdf_test.ps1
 #   ... -Dll <path to Supervertaler.Trados.dll>   (default: this repo's build)
@@ -192,7 +196,8 @@ try {
     function Attach([string]$path) { $chatType.GetMethod('AddDocumentFromFile', $I).Invoke($chat, @($path)) | Out-Null; Pump { (F '_readingPdfs') -eq 0 } 20 }
     function Badge([string]$name) {
         $chip = @((F '_attachmentStrip').Controls) | Where-Object { $_.Tag -ne $null -and $_.Tag.FileName -eq $name }
-        (@($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }).Text
+        # Without the menu mark (section 7 checks it is there)
+        (@($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }).Text -replace " $([char]0x25BE)$", ''
     }
     function Choice([string]$name) { $d = @(F '_pendingDocuments') | Where-Object { $_.FileName -eq $name }; (F '_pdfChoices')[$d.PSObject.BaseObject] }
     function SetMode($c, [bool]$asText) { $chatType.GetMethod('SetPdfMode', $I).Invoke($chat, [object[]]@($c.PSObject.BaseObject, $asText)) | Out-Null }
@@ -299,6 +304,96 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
     Check ($many[0].Documents[0].Data -eq $null -and $many[0].Documents[0].FileName -eq 'a.pdf') "a PDF no longer sent is let go of in memory (its name kept)"
     $tokens = $att.GetMethod('EstimatedTokens').Invoke($null, @((Q 'x' @((Doc 'big.pdf' $pdfBytes $null)) $null), 'claude', 'claude-sonnet-5-5', $true))
     Check ($tokens -eq 6750) "the estimate for the cost warning: 3 pages for Claude = $tokens tokens"
+
+    # ── 7 ────────────────────────────────────────────────────────────────
+    Write-Host "7 From the Studio 2022 test (211): chips at 125%, the menu mark, what is still sent, the same file twice"
+    $uiScale = $asm.GetType('Supervertaler.Trados.Core.UiScale', $true)
+    $cost = $asm.GetType('Supervertaler.Core.ChatAttachmentCost', $true)
+    $chat.UpdateProviderInfo('claude', 'claude-sonnet-5-5')
+    foreach ($factor in 1.0, 1.25, 1.5, 2.0) {
+        # Test processes run at 96 DPI, so the user factor stands in for Windows' 125%.
+        $uiScale.GetProperty('UserFactor').SetValue($null, [single]$factor, $null)
+        Attach $textPdf; Attach $docx
+        $chatType.GetMethod('AddImageFromFile', $I).Invoke($chat, @([string]$png)) | Out-Null
+        [System.Windows.Forms.Application]::DoEvents()
+        $strip = F '_attachmentStrip'
+        $cut = @()
+        foreach ($chip in @($strip.Controls)) {
+            foreach ($part in @($chip.Controls)) {
+                if ($part.Left -lt 0 -or $part.Top -lt 0 -or $part.Right -gt $chip.ClientSize.Width -or $part.Bottom -gt $chip.ClientSize.Height) { $cut += "$($chip.Tag.FileName): $($part.GetType().Name) $($part.Bounds)" }
+            }
+            if ($chip.Bottom -gt $strip.MaximumSize.Height) { $cut += "$($chip.Tag.FileName): chip below the strip" }
+        }
+        Check ($cut.Count -eq 0) "at $([int]($factor * 100))%: the remove corner, the badge and the picture fit inside each chip$(if ($cut) { ': ' + ($cut -join '; ') })"
+        $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
+    }
+    $uiScale.GetProperty('UserFactor').SetValue($null, [single]1.0, $null)
+
+    Attach $textPdf
+    $chip = @((F '_attachmentStrip').Controls)[0]
+    $badgeText = (@($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }).Text
+    Check ($badgeText -eq "PDF $([char]0x25BE)") "the badge shows it opens a menu: '$badgeText'"
+    $c = Choice 'report.pdf'
+    $reportDoc = (@(F '_pendingDocuments') | Where-Object { $_.FileName -eq 'report.pdf' }).PSObject.BaseObject
+    $tip = $chatType.GetMethod('PdfTip', $I).Invoke($chat, [object[]]@($reportDoc, $c.PSObject.BaseObject))
+    Check ($tip.Split("`n")[0] -eq 'Click to choose: send as PDF or as text only.') "and the tooltip says so first: $($tip.Split("`n")[0])"
+    $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
+
+    # What is still sent: the line above the box
+    $stillSent = $cost.GetMethod('StillSent')
+    function Still($h) { , $stillSent.Invoke($null, @(, $h)) }
+    $label = F '_lblStillSent'; $box = F '_txtInput'; $panel = F '_inputPanel'
+    $emptyHeight = $panel.Height
+    $text = Doc 'EP.pdf' $null 'the text'; $text.FileSize = $pdfBytes.Length; $text.Pages = 3
+    $h = L (Q 'Read this' @((Doc 'EP.pdf' $pdfBytes $null), (Doc 'terms.docx' $null 'Schroefdraad.')) $null) (A 'ok')
+    $chat.ShowStillSent((Still $h)); [System.Windows.Forms.Application]::DoEvents()
+    Check ($label.Text -eq 'Still sent with your next questions: EP.pdf as PDF (2 more), terms.docx (2 more)') "after the question: $($label.Text)"
+    Check ((F '_stillSentShown') -and $label.Bottom -le $box.Top -and $panel.Height -gt $emptyHeight) "above the box, which moves down for it"
+    $h.Add((Q 'Second' $null $null)); $h.Add((A 'ok'))
+    $chat.ShowStillSent((Still $h))
+    Check ($label.Text -match 'EP.pdf as PDF \(1 more\)') "it counts down: $($label.Text)"
+    $h.Add((Q 'Third' $null $null))
+    $chat.ShowStillSent((Still $h)); [System.Windows.Forms.Application]::DoEvents()
+    Check (-not (F '_stillSentShown') -and $panel.Height -eq $emptyHeight -and $box.Top -lt 12) "after the third question it goes, and the box takes the space back"
+    $h2 = L (Q 'Read this' @((Doc 'EP.pdf' $pdfBytes $null)) $null) (A 'ok')
+    $chat.ShowStillSent((Still $h2))
+    $chat.ShowStillSent((Still (L)))
+    Check (-not (F '_stillSentShown')) "Clear (an empty chat) clears it"
+
+    # The same file twice: first as PDF, then as text
+    $pdfCopy = Doc 'EP.pdf' $pdfBytes $null
+    $h = L (Q 'Read this' @($pdfCopy) $null) (A 'ok') (Q 'Now as text' @($text) $null)
+    $out = Send $h $true
+    Check ($out[0].Documents -eq $null -and $out[0].Content -match '^\[The user attached EP.pdf \(3 pages\) here too; a newer copy' -and $out[2].Content -match 'the text' -and $out[2].Documents -eq $null) "sent once, the newest copy (as text); the PDF copy gets a note"
+    $chat.ShowStillSent((Still $h))
+    Check ($label.Text -eq 'Still sent with your next questions: EP.pdf as text (2 more)') "and only the newest copy is listed: $($label.Text)"
+    # The send is cancelled at the cost warning, or fails (an error answer): the pane has
+    # already let go of PDFs no longer sent, as it does before the warning.
+    $att.GetMethod('ForgetRetiredPdfBytes').Invoke($null, @(, $h))
+    Check ($pdfCopy.Data.Length -eq $pdfBytes.Length -and @($h[2].Documents).Count -eq 1) "cancelled: both copies are still in the chat, the PDF with its bytes"
+    $h.Add((A 'Error: the request failed'))
+    $h.Add((Q 'Try again' $null $null))
+    $out = Send $h $true
+    Check ($out[2].Content -match 'the text' -and $out[0].Documents -eq $null) "failed: the next question still sends the newest copy, once"
+    $h.RemoveAt(2)
+    $out = Send $h $true
+    Check (@($out[0].Documents).Count -eq 1 -and $out[0].Documents[0].Data.Length -eq $pdfBytes.Length) "without the newer copy, the older one goes again: nothing was lost"
+
+    # A long chat: 2,000 questions with 5 documents each (10,000 documents, 4,000 messages)
+    $big = L
+    $pdfMsgType = $asm.GetType('Supervertaler.Trados.Core.ChatPrompt', $true)
+    for ($n = 0; $n -lt 2000; $n++) {
+        $docs = @(); for ($k = 0; $k -lt 5; $k++) { $d = Doc "f$n-$k.docx" $null "text $n $k"; $d.FileSize = 100 + $k; $docs += $d }
+        $big.Add((Q "q$n" $docs $null)); $big.Add((A "a$n"))
+    }
+    $window = $pdfMsgType.GetMethod('MessageWindow').Invoke($null, [object[]]@($big, 10))
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    for ($n = 0; $n -lt 200; $n++) { $null = Send $window $true; $still = Still $big; $chat.ShowStillSent($still) }
+    $sw.Stop()
+    Check ($still.Count -eq 10 -and $sw.ElapsedMilliseconds -lt 5000) "4,000 messages, 10,000 documents: 200 sends with the line updated took $($sw.ElapsedMilliseconds) ms ($([math]::Round($sw.ElapsedMilliseconds / 200.0, 2)) ms each); 10 documents listed"
+    $sw.Restart(); $att.GetMethod('ForgetRetiredPdfBytes').Invoke($null, @(, $big)); $sw.Stop()
+    Check ($sw.ElapsedMilliseconds -lt 1000) "and letting go of old PDFs over the whole chat: $($sw.ElapsedMilliseconds) ms"
+    $chat.ShowStillSent((Still (L)))
 
     # ── 6 ────────────────────────────────────────────────────────────────
     $studioName = if ($Dll -match '\\Studio17\\') { 'Studio 2022' } elseif ($Dll -match '\\Studio19\\') { 'Studio 2026' } else { 'Studio 2024' }
