@@ -210,9 +210,33 @@ public class FakeInternal
         for (int i = 0; i < p.Count; i++) parts.Add(p.GetItem(i).Text);
         return string.Join("+", parts.ToArray());
     }
-    public void UpdateRangeComment(object node, ICommentProperties p) { Doc.Write("internal-range|" + Texts(p)); }
-    public void UpdateSegmentComment(object node, ICommentProperties p) { Doc.Write("internal-segment|" + Texts(p)); }
-    public void DeleteCommentNode(object node) { Doc.Write("internal-delete|" + ((FakeCommentNode)node).CommentMarker.Comments.GetItem(0).Text); }
+    // Each call records itself AND does to the segment's markup what Studio does
+    // to the document, so the checks can read the segment afterwards: how many
+    // comments, on which words, with which text.
+    public void UpdateRangeComment(object node, ICommentProperties p) { Doc.Write("internal-range|" + Texts(p)); Replace(node, p); }
+    public void UpdateSegmentComment(object node, ICommentProperties p) { Doc.Write("internal-segment|" + Texts(p)); Replace(node, p); }
+    public void DeleteCommentNode(object node)
+    {
+        var marker = ((FakeCommentNode)node).CommentMarker;
+        Doc.Write("internal-delete|" + marker.Comments.GetItem(0).Text);
+        // The container goes, its words stay where they were.
+        var parent = marker.Parent;
+        int at = marker.IndexInParent;
+        var kids = new List<IAbstractMarkupData>();
+        foreach (var k in marker) kids.Add(k);
+        marker.RemoveFromParent();
+        foreach (var k in kids) { k.RemoveFromParent(); parent.Insert(at++, k); }
+    }
+    static void Replace(object node, ICommentProperties p)
+    {
+        var marker = ((FakeCommentNode)node).CommentMarker;
+        var keep = new List<IComment>();
+        for (int i = 0; i < p.Count; i++) keep.Add(p.GetItem(i));
+        var old = new List<IComment>();
+        for (int i = 0; i < marker.Comments.Count; i++) old.Add(marker.Comments.GetItem(i));
+        foreach (var c in old) marker.Comments.Delete(c);
+        foreach (var c in keep) marker.Comments.Add(c);
+    }
 }
 public class FakeBilingual
 {
@@ -318,6 +342,19 @@ public static class CommentsTest
         if (withInternal) d.Internal = new FakeInternal(d);
         return d;
     }
+    // Comment containers in a segment's markup, empty ones included: what Studio
+    // highlights. The live-test bug left an EMPTY whole-segment one behind.
+    static int CommentMarkers(IAbstractMarkupDataContainer c)
+    {
+        int n = 0;
+        foreach (var item in c)
+        {
+            if (item is ICommentMarker) n++;
+            var inner = item as IAbstractMarkupDataContainer;
+            if (inner != null) n += CommentMarkers(inner);
+        }
+        return n;
+    }
     static string TargetCommentText(ISegmentPair p)
     {
         var r = SegmentComments.Read(p);
@@ -397,6 +434,8 @@ public static class CommentsTest
         var after = SegmentComments.Read(d.Active);
         Check(after.Count == 1 && after[0].IsRange && after[0].On == "words" && after[0].Text == "New text." && after[0].Severity == Severity.High,
               "B edit a comment on some words: still on the same words, with the new text and severity");
+        Check(CommentMarkers(d.Active.Target) == 1 && d.Active.Target.ToString() == "Some words here.",
+              "B after the edit: exactly one comment container in the target (no whole-segment one added), text unchanged");
         Check(d.Calls.Contains("status|Translated"), "B edit: the segment's status is put back (Translated)");
 
         d = Doc(whole());
@@ -421,13 +460,21 @@ public static class CommentsTest
         why = SegmentComments.Delete(d, shown);
         Check(why == null && d.Calls.Contains("internal-delete|Old text.") && !d.Calls.Any(c => c.StartsWith("delete|") || c.StartsWith("internal-segment")),
               "B delete the only comment on some words: its container goes (no empty highlight left)");
+        Check(SegmentComments.Read(d.Active).Count == 0 && CommentMarkers(d.Active.Target) == 0
+              && d.Active.Target.ToString() == "Some words here.",
+              "B after deleting it: the segment has no comment and no comment container; its text is unchanged");
         d = Doc(versions());
         shown = SegmentComments.Read(d.Active)[0];
         why = SegmentComments.Delete(d, shown);
         Check(why == null && d.Calls.Contains("internal-range|Second."), "B delete one of two versions: the other stays on the same words");
+        after = SegmentComments.Read(d.Active);
+        Check(after.Count == 1 && after[0].IsRange && after[0].On == "words" && after[0].Text == "Second." && CommentMarkers(d.Active.Target) == 1,
+              "B after deleting one version: one comment left, still on \"words\", one container");
         d = Doc(whole());
         shown = SegmentComments.Read(d.Active)[0];
         Check(SegmentComments.Delete(d, shown) == null && d.Calls.Contains("internal-delete|Old text."), "B delete a whole-segment comment: its container goes");
+        Check(SegmentComments.Read(d.Active).Count == 0 && CommentMarkers(d.Active.Target) == 0 && d.Active.Target.ToString() == "All of the target.",
+              "B after deleting the whole-segment comment: no comment, no container, text unchanged");
 
         // A Studio without the internal document: a whole-target comment falls back
         // to the public call (correct for that case); anything else is refused.
