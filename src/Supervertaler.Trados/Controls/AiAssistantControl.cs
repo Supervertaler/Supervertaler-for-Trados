@@ -1324,23 +1324,13 @@ namespace Supervertaler.Trados.Controls
             _lblStillSent.Text = text ?? "";
             _lblStillSent.Visible = _stillSentShown;
             _stillSentTip.SetToolTip(_lblStillSent, text == null ? null :
-                text + "\n\nA document goes with the question it was attached to and the next " +
-                (ChatAttachmentCost.QuestionsPerDocument - 1) + ", then leaves the chat to keep the cost down.\n" +
-                "Attach it again if you need it after that. Clear empties the chat and this list.");
+                text + "\n\n" + ChatAttachmentCost.StillSentExplained + "\nClear empties the chat and this list.");
             UpdateInputPanelHeight();
             LayoutInputPanel();
         }
 
-        /// <summary>"Still sent with your next questions: EP.pdf as text (2 more), notes.docx (1 more)", or null.</summary>
-        internal static string StillSentText(List<ChatAttachmentCost.StillSentDocument> still)
-        {
-            if (still == null || still.Count == 0) return null;
-            return "Still sent with your next questions: " + string.Join(", ", still.Select(s =>
-            {
-                var how = ChatAttachmentCost.SentAs(s.Document);
-                return s.Document.FileName + (how != null ? " " + how : "") + " (" + s.QuestionsLeft + " more)";
-            }));
-        }
+        /// <summary>"Still sent with your next questions: EP.pdf as text (2 more), notes.docx (1 more)", or null (core's wording, shared with memoQ).</summary>
+        internal static string StillSentText(List<ChatAttachmentCost.StillSentDocument> still) => ChatAttachmentCost.StillSentLine(still);
 
         // ─── Chip sizes ───────────────────────────────────────────
 
