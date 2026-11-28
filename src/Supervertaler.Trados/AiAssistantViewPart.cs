@@ -3507,7 +3507,7 @@ namespace Supervertaler.Trados
                 try
                 {
                     response.SavedTo = SaveTrackedChangesHarvest(all);
-                    response.SavedToBank = ActiveMemoryBankName;
+                    response.SavedToBank = UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName);
                     RefreshSuperMemoryInboxCount();
                 }
                 catch (Exception ex)
@@ -3552,8 +3552,12 @@ namespace Supervertaler.Trados
         /// </summary>
         private string SaveTrackedChangesHarvest(List<BridgeTrackedChangeRecord> changes)
         {
-            var vaultDir = ActiveMemoryBankDir;
-            var bankName = ActiveMemoryBankName;
+            // The MCP tool cannot ask, so with no project bank chosen it is refused
+            // with the fix named. The panel's Harvest button asks first.
+            var bankName = UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName);
+            if (bankName == null)
+                throw new InvalidOperationException(UserDataPath.NoBankChosenForWrite);
+            var vaultDir = UserDataPath.GetMemoryBankDir(bankName);
             if (!Directory.Exists(vaultDir))
                 throw new InvalidOperationException(
                     $"Memory bank '{bankName}' does not exist yet (expected at {vaultDir}).");
@@ -8485,8 +8489,9 @@ namespace Supervertaler.Trados
                 if (string.IsNullOrWhiteSpace(assistantContent))
                     return;
 
-                var vaultDir = ActiveMemoryBankDir;
-                var bankName = ActiveMemoryBankName;
+                var bankName = BankForWrite("This answer", (m, isError) => ShowSuperMemoryAnswer(m));
+                if (bankName == null) return;
+                var vaultDir = UserDataPath.GetMemoryBankDir(bankName);
 
                 if (!Directory.Exists(vaultDir))
                 {
@@ -9351,8 +9356,10 @@ namespace Supervertaler.Trados
                 // disk - then the resolved name is a fiction, and showing it as
                 // "default" beside a real "_shared" row read as two banks. Show
                 // the state instead. (A real 'default' bank shows as itself.)
-                if (string.IsNullOrWhiteSpace(_settings?.AiSettings?.ActiveMemoryBankName)
-                    && !banks.Contains(UserDataPath.DefaultMemoryBankName, StringComparer.Ordinal))
+                // The same rule as every writer (BankToWriteTo): the setting also
+                // holds the literal "default" after a restart, which showed as a
+                // bank called default that did not exist.
+                if (UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName) == null)
                 {
                     activeName = Controls.SuperMemoryToolbar.NoBankPlaceholder;
                     banks.Insert(0, activeName);
@@ -10465,7 +10472,8 @@ namespace Supervertaler.Trados
                     return;
                 }
 
-                var bankName = ActiveMemoryBankName;
+                var bankName = BankForWrite("The tracked-changes harvest", (m, isError) => ShowSuperMemoryAnswer(m));
+                if (bankName == null) return;
                 var result = BridgeGetTrackedChanges(new BridgeTrackedChangesQuery { Save = true, Limit = 1 });
 
                 if (result == null || !result.Available)
@@ -10515,7 +10523,10 @@ namespace Supervertaler.Trados
         {
             try
             {
-                var dir = ActiveMemoryBankDir;
+                // With no project bank chosen, the folder of all banks - not a
+                // new 'default' one made just to be opened.
+                var bank = UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName);
+                var dir = bank != null ? UserDataPath.GetMemoryBankDir(bank) : UserDataPath.MemoryBanksRoot;
                 Directory.CreateDirectory(dir);
                 System.Diagnostics.Process.Start(
                     new System.Diagnostics.ProcessStartInfo(dir) { UseShellExecute = true });
@@ -12067,23 +12078,22 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 return;
             }
 
-            var bankName = ActiveMemoryBankName;
-            if (string.IsNullOrWhiteSpace(bankName))
-            {
-                FigureOutcome("No memory bank is active.", true);
-                return;
-            }
-            if (UserDataPath.IsSharedBankName(bankName))
-            {
-                FigureOutcome("The shared memory bank is read by every project, so descriptions of this project's images "
-                    + "cannot go there. Create or pick a memory bank for this project first (FigureLens).", true);
-                return;
-            }
-
             var anchorPath = ResolveProjectAnchorPathCore();
             if (string.IsNullOrEmpty(anchorPath))
             {
                 FigureOutcome("No project open.", true);
+                return;
+            }
+
+            // Before anything is counted or sent: with no project bank chosen this
+            // asks, and a cancel ends here with nothing sent and nothing written.
+            // It used to write into a new bank called 'default' (27 Nov 2026).
+            var bankName = BankForWrite("The image descriptions (figures.md)", FigureOutcome);
+            if (bankName == null) return;
+            if (UserDataPath.IsSharedBankName(bankName))
+            {
+                FigureOutcome("The shared memory bank is read by every project, so descriptions of this project's images "
+                    + "cannot go there. Create or pick a memory bank for this project first (FigureLens).", true);
                 return;
             }
 
@@ -12398,6 +12408,11 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             string rawSourceText)
         {
             var bankDir = UserDataPath.GetMemoryBankDir(bankName);
+            // FiguresFile.Save makes missing folders, which is how a 'default'
+            // bank came into being. The bank was chosen before the run; one that
+            // has gone since is not made again here.
+            if (!Directory.Exists(bankDir))
+                throw new InvalidOperationException("the memory bank folder " + bankDir + " no longer exists, so figures.md was not written.");
             var outPath = Path.Combine(bankDir, "figures.md");
             // The diff is over every document's signs; the tables are per document.
             var signs = Supervertaler.Core.FiguresFile.SignsNotInText(visions, textSigns, rawSourceText);
@@ -12469,6 +12484,38 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             {
                 try { System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\""); } catch { }
             }
+        }
+
+        /// <summary>
+        /// The bank a write from this pane goes to. When no project bank is chosen
+        /// it asks - make the one named after the project, pick an existing one,
+        /// or cancel - and switches to the answer. Null when nothing may be
+        /// written: <paramref name="report"/> has then been told why (isError
+        /// false for a cancel). Never the 'default' fallback name, and never
+        /// _shared by this route. UI thread.
+        /// </summary>
+        /// <param name="what">What is about to be written, as the start of a
+        /// sentence: "The image descriptions (figures.md)".</param>
+        private string BankForWrite(string what, Action<string, bool> report)
+        {
+            string projectName = null;
+            try { projectName = TermLensEditorViewPart.GetCurrentProjectName(); } catch { }
+
+            var bank = ProjectBankChoice.Resolve(_settings?.AiSettings?.ActiveMemoryBankName, projectName,
+                offer => Controls.NoProjectBankDialog.Ask(_control.Value.FindForm(), offer, what),
+                out var error);
+            if (bank == null)
+            {
+                report?.Invoke(error ?? "No memory bank chosen - nothing was sent or written.", error != null);
+                return null;
+            }
+
+            if (!string.Equals(bank, ActiveMemoryBankName, StringComparison.Ordinal))
+            {
+                try { _control.Value.SuperMemoryToolbar?.SetMemoryBanks(UserDataPath.ListMemoryBanks(), bank); } catch { }
+                OnMemoryBankChanged(this, new MemoryBankChangedEventArgs(bank));
+            }
+            return bank;
         }
 
         /// <summary>
@@ -12563,7 +12610,9 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 st.LastOutcome = _figureLastOutcome;
                 st.LastOutcomeIsError = _figureLastOutcomeIsError;
 
-                st.BankName = ActiveMemoryBankName;
+                // Null when no project bank is chosen, so the window offers to
+                // create one rather than presenting the 'default' fallback as a bank.
+                st.BankName = UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName);
                 // The shared bank is read by every project; a file saying what THIS
                 // document's images show must not live there.
                 st.BankIsShared = UserDataPath.IsSharedBankName(st.BankName);
@@ -12761,12 +12810,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         {
             var batchControl = _control.Value.BatchTranslateControl;
 
-            var bankName = ActiveMemoryBankName;
-            if (string.IsNullOrWhiteSpace(bankName))
-            {
-                batchControl.AppendLog("No memory bank is active.", true);
-                return;
-            }
+            var bankName = BankForWrite("The figure inventory (figures.md)", (m, isError) => batchControl.AppendLog(m, isError));
+            if (bankName == null) return;
             if (UserDataPath.IsSharedBankName(bankName))
             {
                 batchControl.AppendLog("The shared memory bank is read by every project, so descriptions of this project's images "

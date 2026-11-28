@@ -118,9 +118,9 @@ namespace Supervertaler.Trados
             var from = NumberedNear(segments, first, +1);
             var to = NumberedNear(segments, last, -1);
 
-            var activeBank = SettingsService.Current?.AiSettings?.ActiveMemoryBankName;
-            if (string.IsNullOrWhiteSpace(activeBank))
-                activeBank = UserDataPath.DefaultMemoryBankName;
+            // Null when no project bank is chosen: the dialog then asks for one
+            // (see SuperMemoryQuickAddAction).
+            var activeBank = UserDataPath.BankToWriteTo(SettingsService.Current?.AiSettings?.ActiveMemoryBankName);
 
             Languages(doc, out var sourceLabel, out var targetLabel);
 

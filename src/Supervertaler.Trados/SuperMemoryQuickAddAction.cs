@@ -108,9 +108,10 @@ namespace Supervertaler.Trados
             // Read the active bank from the shared settings instance rather
             // than a private Load(): the bank can be switched from the Assistant
             // toolbar, and this action must target whatever it says now.
-            var activeBank = SettingsService.Current?.AiSettings?.ActiveMemoryBankName;
-            if (string.IsNullOrWhiteSpace(activeBank))
-                activeBank = UserDataPath.DefaultMemoryBankName;
+            // Null when no project bank is chosen: the dialog then preselects
+            // nothing and asks for a bank, instead of offering a 'default' bank
+            // that does not exist and that the write would have made.
+            var activeBank = UserDataPath.BankToWriteTo(SettingsService.Current?.AiSettings?.ActiveMemoryBankName);
 
             using (var dlg = new SuperMemoryQuickAddDialog(sourceTerm, targetTerm, activePromptName,
                 targetLang, sourceLang, activeBank))
@@ -146,9 +147,11 @@ namespace Supervertaler.Trados
                 // Was: resolved silently from the active bank and named only in
                 // the confirmation, i.e. after the write. The dialog now shows and
                 // chooses the destination, so this just honours it.
+                // The dialog does not close with OK without a bank, so this is
+                // a guard: never a fallback name.
                 var bankName = dlg.SelectedBank;
                 if (string.IsNullOrWhiteSpace(bankName))
-                    bankName = activeBank;
+                    return;
                 var vaultPath = UserDataPath.GetMemoryBankDir(bankName);
 
                 bool mdWritten;

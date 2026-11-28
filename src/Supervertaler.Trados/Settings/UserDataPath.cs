@@ -135,6 +135,39 @@ namespace Supervertaler.Trados.Settings
         public const string DefaultMemoryBankName = "default";
 
         /// <summary>
+        /// The bank a WRITE goes to, or null when no project bank is chosen.
+        ///
+        /// <para>There is no "default" bank in the design: only <c>_shared</c>,
+        /// loaded for every job, plus an optional project bank (#135). The
+        /// setting still falls back to <see cref="DefaultMemoryBankName"/> when
+        /// blank, and the settings loader writes that name in, so "default" with
+        /// no folder behind it means "nothing chosen". Readers may resolve it -
+        /// they find nothing and read <c>_shared</c> - but a writer that did made
+        /// the folder: FigureLens wrote figures.md into a new
+        /// memory-banks\default on 27 Nov 2026. A real folder called default is
+        /// an ordinary bank and is returned as itself.</para>
+        /// </summary>
+        public static string BankToWriteTo(string activeSetting)
+        {
+            var name = (activeSetting ?? "").Trim();
+            if (name.Length == 0) name = DefaultMemoryBankName;
+            if (string.Equals(name, DefaultMemoryBankName, StringComparison.OrdinalIgnoreCase))
+            {
+                bool exists;
+                try { exists = Directory.Exists(GetMemoryBankDir(name)); }
+                catch { exists = false; }
+                if (!exists) return null;
+            }
+            return name;
+        }
+
+        /// <summary>What a write that cannot ask (an MCP tool) says when
+        /// <see cref="BankToWriteTo"/> finds no bank.</summary>
+        public const string NoBankChosenForWrite =
+            "No memory bank is chosen for this project, so nothing was written. Choose the project's bank in the "
+            + "SuperMemory dropdown of the Supervertaler Assistant (or create one named after the project there), then try again.";
+
+        /// <summary>
         /// Full spec-standard folder skeleton created inside every freshly made
         /// memory bank. Mirrors <c>SKELETON_FOLDERS</c> in the Python
         /// <c>supervertaler_assistant.memory_bank</c> module exactly – deviating
@@ -616,17 +649,31 @@ namespace Supervertaler.Trados.Settings
                 return false;
             }
 
+            var made = false;
             try
             {
                 Directory.CreateDirectory(MemoryBanksRoot);
                 Directory.CreateDirectory(target);
-                WriteNewBankSkeleton(target, safeName);
+                made = true;
+                // The skeleton reports a file it could not write rather than
+                // throwing (right for _shared at start-up, which tries again next
+                // time). A bank made here would be a folder without its files,
+                // reported as created, so a write that went in next would land in
+                // half a bank: it counts as failing.
+                var problem = WriteNewBankSkeleton(target, safeName);
+                if (problem != null) throw new IOException(problem);
 
                 sanitisedName = safeName;
                 return true;
             }
             catch (Exception ex)
             {
+                // No half-made bank: a folder without its files is still listed
+                // as a bank, and the next write would go into it.
+                if (made)
+                {
+                    try { Directory.Delete(target, true); } catch { }
+                }
                 error = "Could not create memory bank at\n  " + target + "\n\n" + ex.Message;
                 return false;
             }

@@ -316,6 +316,15 @@ namespace Supervertaler.Trados.Controls
             };
             Controls.Add(btnOk);
             AcceptButton = btnOk;
+            FormClosing += (s, e) =>
+            {
+                if (DialogResult != DialogResult.OK || !string.IsNullOrEmpty(SelectedBank)) return;
+                e.Cancel = true;
+                MessageBox.Show(this,
+                    "Choose the memory bank to save to. No project bank is chosen, so none is picked for you.",
+                    "Supervertaler – SuperMemory", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                _cmbBank.Focus();
+            };
 
             var btnCancel = new Button
             {
@@ -381,8 +390,14 @@ namespace Supervertaler.Trados.Controls
 
             combo.Items.Add(shared + SharedSuffix);
 
-            if (combo.Items.Count > 0)
+            // No project bank chosen (null, see UserDataPath.BankToWriteTo):
+            // nothing is preselected. The first entry would be another client's
+            // bank or _shared, picked for the person without a word; until 211 it
+            // was a 'default' bank the write then created.
+            if (combo.Items.Count > 0 && !string.IsNullOrWhiteSpace(activeBankName))
                 combo.SelectedIndex = 0;
+            else
+                combo.SelectedIndex = -1;
         }
 
         /// <summary>

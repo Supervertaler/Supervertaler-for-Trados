@@ -121,6 +121,13 @@ $cases = @(
             "This file is Dutch (Netherlands) -> English (United Kingdom), which is not this termbase's pair (English (United Kingdom) -> Dutch (Netherlands)). Check you picked the right termbase before importing.")
     },
     @{
+        # 211. The parameterless constructor carries the longest realistic
+        # project and bank names.
+        Type = "Supervertaler.Trados.Controls.NoProjectBankDialog"
+        Name = "NoProjectBankDialog"
+        Args = @()
+    },
+    @{
         Type = "Supervertaler.Trados.Controls.AnnouncementDialog"
         Name = "AnnouncementDialog"
         Args = @(

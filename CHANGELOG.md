@@ -11,6 +11,9 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Fixed
+- **With no project memory bank chosen, Supervertaler no longer creates and fills a bank called "default".** FigureLens, Harvest tracked changes and Save to memory bank now ask first: create the bank named after the project, pick an existing one, or cancel, which sends and writes nothing. Quick Add and Add segments preselect no bank. The AI tool that harvests tracked changes asks you to choose a bank. A bank you really named "default" works as before.
+
 ## [18.20.210 / 19.20.210] – 2026-11-26
 
 ### Added
