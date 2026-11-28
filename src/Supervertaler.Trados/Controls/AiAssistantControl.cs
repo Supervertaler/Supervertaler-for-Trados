@@ -1321,12 +1321,13 @@ namespace Supervertaler.Trados.Controls
         /// The remove corner of a chip: a Label, not a Button. A flat Button's own
         /// text padding clipped the × to a "v" in Studio 2026 at 125%, and it had
         /// no tooltip; a solid red square was too loud, and a pale one hid part of
-        /// the picture's border (Michael, 28 Nov). Now only a grey ✕ shows at rest,
-        /// on a transparent background, and the square is a child of the picture,
-        /// inside its border, so the border is never covered; under the mouse the
-        /// square turns red with a white ✕. The square (16 px scaled) is the click
-        /// area, larger than the ✕ in it. The chat PDF test measures all this at
-        /// 100% to 200%.
+        /// the picture's border (Michael, 28 Nov). Now it looks like Studio's own
+        /// pane close button, which Michael showed as the model: a small, thin,
+        /// dark-grey ✕ with no background, inside the picture with a little margin
+        /// from its border, so the border stays whole all round; under the mouse a
+        /// light grey highlight. The square (14 px scaled) is the click area,
+        /// larger than the ✕ in it. The chat PDF test measures all this at 100%
+        /// to 200%.
         /// </summary>
         internal Label RemoveCorner(Control picture, Action remove)
         {
@@ -1337,7 +1338,7 @@ namespace Supervertaler.Trados.Controls
                 AutoSize = false,
                 Size = new Size(ChipRemove, ChipRemove),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", UiScale.FontSize(6f), FontStyle.Bold),
+                Font = new Font("Segoe UI", UiScale.FontSize(6.5f), FontStyle.Regular),
                 ForeColor = RemoveRestFore,
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand,
@@ -1345,7 +1346,7 @@ namespace Supervertaler.Trados.Controls
                 Margin = Padding.Empty,
             };
             corner.Click += (s, e) => remove();
-            corner.MouseEnter += (s, e) => { corner.BackColor = Color.FromArgb(200, 50, 50); corner.ForeColor = Color.White; };
+            corner.MouseEnter += (s, e) => { corner.BackColor = Color.FromArgb(218, 218, 218); corner.ForeColor = Color.FromArgb(30, 30, 30); };
             corner.MouseLeave += (s, e) => { corner.BackColor = Color.Transparent; corner.ForeColor = RemoveRestFore; };
             _removeTips.SetToolTip(corner, "Remove this attachment");
             picture.Controls.Add(corner);
@@ -1353,14 +1354,14 @@ namespace Supervertaler.Trados.Controls
             // The picture's inside is only final once its border is applied (the
             // first ClientSize is the whole size): keep the corner in the top-right
             // of the inside, never on the border.
-            EventHandler place = (s, e) => corner.Location = new Point(Math.Max(0, picture.ClientSize.Width - corner.Width), 0);
+            EventHandler place = (s, e) => corner.Location = new Point(Math.Max(0, picture.ClientSize.Width - corner.Width - ChipRemoveMargin), ChipRemoveMargin);
             picture.ClientSizeChanged += place;
             picture.HandleCreated += place;
             place(null, EventArgs.Empty);
             return corner;
         }
 
-        private static readonly Color RemoveRestFore = Color.FromArgb(105, 105, 105);
+        private static readonly Color RemoveRestFore = Color.FromArgb(70, 70, 70);
 
         private readonly ToolTip _removeTips = new ToolTip { InitialDelay = 300 };
 
@@ -1368,7 +1369,9 @@ namespace Supervertaler.Trados.Controls
         /// <summary>A chip in the attachment strip, its picture and its remove corner, all scaled together.</summary>
         private static int ChipSize => UiScale.Pixels(54);
         private static int ChipPicture => UiScale.Pixels(48);
-        private static int ChipRemove => UiScale.Pixels(16);
+        private static int ChipRemove => UiScale.Pixels(14);
+        /// <summary>The gap between the remove ✕'s square and the picture's border.</summary>
+        private static int ChipRemoveMargin => UiScale.Pixels(2);
         private static int StripMaxHeight => ChipSize + 6;
 
         private void AddThumbnailToStrip(ImageAttachment attachment)

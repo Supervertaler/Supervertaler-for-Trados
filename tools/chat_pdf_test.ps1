@@ -334,6 +334,10 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
             $picture = @($chip.Controls) | Where-Object { @($_.Controls | Where-Object { $_.Name -eq 'removeCorner' }).Count -gt 0 } | Select-Object -First 1
             $corner = if ($picture) { @($picture.Controls) | Where-Object { $_.Name -eq 'removeCorner' } | Select-Object -First 1 }
             if (-not $corner) { $bad += "$($chip.Tag.FileName): no remove corner inside the picture"; continue }
+            # Like Studio's pane close button: a little margin from the border all round.
+            $margin = [int][Math]::Round(2 * $factor)
+            if ($corner.Top -lt $margin - 1 -or ($picture.ClientSize.Width - $corner.Right) -lt $margin - 1) { $bad += "$($chip.Tag.FileName): no margin from the border ($($corner.Bounds) in $($picture.ClientRectangle))" }
+            if ($corner.Font.Bold) { $bad += "$($chip.Tag.FileName): the ✕ is bold, not thin" }
             if (-not $picture.ClientRectangle.Contains($corner.Bounds)) { $bad += "$($chip.Tag.FileName): corner $($corner.Bounds) not inside the picture's border $($picture.ClientRectangle)" }
             $cornerInChip = New-Object System.Drawing.Rectangle(($picture.Left + $corner.Left), ($picture.Top + $corner.Top), $corner.Width, $corner.Height)
             $glyph = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
@@ -342,7 +346,7 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
             $badge = @($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }
             if ($badge -and $badge.Bounds.IntersectsWith($cornerInChip)) { $bad += "$($chip.Tag.FileName): the corner overlaps the badge" }
             # Small and quiet (28 Nov): 16 px at 100%, scaled; grey at rest, red under the mouse.
-            $want = [int][Math]::Round(16 * $factor)
+            $want = [int][Math]::Round(14 * $factor)
             if ([Math]::Abs($corner.Width - $want) -gt 1 -or $corner.Width -ne $corner.Height) { $bad += "$($chip.Tag.FileName): corner $($corner.Size), want about $want px" }
             if ($corner.BackColor -ne [System.Drawing.Color]::Transparent -or $corner.ForeColor.R -gt 140) { $bad += "$($chip.Tag.FileName): not a plain grey ✕ at rest ($($corner.BackColor), $($corner.ForeColor))" }
             # At rest no pixel of the corner lies on the picture's border: draw the chip with and
@@ -370,13 +374,13 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
             if ($inside -eq 0) { $bad += "$($chip.Tag.FileName): the ✕ draws nothing (the pixel check would prove nothing)" }
             $onEnter = [System.Windows.Forms.Control].GetMethod('OnMouseEnter', $I); $onLeave = [System.Windows.Forms.Control].GetMethod('OnMouseLeave', $I)
             $onEnter.Invoke($corner, @([EventArgs]::Empty))
-            if ($corner.BackColor.R -lt 180 -or $corner.BackColor.G -gt 90) { $bad += "$($chip.Tag.FileName): not red under the mouse ($($corner.BackColor))" }
+            if ($corner.BackColor -eq [System.Drawing.Color]::Transparent -or $corner.BackColor.R -lt 190 -or [Math]::Abs($corner.BackColor.R - $corner.BackColor.G) -gt 10) { $bad += "$($chip.Tag.FileName): no subtle grey highlight under the mouse ($($corner.BackColor))" }
             $glyphHover = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
             if ($glyphHover.Width -gt $corner.ClientSize.Width -or $glyphHover.Height -gt $corner.ClientSize.Height) { $bad += "$($chip.Tag.FileName): glyph under the mouse $glyphHover" }
             $onLeave.Invoke($corner, @([EventArgs]::Empty))
             if ($corner.BackColor -ne [System.Drawing.Color]::Transparent) { $bad += "$($chip.Tag.FileName): stays red after the mouse leaves" }
         }
-        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner: a whole ✕, the tooltip 'Remove this attachment', apart from the badge, about 16 px, only a grey ✕ at rest inside the picture with its border untouched, red under the mouse$(if ($bad) { ': ' + ($bad -join '; ') })"
+        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner: a whole ✕, the tooltip 'Remove this attachment', apart from the badge, about 14 px, a thin dark-grey ✕ inside the picture with a margin and its border untouched, a light grey highlight under the mouse$(if ($bad) { ': ' + ($bad -join '; ') })"
         $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
     }
     $uiScale.GetProperty('UserFactor').SetValue($null, [single]1.0, $null)
