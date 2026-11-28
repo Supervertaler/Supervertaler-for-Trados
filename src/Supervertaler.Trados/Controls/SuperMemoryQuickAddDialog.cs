@@ -55,7 +55,7 @@ namespace Supervertaler.Trados.Controls
         public string Notes => _txtNotes?.Text?.Trim() ?? "";
 
         /// <summary>Whether to also append the entry to the active translation prompt.</summary>
-        public bool AppendToPrompt => _chkAppendToPrompt?.Checked ?? true;
+        public bool AppendToPrompt => _chkAppendToPrompt != null && _chkAppendToPrompt.Enabled && _chkAppendToPrompt.Checked;
 
         /// <summary>
         /// When true, write a note into the bank's reference/ folder instead of
@@ -101,9 +101,12 @@ namespace Supervertaler.Trados.Controls
         /// <param name="targetLanguage">Display name of the target language (e.g. "English (GB)").</param>
         /// <param name="sourceLanguage">Display name of the source language (e.g. "Dutch (BE)").</param>
         /// <param name="activeBankName">The bank to preselect — normally the active one.</param>
+        /// <param name="promptNotWritable">Why the active prompt may not be
+        /// appended to (a prompt that ships with Supervertaler), shown under the
+        /// greyed-out checkbox; null when it may.</param>
         public SuperMemoryQuickAddDialog(string defaultTerm = "", string defaultCorrection = "",
             string activePromptName = null, string targetLanguage = null, string sourceLanguage = null,
-            string activeBankName = null)
+            string activeBankName = null, string promptNotWritable = null)
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             // Scaled to the screen DPI by DialogScale.Apply at the end of the
@@ -262,7 +265,9 @@ namespace Supervertaler.Trados.Controls
                 Text = "Also append to active translation prompt",
                 Location = new Point(14, y),
                 AutoSize = true,
-                Checked = true,
+                // Off every time: appending changes the prompt for every job that
+                // uses it, so it is a choice made each time, not a default (211).
+                Checked = false,
                 ForeColor = Color.FromArgb(60, 60, 60)
             };
             Controls.Add(_chkAppendToPrompt);
@@ -279,6 +284,21 @@ namespace Supervertaler.Trados.Controls
                     ForeColor = Color.FromArgb(0, 90, 158), // Supervertaler blue
                     Font = new Font("Segoe UI", 8.25f, FontStyle.Italic)
                 });
+                if (!string.IsNullOrEmpty(promptNotWritable))
+                {
+                    _chkAppendToPrompt.Enabled = false;
+                    y += 20;
+                    Controls.Add(new Label
+                    {
+                        Text = promptNotWritable,
+                        Location = new Point(32, y),
+                        AutoSize = true,
+                        MaximumSize = new Size(ClientSize.Width - 48, 0),
+                        ForeColor = Color.FromArgb(140, 140, 140),
+                        Font = new Font("Segoe UI", 7.5f)
+                    });
+                    y += 10;
+                }
             }
             else
             {

@@ -37,6 +37,10 @@
 #      make nothing; creating or picking a bank returns it and makes it active;
 #      a failed creation is an error and leaves no folder; a chosen bank or a
 #      real default bank is used without asking.
+#   I  Quick Add's "Also append to active translation prompt": unchecked every
+#      time; with a shipped prompt (frontmatter default: true) chosen however,
+#      greyed out with the reason, and the append itself refuses that file;
+#      your own prompt is still appended when ticked.
 #
 # Each Studio build (2022 = Studio17 and 2024 = Studio18 in 32-bit PowerShell,
 # 2026 = Studio19 in 64-bit) runs in its own process. Everything happens in a
@@ -452,6 +456,65 @@ try {
         $acl.RemoveAccessRule($rule) | Out-Null
         Set-Acl -LiteralPath $banks -AclObject $acl
     }
+
+    # ---- I. Quick Add's "Also append to active translation prompt" ----------
+    $actT = T 'Supervertaler.Trados.SuperMemoryQuickAddAction'
+    $note = $actT.GetMethod('ShippedPromptNote', $Any)
+    $append = $actT.GetMethod('AppendToPromptFile', $Any)
+    $resolvePrompt = $actT.GetMethod('ResolveActivePromptPath', $Any)
+    $qctor = @($quickT.GetConstructors($Any) | Where-Object { $_.GetParameters().Count -eq 7 })[0]
+    $chkF = $quickT.GetField('_chkAppendToPrompt', $Any)
+
+    $banks = Fresh
+    MakeBank $banks 'acme-legal'
+    UseSetting 'acme-legal'
+    $lib = $paths.GetProperty('PromptLibraryDir', $Any).GetValue($null)
+    if (-not $lib.StartsWith($Root)) { throw "Prompt library not in the temp folder: $lib" }
+    $nl = "`r`n"
+    $table = "## TERMINOLOGY$nl$nl| Source | Target | Notes |$nl|---|---|---|$nl| alpha | beta | |$nl$nl## Style$nl"
+    $shippedDir = Join-Path $lib 'Translate\Default'
+    New-Item -ItemType Directory -Force -Path $shippedDir | Out-Null
+    $shipped = [string](Join-Path $shippedDir 'Default Translation Prompt.md')
+    [IO.File]::WriteAllText($shipped, "---${nl}type: prompt${nl}name: `"Default Translation Prompt`"${nl}default: true${nl}read_only: true${nl}---${nl}${nl}$table")
+    $ownDir = Join-Path $lib 'Translate\Acme'
+    New-Item -ItemType Directory -Force -Path $ownDir | Out-Null
+    $own = [string](Join-Path $ownDir 'Acme patents.md')
+    [IO.File]::WriteAllText($own, "---${nl}type: prompt${nl}name: `"Acme patents`"${nl}default: false${nl}---${nl}${nl}$table")
+
+    # Unchecked every time, for any prompt.
+    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Acme patents', 'English', 'Dutch', 'acme-legal', $null))
+    $chk = $chkF.GetValue($d)
+    Check (-not $chk.Checked -and $chk.Enabled -and -not $d.AppendToPrompt) 'I your own prompt: the checkbox starts unchecked and can be ticked'
+    $chk.Checked = $true
+    Check ($d.AppendToPrompt) 'I ticked: appended'
+    $d.Dispose()
+
+    # The shipped prompt, chosen explicitly in the settings: greyed out, said why.
+    $s = $svcT.GetProperty('Current', $Any).GetValue($null)
+    $s.AiSettings.SelectedPromptPath = 'Translate\Default\Default Translation Prompt.md'
+    $resolved = $resolvePrompt.Invoke($null, @())
+    Check ($resolved -eq $shipped) 'I the Default Translation Prompt chosen explicitly resolves to the shipped file'
+    $why = $note.Invoke($null, @($resolved))
+    Check ($why -like 'The Default Translation Prompt ships with Supervertaler and is replaced on update*') "I and is recognised as shipped: $why"
+    Check ($null -eq $note.Invoke($null, @($own))) 'I your own prompt is not'
+    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Default Translation Prompt', 'English', 'Dutch', 'acme-legal', $why))
+    $chk = $chkF.GetValue($d)
+    $labels = @($d.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Text -eq $why })
+    Check (-not $chk.Checked -and -not $chk.Enabled -and $labels.Count -eq 1) 'I shipped prompt: checkbox unchecked, greyed out, the reason shown under it'
+    $chk.Checked = $true
+    Check (-not $d.AppendToPrompt) 'I and even checked by code it does not append'
+    $d.Dispose()
+
+    # The backstop: the append itself refuses the shipped file.
+    $beforeBytes = [IO.File]::ReadAllBytes($shipped)
+    $err = $append.Invoke($null, [object[]]@($shipped, 'gamma', 'delta', ''))
+    Check ($err -eq $why -and [Linq.Enumerable]::SequenceEqual([byte[]]$beforeBytes, [byte[]][IO.File]::ReadAllBytes($shipped))) 'I appending to the shipped prompt is refused and the file is unchanged'
+    $err = $append.Invoke($null, [object[]]@($own, 'gamma', 'delta', 'note'))
+    $text = [IO.File]::ReadAllText($own)
+    Check ($null -eq $err -and $text.Contains("| alpha | beta | |$nl| gamma | delta | note |")) 'I your own prompt: the row is appended under the table'
+    $err = $append.Invoke($null, [object[]]@($null, 'gamma', 'delta', ''))
+    Check ($err -like 'no prompt is selected*') 'I no prompt: refused with the reason'
+    $s.AiSettings.SelectedPromptPath = ''
 
     # ---- G. the question dialog ----------------------------------------------
     function Offer($project, $projectBank, $exists, [string[]]$existing) {

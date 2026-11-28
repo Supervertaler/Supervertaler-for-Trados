@@ -11,6 +11,9 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Changed
+- **Quick Add no longer appends to your active translation prompt unless you tick the box.** "Also append to active translation prompt" starts unticked every time. When the active prompt is one that ships with Supervertaler, such as the Default Translation Prompt, the box is greyed out with the reason: that prompt is replaced on update, so choose your own prompt to add terms to it.
+
 ### Fixed
 - **With no project memory bank chosen, Supervertaler no longer creates and fills a bank called "default".** FigureLens, Harvest tracked changes, Save to memory bank, Quick Add and Add segments now ask first: create the bank named after the project, pick an existing one, or cancel, which sends and writes nothing. The AI tool that harvests tracked changes asks you to choose a bank. A bank you really named "default" works as before.
 

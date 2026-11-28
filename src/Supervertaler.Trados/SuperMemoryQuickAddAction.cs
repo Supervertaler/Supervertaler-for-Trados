@@ -93,6 +93,7 @@ namespace Supervertaler.Trados
 
             // ── Resolve active prompt name for display ─────────────────
             string activePromptName = null;
+            string promptNotWritable = null;
             try
             {
                 var promptPath = ResolveActivePromptPath();
@@ -100,6 +101,7 @@ namespace Supervertaler.Trados
                 {
                     // Extract display name from filename (strip extension and path)
                     activePromptName = Path.GetFileNameWithoutExtension(promptPath);
+                    promptNotWritable = ShippedPromptNote(promptPath);
                 }
             }
             catch { }
@@ -117,7 +119,7 @@ namespace Supervertaler.Trados
             if (activeBank == null) return;
 
             using (var dlg = new SuperMemoryQuickAddDialog(sourceTerm, targetTerm, activePromptName,
-                targetLang, sourceLang, activeBank))
+                targetLang, sourceLang, activeBank, promptNotWritable))
             {
                 if (dlg.ShowDialog() != DialogResult.OK)
                     return;
@@ -175,13 +177,13 @@ namespace Supervertaler.Trados
                 }
 
                 // ── 2. Append to active prompt (if requested) ────────
-                bool promptUpdated = false;
+                string promptError = null;
                 if (dlg.AppendToPrompt && !dlg.SaveAsRawNote)
                 {
                     // Only append to the prompt for structured articles – raw
                     // notes need AI processing first, so appending unprocessed
                     // content to the prompt would be premature.
-                    promptUpdated = AppendToActivePrompt(dlg.Term, dlg.Correction, dlg.Notes);
+                    promptError = AppendToPromptFile(ResolveActivePromptPath(), dlg.Term, dlg.Correction, dlg.Notes);
                 }
 
                 // ── 3. Feedback ──────────────────────────────────────
@@ -223,10 +225,10 @@ namespace Supervertaler.Trados
 
                 if (dlg.AppendToPrompt && !dlg.SaveAsRawNote)
                 {
-                    if (promptUpdated)
+                    if (promptError == null)
                         msg.AppendLine("\u2713  Appended to active translation prompt.");
                     else
-                        msg.AppendLine("\u26A0  Could not update the active prompt (no prompt selected or section not found).");
+                        msg.AppendLine("\u26A0  Not added to the active prompt: " + promptError);
                 }
 
                 if (dlg.SaveAsRawNote && mdWritten)
@@ -336,13 +338,20 @@ namespace Supervertaler.Trados
         /// reads fresh from disk on every Ctrl+T, so the change takes effect
         /// immediately.
         /// </summary>
-        private static bool AppendToActivePrompt(string term, string correction, string notes)
+        /// <returns>Null when the row was added, otherwise why not.</returns>
+        internal static string AppendToPromptFile(string fullPath, string term, string correction, string notes)
         {
             try
             {
-                var fullPath = ResolveActivePromptPath();
                 if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
-                    return false;
+                    return "no prompt is selected for this project.";
+
+                // Refused here too, not only greyed out in the dialog: a prompt
+                // that ships with Supervertaler is rewritten on update, which
+                // would lose the row or be blocked by it.
+                var shipped = ShippedPromptNote(fullPath);
+                if (shipped != null)
+                    return shipped;
 
                 var content = File.ReadAllText(fullPath, Encoding.UTF8);
 
@@ -354,7 +363,7 @@ namespace Supervertaler.Trados
                 // Strategy: find the TERMINOLOGY section, then find the last "|...|" row
                 var termSectionIdx = content.IndexOf("TERMINOLOGY", StringComparison.OrdinalIgnoreCase);
                 if (termSectionIdx < 0)
-                    return false;
+                    return "the prompt has no TERMINOLOGY section.";
 
                 // Find lines from that section onward
                 var afterSection = content.Substring(termSectionIdx);
@@ -397,7 +406,7 @@ namespace Supervertaler.Trados
                 }
 
                 if (lastTableRowOffset < 0)
-                    return false;
+                    return "the prompt's TERMINOLOGY section has no table.";
 
                 // Build the new row
                 var notesCell = string.IsNullOrEmpty(notes) ? "" : notes;
@@ -412,12 +421,48 @@ namespace Supervertaler.Trados
 
                 var updated = content.Substring(0, insertAt) + lineEnding + newRow + content.Substring(insertAt);
                 File.WriteAllText(fullPath, updated, new UTF8Encoding(false));
-                return true;
+                return null;
             }
-            catch
+            catch (Exception ex)
             {
-                return false;
+                return ex.Message;
             }
+        }
+
+        /// <summary>
+        /// Why a prompt may not be appended to, or null when it may: one that
+        /// ships with Supervertaler (frontmatter <c>default: true</c>, or the
+        /// older <c>built_in: true</c> - core's PromptLibrary test, read from the
+        /// frontmatter only). Those are replaced on update. Checked on the file,
+        /// so it holds however the prompt was chosen: none chosen, the global
+        /// setting or a project naming it (211).
+        /// </summary>
+        internal static string ShippedPromptNote(string fullPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath)) return null;
+                bool shipped = false;
+                using (var reader = new StreamReader(fullPath, Encoding.UTF8))
+                {
+                    var first = reader.ReadLine();
+                    if (first == null || first.Trim() != "---") return null;
+                    // A frontmatter block is a few lines; stop well before a
+                    // whole prompt is read if the closing marker is missing.
+                    for (int i = 0; i < 200; i++)
+                    {
+                        var line = reader.ReadLine();
+                        if (line == null || line.Trim() == "---") break;
+                        var t = line.Trim();
+                        if (t == "default: true" || t == "built_in: true") { shipped = true; break; }
+                    }
+                }
+                if (!shipped) return null;
+                var name = Path.GetFileNameWithoutExtension(fullPath);
+                return "The " + name + " ships with Supervertaler and is replaced on update; "
+                    + "choose your own prompt to add terms to it.";
+            }
+            catch { return null; }
         }
 
         // ══════════════════════════════════════════════════════════════
