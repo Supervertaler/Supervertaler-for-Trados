@@ -32,6 +32,11 @@
 #      bank as before when one is.
 #   G  The question dialog: Continue answers what was picked, Cancel or closing
 #      answers Cancel, Continue is unavailable with nothing to pick.
+#   H  Quick Add and Add segments ask the same question before their dialog
+#      (AiAssistantViewPart.ResolveAndSwitchBank): cancel and a closed question
+#      make nothing; creating or picking a bank returns it and makes it active;
+#      a failed creation is an error and leaves no folder; a chosen bank or a
+#      real default bank is used without asking.
 #
 # Each Studio build (2022 = Studio17 and 2024 = Studio18 in 32-bit PowerShell,
 # 2026 = Studio19 in 64-bit) runs in its own process. Everything happens in a
@@ -74,9 +79,10 @@ if (-not $Child) {
             $out += @(Get-ChildItem -LiteralPath $realBanks -Recurse -Force -ErrorAction SilentlyContinue |
                 ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
         }
-        $lad = Join-Path $env:LOCALAPPDATA 'Supervertaler.Trados'
-        if (Test-Path -LiteralPath $lad) {
-            $out += @(Get-ChildItem -LiteralPath $lad -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
+        foreach ($dir in @((Join-Path $env:LOCALAPPDATA 'Supervertaler.Trados'), 'D:\Supervertaler\trados\settings')) {
+            if (Test-Path -LiteralPath $dir) {
+                $out += @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" })
+            }
         }
         return $out
     }
@@ -96,6 +102,7 @@ if (-not $Child) {
 
     $after = @(Snapshot)
     $same = (Compare-Object $before $after) -eq $null
+    if (-not $same) { Compare-Object $before $after | ForEach-Object { Write-Host "  changed: $($_.SideIndicator) $($_.InputObject)" } }
     $total++; if (-not $same) { $failed++ }
     Write-Host "$(if ($same) {'PASS'} else {'FAIL'}) D:\Supervertaler\memory-banks and the plugin's settings files are untouched"
     Write-Host ""
@@ -378,6 +385,73 @@ try {
     Check ($combo2.SelectedIndex -eq 0 -and "$($combo2.SelectedItem)" -like 'zeta*(active)') 'F a chosen bank: preselected and marked active, as before'
     $bankOf = $quickT.GetMethod('BankOf', $Any)
     Check ($null -eq $bankOf.Invoke($null, @($combo.SelectedItem))) 'F with nothing picked the dialog has no bank to write to'
+
+    # ---- H. Quick Add / Add segments ask first (ResolveAndSwitchBank) --------
+    # The step both editor actions take before their dialog, with the question
+    # answered here. No Assistant pane exists in this process, so the switch is
+    # the settings write (into the temp data folder) - the path those actions
+    # take when the pane was never opened.
+    $choose = $viewT.GetMethod('ResolveAndSwitchBank', $Any)
+    $reportT = [Action``2].MakeGenericType([string], [bool])
+    $script:reported = $null
+    $report = [scriptblock] { param($m, $e) $script:reported = @{ Message = $m; IsError = $e } } -as $reportT
+    function Choose($project, $answer) {
+        $script:asked = 0; $script:offer = $null; $script:answer = $answer; $script:reported = $null
+        return $choose.Invoke($null, [object[]]@($project, $ask, $report))
+    }
+    function Active { return $svcT.GetProperty('Current', $Any).GetValue($null).AiSettings.ActiveMemoryBankName }
+
+    $banks = Fresh
+    UseSetting 'default'
+    $before = Folders $banks
+    $bank = Choose 'PROJ-001 Acme' ([Activator]::CreateInstance($replyT))
+    Check ($null -eq $bank -and $script:asked -eq 1) 'H no bank chosen: asked before the dialog opens'
+    Check ($script:reported -and -not $script:reported.IsError) 'H Cancel: told, not as an error (the action shows nothing)'
+    Check (((Folders $banks) -join ',') -eq ($before -join ',') -and (Active) -eq 'default') 'H Cancel: no folder made, active bank unchanged'
+
+    $bank = Choose 'PROJ-001 Acme' $null
+    Check ($null -eq $bank -and -not $script:reported.IsError -and ((Folders $banks) -join ',') -eq ($before -join ',')) 'H question closed: same as Cancel'
+
+    $bank = Choose 'PROJ-001 Acme' (Reply 'ProjectBank' 'proj-001-acme')
+    Check ($bank -eq 'proj-001-acme' -and (Test-Path (Join-Path $banks 'proj-001-acme\brief.md'))) 'H create the project''s bank: made, with its files, and returned for the dialog to preselect'
+    Check ((Active) -eq 'proj-001-acme') 'H and it is now the active bank'
+    $settingsFile = $udp.GetProperty('SettingsFilePath', $Any).GetValue($null)
+    Check ($settingsFile -like "$Root*" -and (Test-Path -LiteralPath $settingsFile)) 'H the switch was saved in the temp data folder, not the real one'
+    Check (-not (Test-Path (Join-Path $banks 'default'))) 'H no default bank made'
+
+    $bank = Choose 'PROJ-001 Acme' $null
+    Check ($bank -eq 'proj-001-acme' -and $script:asked -eq 0) 'H next time: the chosen bank, not asked again'
+
+    $banks = Fresh
+    MakeBank $banks 'acme-legal'
+    UseSetting ''
+    $bank = Choose 'PROJ-001 Acme' (Reply 'Existing' 'acme-legal')
+    Check ($bank -eq 'acme-legal' -and (Active) -eq 'acme-legal') 'H pick an existing bank: returned and made active'
+    Check (-not (Test-Path (Join-Path $banks 'proj-001-acme')) -and -not (Test-Path (Join-Path $banks 'default'))) 'H and nothing created'
+
+    $banks = Fresh
+    MakeBank $banks 'default'
+    UseSetting 'default'
+    $bank = Choose 'PROJ-001 Acme' $null
+    Check ($bank -eq 'default' -and $script:asked -eq 0) 'H a real bank named default: used, not asked'
+
+    $banks = Fresh
+    UseSetting ''
+    $acl = Get-Acl -LiteralPath $banks
+    $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, 'CreateFiles', 'ContainerInherit', 'InheritOnly', 'Deny')
+    $acl.AddAccessRule($rule)
+    Set-Acl -LiteralPath $banks -AclObject $acl
+    try {
+        $before = Folders $banks
+        $bank = Choose 'PROJ-002 Acme' (Reply 'ProjectBank' 'proj-002-acme')
+        Check ($null -eq $bank -and $script:reported.IsError -and $script:reported.Message -like 'Could not create memory bank*') 'H creation fails: no bank, the failure shown as an error'
+        Check (((Folders $banks) -join ',') -eq ($before -join ',') -and [string]::IsNullOrEmpty((Active))) 'H and no half-made folder, active bank unchanged'
+    }
+    finally {
+        $acl = Get-Acl -LiteralPath $banks
+        $acl.RemoveAccessRule($rule) | Out-Null
+        Set-Acl -LiteralPath $banks -AclObject $acl
+    }
 
     # ---- G. the question dialog ----------------------------------------------
     function Offer($project, $projectBank, $exists, [string[]]$existing) {

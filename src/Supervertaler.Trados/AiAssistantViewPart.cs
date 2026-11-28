@@ -12497,25 +12497,55 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         /// <param name="what">What is about to be written, as the start of a
         /// sentence: "The image descriptions (figures.md)".</param>
         private string BankForWrite(string what, Action<string, bool> report)
+            => ChooseBankForWrite(_control.Value.FindForm(), what, report);
+
+        /// <summary>
+        /// <see cref="BankForWrite"/> for writers outside this pane - the editor's
+        /// Quick Add and Add segments - which work whether or not the Assistant
+        /// pane has been opened. UI thread.
+        /// </summary>
+        internal static string ChooseBankForWrite(IWin32Window owner, string what, Action<string, bool> report)
         {
             string projectName = null;
             try { projectName = TermLensEditorViewPart.GetCurrentProjectName(); } catch { }
+            return ResolveAndSwitchBank(projectName,
+                offer => Controls.NoProjectBankDialog.Ask(owner, offer, what), report);
+        }
 
-            var bank = ProjectBankChoice.Resolve(_settings?.AiSettings?.ActiveMemoryBankName, projectName,
-                offer => Controls.NoProjectBankDialog.Ask(_control.Value.FindForm(), offer, what),
-                out var error);
+        /// <summary>The steps of <see cref="ChooseBankForWrite"/> with the
+        /// question passed in, so tools/no_default_bank_test.ps1 can answer it.</summary>
+        internal static string ResolveAndSwitchBank(string projectName,
+            Func<NoBankOffer, NoBankReply> ask, Action<string, bool> report)
+        {
+            var bank = ProjectBankChoice.Resolve(_settings?.AiSettings?.ActiveMemoryBankName, projectName, ask, out var error);
             if (bank == null)
             {
                 report?.Invoke(error ?? "No memory bank chosen - nothing was sent or written.", error != null);
                 return null;
             }
-
             if (!string.Equals(bank, ActiveMemoryBankName, StringComparison.Ordinal))
+                SwitchActiveBank(bank);
+            return bank;
+        }
+
+        /// <summary>Makes <paramref name="bank"/> the active bank, through the
+        /// pane when it exists (toolbar, reader, watcher), otherwise just what
+        /// <see cref="OnMemoryBankChanged"/> persists.</summary>
+        private static void SwitchActiveBank(string bank)
+        {
+            var instance = _currentInstance;
+            if (instance != null)
             {
                 try { _control.Value.SuperMemoryToolbar?.SetMemoryBanks(UserDataPath.ListMemoryBanks(), bank); } catch { }
-                OnMemoryBankChanged(this, new MemoryBankChangedEventArgs(bank));
+                instance.OnMemoryBankChanged(instance, new MemoryBankChangedEventArgs(bank));
+                return;
             }
-            return bank;
+            SettingsService.Update(s =>
+            {
+                if (s.AiSettings == null) s.AiSettings = new AiSettings();
+                s.AiSettings.ActiveMemoryBankName = bank;
+            });
+            RememberBankForCurrentProject(bank);
         }
 
         /// <summary>

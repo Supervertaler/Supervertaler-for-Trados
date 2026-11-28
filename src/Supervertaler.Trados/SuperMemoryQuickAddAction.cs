@@ -108,10 +108,13 @@ namespace Supervertaler.Trados
             // Read the active bank from the shared settings instance rather
             // than a private Load(): the bank can be switched from the Assistant
             // toolbar, and this action must target whatever it says now.
-            // Null when no project bank is chosen: the dialog then preselects
-            // nothing and asks for a bank, instead of offering a 'default' bank
-            // that does not exist and that the write would have made.
-            var activeBank = UserDataPath.BankToWriteTo(SettingsService.Current?.AiSettings?.ActiveMemoryBankName);
+            // With no project bank chosen, the question the other writers ask
+            // comes first: make the project's bank, pick one, or cancel. Until
+            // 211 the dialog opened with an empty bank box and no way to make
+            // the project's bank. Its own guard (no OK without a bank) stays.
+            var activeBank = AiAssistantViewPart.ChooseBankForWrite(Form.ActiveForm,
+                "The term or note", ReportNoBank);
+            if (activeBank == null) return;
 
             using (var dlg = new SuperMemoryQuickAddDialog(sourceTerm, targetTerm, activePromptName,
                 targetLang, sourceLang, activeBank))
@@ -249,6 +252,17 @@ namespace Supervertaler.Trados
         }
 
         // ══════════════════════════════════════════════════════════════
+        //  No bank: a failed bank creation is shown; a cancel is silent
+        // ═══════════════════════════════════════════════════════════════
+
+        internal static void ReportNoBank(string message, bool isError)
+        {
+            if (!isError) return;
+            MessageBox.Show(message, "Supervertaler – SuperMemory",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        // ═══════════════════════════════════════════════════════════════
         //  Write a background note to the bank's reference/ folder
         // ══════════════════════════════════════════════════════════════
 
