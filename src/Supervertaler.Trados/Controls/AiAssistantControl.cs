@@ -1204,8 +1204,6 @@ namespace Supervertaler.Trados.Controls
                 Cursor = Cursors.Hand
             };
 
-            // ✕ remove button (top-right corner)
-            var btnRemove = RemoveCorner(() => RemoveDocument(doc));
 
             // Tooltip with filename and size (a PDF has its own, with the choice: DecoratePdfChip)
             if (!_pdfChoices.ContainsKey(doc))
@@ -1215,9 +1213,9 @@ namespace Supervertaler.Trados.Controls
                 tip.SetToolTip(iconLabel, $"{doc.FileName} ({sizeStr})");
             }
 
-            chipPanel.Controls.Add(btnRemove);
             chipPanel.Controls.Add(iconLabel);
-            btnRemove.BringToFront();
+            // ✕ remove, inside the picture's top-right corner
+            RemoveCorner(iconLabel, () => RemoveDocument(doc));
             DecoratePdfChip(chipPanel, iconLabel, doc);
 
             _attachmentStrip.Controls.Add(chipPanel);
@@ -1322,13 +1320,15 @@ namespace Supervertaler.Trados.Controls
         /// <summary>
         /// The remove corner of a chip: a Label, not a Button. A flat Button's own
         /// text padding clipped the × to a "v" in Studio 2026 at 125%, and it had
-        /// no tooltip; the solid red 18 px square that replaced it was too loud
-        /// (Michael, 28 Nov). Now a grey ✕ on a pale square, turning red with a
-        /// white ✕ under the mouse; the square is the click area (16 px scaled),
-        /// a little larger than the ✕ drawn in it. The chat PDF test measures the
-        /// glyph at 100% to 200%.
+        /// no tooltip; a solid red square was too loud, and a pale one hid part of
+        /// the picture's border (Michael, 28 Nov). Now only a grey ✕ shows at rest,
+        /// on a transparent background, and the square is a child of the picture,
+        /// inside its border, so the border is never covered; under the mouse the
+        /// square turns red with a white ✕. The square (16 px scaled) is the click
+        /// area, larger than the ✕ in it. The chat PDF test measures all this at
+        /// 100% to 200%.
         /// </summary>
-        internal Label RemoveCorner(Action remove)
+        internal Label RemoveCorner(Control picture, Action remove)
         {
             var corner = new Label
             {
@@ -1336,24 +1336,31 @@ namespace Supervertaler.Trados.Controls
                 Text = "✕", // ✕
                 AutoSize = false,
                 Size = new Size(ChipRemove, ChipRemove),
-                Location = new Point(ChipRemoveLeft, 0),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", UiScale.FontSize(6.5f), FontStyle.Bold),
+                Font = new Font("Segoe UI", UiScale.FontSize(6f), FontStyle.Bold),
                 ForeColor = RemoveRestFore,
-                BackColor = RemoveRestBack,
+                BackColor = Color.Transparent,
                 Cursor = Cursors.Hand,
                 Padding = Padding.Empty,
                 Margin = Padding.Empty,
             };
             corner.Click += (s, e) => remove();
             corner.MouseEnter += (s, e) => { corner.BackColor = Color.FromArgb(200, 50, 50); corner.ForeColor = Color.White; };
-            corner.MouseLeave += (s, e) => { corner.BackColor = RemoveRestBack; corner.ForeColor = RemoveRestFore; };
+            corner.MouseLeave += (s, e) => { corner.BackColor = Color.Transparent; corner.ForeColor = RemoveRestFore; };
             _removeTips.SetToolTip(corner, "Remove this attachment");
+            picture.Controls.Add(corner);
+            corner.BringToFront();
+            // The picture's inside is only final once its border is applied (the
+            // first ClientSize is the whole size): keep the corner in the top-right
+            // of the inside, never on the border.
+            EventHandler place = (s, e) => corner.Location = new Point(Math.Max(0, picture.ClientSize.Width - corner.Width), 0);
+            picture.ClientSizeChanged += place;
+            picture.HandleCreated += place;
+            place(null, EventArgs.Empty);
             return corner;
         }
 
         private static readonly Color RemoveRestFore = Color.FromArgb(105, 105, 105);
-        private static readonly Color RemoveRestBack = Color.FromArgb(246, 246, 246);
 
         private readonly ToolTip _removeTips = new ToolTip { InitialDelay = 300 };
 
@@ -1362,8 +1369,6 @@ namespace Supervertaler.Trados.Controls
         private static int ChipSize => UiScale.Pixels(54);
         private static int ChipPicture => UiScale.Pixels(48);
         private static int ChipRemove => UiScale.Pixels(16);
-        /// <summary>The remove corner overlaps the picture's top-right corner, inside the chip.</summary>
-        private static int ChipRemoveLeft => ChipPicture - ChipRemove + UiScale.Pixels(2);
         private static int StripMaxHeight => ChipSize + 6;
 
         private void AddThumbnailToStrip(ImageAttachment attachment)
@@ -1399,16 +1404,14 @@ namespace Supervertaler.Trados.Controls
                 picBox.BackColor = Color.FromArgb(200, 200, 200);
             }
 
-            // ✕ remove button (top-right corner of thumbnail)
-            var btnRemove = RemoveCorner(() => RemoveImage(attachment));
 
             // Tooltip with filename
             var tip = new ToolTip();
             tip.SetToolTip(picBox, attachment.FileName);
 
-            thumbPanel.Controls.Add(btnRemove);
             thumbPanel.Controls.Add(picBox);
-            btnRemove.BringToFront();
+            // ✕ remove, inside the thumbnail's top-right corner
+            RemoveCorner(picBox, () => RemoveImage(attachment));
 
             _attachmentStrip.Controls.Add(thumbPanel);
         }

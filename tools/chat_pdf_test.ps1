@@ -330,26 +330,53 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
         $removeTips = F '_removeTips'
         $bad = @()
         foreach ($chip in @($strip.Controls)) {
-            $corner = @($chip.Controls) | Where-Object { $_.Name -eq 'removeCorner' }
-            if (-not $corner) { $bad += "$($chip.Tag.FileName): no remove corner"; continue }
+            # Inside the picture (a child of it, 28 Nov), so it never sits on the picture's border.
+            $picture = @($chip.Controls) | Where-Object { @($_.Controls | Where-Object { $_.Name -eq 'removeCorner' }).Count -gt 0 } | Select-Object -First 1
+            $corner = if ($picture) { @($picture.Controls) | Where-Object { $_.Name -eq 'removeCorner' } | Select-Object -First 1 }
+            if (-not $corner) { $bad += "$($chip.Tag.FileName): no remove corner inside the picture"; continue }
+            if (-not $picture.ClientRectangle.Contains($corner.Bounds)) { $bad += "$($chip.Tag.FileName): corner $($corner.Bounds) not inside the picture's border $($picture.ClientRectangle)" }
+            $cornerInChip = New-Object System.Drawing.Rectangle(($picture.Left + $corner.Left), ($picture.Top + $corner.Top), $corner.Width, $corner.Height)
             $glyph = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
             if ($glyph.Width -gt $corner.ClientSize.Width -or $glyph.Height -gt $corner.ClientSize.Height) { $bad += "$($chip.Tag.FileName): glyph $glyph in $($corner.ClientSize)" }
             if ($removeTips.GetToolTip($corner) -ne 'Remove this attachment') { $bad += "$($chip.Tag.FileName): tooltip '$($removeTips.GetToolTip($corner))'" }
             $badge = @($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }
-            if ($badge -and $badge.Bounds.IntersectsWith($corner.Bounds)) { $bad += "$($chip.Tag.FileName): the corner overlaps the badge" }
+            if ($badge -and $badge.Bounds.IntersectsWith($cornerInChip)) { $bad += "$($chip.Tag.FileName): the corner overlaps the badge" }
             # Small and quiet (28 Nov): 16 px at 100%, scaled; grey at rest, red under the mouse.
             $want = [int][Math]::Round(16 * $factor)
             if ([Math]::Abs($corner.Width - $want) -gt 1 -or $corner.Width -ne $corner.Height) { $bad += "$($chip.Tag.FileName): corner $($corner.Size), want about $want px" }
-            if ($corner.BackColor.R -lt 230 -or $corner.ForeColor.R -gt 140) { $bad += "$($chip.Tag.FileName): loud at rest ($($corner.BackColor), $($corner.ForeColor))" }
+            if ($corner.BackColor -ne [System.Drawing.Color]::Transparent -or $corner.ForeColor.R -gt 140) { $bad += "$($chip.Tag.FileName): not a plain grey ✕ at rest ($($corner.BackColor), $($corner.ForeColor))" }
+            # At rest no pixel of the corner lies on the picture's border: draw the chip with and
+            # without it and compare the border's pixels.
+            $w = $chip.Width; $hh = $chip.Height
+            $with = New-Object System.Drawing.Bitmap($w, $hh); $chip.DrawToBitmap($with, (New-Object System.Drawing.Rectangle(0, 0, $w, $hh)))
+            $corner.Visible = $false
+            $without = New-Object System.Drawing.Bitmap($w, $hh); $chip.DrawToBitmap($without, (New-Object System.Drawing.Rectangle(0, 0, $w, $hh)))
+            $corner.Visible = $true
+            $pb = $picture.Bounds; $changed = 0
+            for ($x = $pb.Left; $x -lt $pb.Right; $x++) { foreach ($y in $pb.Top, ($pb.Bottom - 1)) { if ($with.GetPixel($x, $y) -ne $without.GetPixel($x, $y)) { $changed++ } } }
+            for ($y = $pb.Top; $y -lt $pb.Bottom; $y++) { foreach ($x in $pb.Left, ($pb.Right - 1)) { if ($with.GetPixel($x, $y) -ne $without.GetPixel($x, $y)) { $changed++ } } }
+            $inside = 0; for ($x = $cornerInChip.Left; $x -lt $cornerInChip.Right; $x++) { for ($y = $cornerInChip.Top; $y -lt $cornerInChip.Bottom; $y++) { if ($with.GetPixel($x, $y) -ne $without.GetPixel($x, $y)) { $inside++ } } }
+            $with.Dispose()
+            if ($changed -gt 0) { $bad += "$($chip.Tag.FileName): $changed border pixels covered at rest" }
+            if ($factor -eq 1.0 -and $chip -eq @($strip.Controls)[0]) {
+                # The check itself: a solid corner moved onto the border must be caught.
+                $keep = $corner.Location; $corner.BackColor = [System.Drawing.Color]::Black; $corner.Left = $picture.ClientSize.Width - $corner.Width + 4
+                $bm = New-Object System.Drawing.Bitmap($w, $hh); $chip.DrawToBitmap($bm, (New-Object System.Drawing.Rectangle(0, 0, $w, $hh)))
+                $caught = 0; for ($y = $pb.Top; $y -lt $pb.Bottom; $y++) { $x = $pb.Right - 1; if ($bm.GetPixel($x, $y) -ne $without.GetPixel($x, $y)) { $caught++ } }
+                $bm.Dispose(); $corner.Location = $keep; $corner.BackColor = [System.Drawing.Color]::Transparent
+                if ($caught -eq 0) { $bad += "the border check cannot see a corner on the border" }
+            }
+            $without.Dispose()
+            if ($inside -eq 0) { $bad += "$($chip.Tag.FileName): the ✕ draws nothing (the pixel check would prove nothing)" }
             $onEnter = [System.Windows.Forms.Control].GetMethod('OnMouseEnter', $I); $onLeave = [System.Windows.Forms.Control].GetMethod('OnMouseLeave', $I)
             $onEnter.Invoke($corner, @([EventArgs]::Empty))
             if ($corner.BackColor.R -lt 180 -or $corner.BackColor.G -gt 90) { $bad += "$($chip.Tag.FileName): not red under the mouse ($($corner.BackColor))" }
             $glyphHover = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
             if ($glyphHover.Width -gt $corner.ClientSize.Width -or $glyphHover.Height -gt $corner.ClientSize.Height) { $bad += "$($chip.Tag.FileName): glyph under the mouse $glyphHover" }
             $onLeave.Invoke($corner, @([EventArgs]::Empty))
-            if ($corner.BackColor.R -lt 230) { $bad += "$($chip.Tag.FileName): stays red after the mouse leaves" }
+            if ($corner.BackColor -ne [System.Drawing.Color]::Transparent) { $bad += "$($chip.Tag.FileName): stays red after the mouse leaves" }
         }
-        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner: a whole ✕, the tooltip 'Remove this attachment', apart from the badge, about 16 px, grey at rest and red under the mouse$(if ($bad) { ': ' + ($bad -join '; ') })"
+        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner: a whole ✕, the tooltip 'Remove this attachment', apart from the badge, about 16 px, only a grey ✕ at rest inside the picture with its border untouched, red under the mouse$(if ($bad) { ': ' + ($bad -join '; ') })"
         $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
     }
     $uiScale.GetProperty('UserFactor').SetValue($null, [single]1.0, $null)
