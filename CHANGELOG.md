@@ -20,7 +20,7 @@
 - **PDF text is now read with PdfPig instead of iTextSharp.** The plugin no longer includes iTextSharp or BouncyCastle.
 
 ### Fixed
-- **The remove corner of an attached file or picture is no longer cut off** when Windows display scaling is above 100% (for example 125% on a laptop); the attachment and its badge now grow together. The corner now shows a whole ✕ and says **Remove this attachment** when you point at it.
+- **The remove corner of an attached file or picture is no longer cut off** when Windows display scaling is above 100% (for example 125% on a laptop); the attachment and its badge now grow together. The corner is now a small grey ✕ that turns red when you point at it and says **Remove this attachment**.
 
 ## [18.20.210 / 19.20.210] – 2026-11-26
 

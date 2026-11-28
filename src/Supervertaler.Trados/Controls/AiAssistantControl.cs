@@ -1320,10 +1320,13 @@ namespace Supervertaler.Trados.Controls
         // ─── Chip sizes ───────────────────────────────────────────
 
         /// <summary>
-        /// The red remove corner of a chip: a Label, not a Button. A flat Button's
-        /// own text padding clipped the × to a "v" in Studio 2026 at 125%, and it
-        /// had no tooltip (211). The glyph is sized to fit its box at every scale
-        /// (the chat PDF test measures it at 125% and 150%).
+        /// The remove corner of a chip: a Label, not a Button. A flat Button's own
+        /// text padding clipped the × to a "v" in Studio 2026 at 125%, and it had
+        /// no tooltip; the solid red 18 px square that replaced it was too loud
+        /// (Michael, 28 Nov). Now a grey ✕ on a pale square, turning red with a
+        /// white ✕ under the mouse; the square is the click area (16 px scaled),
+        /// a little larger than the ✕ drawn in it. The chat PDF test measures the
+        /// glyph at 100% to 200%.
         /// </summary>
         internal Label RemoveCorner(Action remove)
         {
@@ -1335,19 +1338,22 @@ namespace Supervertaler.Trados.Controls
                 Size = new Size(ChipRemove, ChipRemove),
                 Location = new Point(ChipRemoveLeft, 0),
                 TextAlign = ContentAlignment.MiddleCenter,
-                Font = new Font("Segoe UI", UiScale.FontSize(7.5f), FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(180, 60, 60),
+                Font = new Font("Segoe UI", UiScale.FontSize(6.5f), FontStyle.Bold),
+                ForeColor = RemoveRestFore,
+                BackColor = RemoveRestBack,
                 Cursor = Cursors.Hand,
                 Padding = Padding.Empty,
                 Margin = Padding.Empty,
             };
             corner.Click += (s, e) => remove();
-            corner.MouseEnter += (s, e) => corner.BackColor = Color.FromArgb(210, 40, 40);
-            corner.MouseLeave += (s, e) => corner.BackColor = Color.FromArgb(180, 60, 60);
+            corner.MouseEnter += (s, e) => { corner.BackColor = Color.FromArgb(200, 50, 50); corner.ForeColor = Color.White; };
+            corner.MouseLeave += (s, e) => { corner.BackColor = RemoveRestBack; corner.ForeColor = RemoveRestFore; };
             _removeTips.SetToolTip(corner, "Remove this attachment");
             return corner;
         }
+
+        private static readonly Color RemoveRestFore = Color.FromArgb(105, 105, 105);
+        private static readonly Color RemoveRestBack = Color.FromArgb(246, 246, 246);
 
         private readonly ToolTip _removeTips = new ToolTip { InitialDelay = 300 };
 
@@ -1355,7 +1361,7 @@ namespace Supervertaler.Trados.Controls
         /// <summary>A chip in the attachment strip, its picture and its remove corner, all scaled together.</summary>
         private static int ChipSize => UiScale.Pixels(54);
         private static int ChipPicture => UiScale.Pixels(48);
-        private static int ChipRemove => UiScale.Pixels(18);
+        private static int ChipRemove => UiScale.Pixels(16);
         /// <summary>The remove corner overlaps the picture's top-right corner, inside the chip.</summary>
         private static int ChipRemoveLeft => ChipPicture - ChipRemove + UiScale.Pixels(2);
         private static int StripMaxHeight => ChipSize + 6;

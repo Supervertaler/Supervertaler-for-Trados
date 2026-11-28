@@ -310,7 +310,7 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
     $uiScale = $asm.GetType('Supervertaler.Trados.Core.UiScale', $true)
     $cost = $asm.GetType('Supervertaler.Core.ChatAttachmentCost', $true)
     $chat.UpdateProviderInfo('claude', 'claude-sonnet-5-5')
-    foreach ($factor in 1.0, 1.25, 1.5, 2.0) {
+    foreach ($factor in 1.0, 1.25, 1.5, 1.75, 2.0) {
         # Test processes run at 96 DPI, so the user factor stands in for Windows' 125%.
         $uiScale.GetProperty('UserFactor').SetValue($null, [single]$factor, $null)
         Attach $textPdf; Attach $docx
@@ -337,8 +337,19 @@ Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null '
             if ($removeTips.GetToolTip($corner) -ne 'Remove this attachment') { $bad += "$($chip.Tag.FileName): tooltip '$($removeTips.GetToolTip($corner))'" }
             $badge = @($chip.Controls) | Where-Object { $_.Name -eq 'pdfBadge' }
             if ($badge -and $badge.Bounds.IntersectsWith($corner.Bounds)) { $bad += "$($chip.Tag.FileName): the corner overlaps the badge" }
+            # Small and quiet (28 Nov): 16 px at 100%, scaled; grey at rest, red under the mouse.
+            $want = [int][Math]::Round(16 * $factor)
+            if ([Math]::Abs($corner.Width - $want) -gt 1 -or $corner.Width -ne $corner.Height) { $bad += "$($chip.Tag.FileName): corner $($corner.Size), want about $want px" }
+            if ($corner.BackColor.R -lt 230 -or $corner.ForeColor.R -gt 140) { $bad += "$($chip.Tag.FileName): loud at rest ($($corner.BackColor), $($corner.ForeColor))" }
+            $onEnter = [System.Windows.Forms.Control].GetMethod('OnMouseEnter', $I); $onLeave = [System.Windows.Forms.Control].GetMethod('OnMouseLeave', $I)
+            $onEnter.Invoke($corner, @([EventArgs]::Empty))
+            if ($corner.BackColor.R -lt 180 -or $corner.BackColor.G -gt 90) { $bad += "$($chip.Tag.FileName): not red under the mouse ($($corner.BackColor))" }
+            $glyphHover = [System.Windows.Forms.TextRenderer]::MeasureText($corner.Text, $corner.Font, [System.Drawing.Size]::Empty, [System.Windows.Forms.TextFormatFlags]::NoPadding)
+            if ($glyphHover.Width -gt $corner.ClientSize.Width -or $glyphHover.Height -gt $corner.ClientSize.Height) { $bad += "$($chip.Tag.FileName): glyph under the mouse $glyphHover" }
+            $onLeave.Invoke($corner, @([EventArgs]::Empty))
+            if ($corner.BackColor.R -lt 230) { $bad += "$($chip.Tag.FileName): stays red after the mouse leaves" }
         }
-        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner shows a whole ✕ with the tooltip 'Remove this attachment', apart from the badge$(if ($bad) { ': ' + ($bad -join '; ') })"
+        Check ($bad.Count -eq 0) "at $([int]($factor * 100))%: the remove corner: a whole ✕, the tooltip 'Remove this attachment', apart from the badge, about 16 px, grey at rest and red under the mouse$(if ($bad) { ': ' + ($bad -join '; ') })"
         $chatType.GetMethod('ClearAttachments', $I).Invoke($chat, @()) | Out-Null
     }
     $uiScale.GetProperty('UserFactor').SetValue($null, [single]1.0, $null)
