@@ -125,11 +125,31 @@ namespace Supervertaler.Trados
             return ProjectCreator.RegisteredProjectNames(docs != null ? Path.Combine(docs, "Projects", "projects.xml") : null);
         }
 
-        /// <summary>The running Studio's Projects folder, or null.</summary>
-        internal static string StudioProjectsFolder()
+        /// <summary>The running Studio's Documents\Studio 20xx\Projects folder, or null.</summary>
+        internal static string DocumentsProjectsFolder()
         {
             var docs = ProjectCreator.RunningStudioDocumentsFolder();
             return docs != null ? Path.Combine(docs, "Projects") : null;
+        }
+
+        /// <summary>
+        /// Where the example project is looked for, the first being where a new
+        /// one goes: Studio's own projects folder (RecentProjectFolder) when it
+        /// looks like a folder of projects, then Documents\Studio 20xx\Projects.
+        /// An existing example is found in either, so "Open it" opens it where
+        /// it is and "Start afresh" removes it there; the new one is made in the
+        /// first (Michael, 28 Nov 2026: starting afresh moves it to Studio's folder).
+        /// </summary>
+        internal static List<string> ExampleProjectsFolders()
+        {
+            var docs = DocumentsProjectsFolder();
+            var recent = StudioLocations.ReadRecentProjectFolder(
+                StudioLocations.UserSettingsPath(StudioLocations.RunningStudioKey()));
+            if (!StudioLocations.LooksLikeProjectsFolder(recent, out var why) && recent != null)
+                DiagnosticLog.Log("ExampleProject", "not using Studio's projects folder: " + why);
+            var first = StudioLocations.ForExample(recent, docs);
+            return new[] { first, docs }.Where(f => !string.IsNullOrEmpty(f))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
     }
 }

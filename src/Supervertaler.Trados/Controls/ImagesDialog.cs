@@ -24,6 +24,8 @@ namespace Supervertaler.Trados.Controls
         public string ProjectName;
         /// <summary>The images folder, or empty when none is chosen yet.</summary>
         public string Folder;
+        /// <summary>Where step 1 offers to put the images when no folder is chosen: "Images" next to the project.</summary>
+        public string DefaultFolder;
         /// <summary>Image files in that folder, when it is set and exists; -1 when it does not exist.</summary>
         public int FolderImages;
         /// <summary>True when the folder holds more image files than one run takes; FolderImages is then only how far the count got.</summary>
@@ -206,7 +208,7 @@ namespace Supervertaler.Trados.Controls
             root.Controls.Add(Step("Step 1"), 0, row);
             _btnExtract = Btn("Extract images to a folder\u2026");
             _btnExtract.Click += (s, e) => Run(_actions.ExtractChoosingFolder);
-            tips.SetToolTip(_btnExtract, "Asks where to put the images the first time, then copies them out of the documents into that folder, named after their figure numbers (Figure 01.png, Figure 02.png...). Running it again replaces the copies.");
+            tips.SetToolTip(_btnExtract, "Offers a folder called Images next to the project the first time (you can choose another), then copies the images out of the documents into that folder, named after their figure numbers (Figure 01.png, Figure 02.png...). Running it again replaces the copies.");
             _lblExtractNote = Note("");
             root.Controls.Add(Pair(_btnExtract, _lblExtractNote), 1, row); row++;
 
@@ -355,9 +357,11 @@ namespace Supervertaler.Trados.Controls
             _btnExtract.Enabled = st.ProjectOpen && docImages && !st.AnalysisRunning;
             _lblExtractNote.Text = useFolder ? "Nothing to extract, and not needed: your images are already in the folder below."
                 : !docImages ? "Nothing to extract: the documents above have no images. If the images came as separate files, choose their folder below."
-                : !folderSet ? "Copies the " + n + " out of the documents above. You will be asked where to put them; a new, empty folder next to the job is fine."
+                : !folderSet ? "Copies the " + n + " out of the documents above into a folder of their own. Free, no AI."
                 : "Copies the " + n + " out of the documents above into the folder below. Free, no AI.";
-            _lblFolder.Text = !folderSet ? "Folder: not chosen yet."
+            _lblFolder.Text = !folderSet
+                    ? (string.IsNullOrEmpty(st.DefaultFolder) ? "Folder: not chosen yet."
+                        : "Folder: not chosen yet. Step 1 offers " + st.DefaultFolder + " (you can choose another).")
                 : st.FolderImages < 0 ? "Folder: " + st.Folder + "  (no longer exists)"
                 : "Folder: " + st.Folder + "  (" + folderCount
                     + (useFolder && st.FolderOtherFiles > 0 ? "; " + Plural(st.FolderOtherFiles, "other file") + " not used: PDF and other formats are not read" : "")

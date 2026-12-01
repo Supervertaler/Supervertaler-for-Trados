@@ -6796,7 +6796,11 @@ namespace Supervertaler.Trados
         {
             const string task = "create-project";
             var studioDocs = ProjectCreator.RunningStudioDocumentsFolder();
-            var defaultLocation = studioDocs != null ? System.IO.Path.Combine(studioDocs, "Projects") : null;
+            // Where Studio's own New Project would put it (its RecentProjectFolder);
+            // the start reply names the folder, so the AI tells the user.
+            var defaultLocation = StudioLocations.ForNewProject(
+                StudioLocations.ReadRecentProjectFolder(StudioLocations.UserSettingsPath(StudioLocations.RunningStudioKey())),
+                studioDocs != null ? System.IO.Path.Combine(studioDocs, "Projects") : null);
             var registered = ProjectCreator.RegisteredProjectNames(
                 studioDocs != null ? System.IO.Path.Combine(studioDocs, "Projects", "projects.xml") : null);
 
@@ -12568,9 +12572,27 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             try { folder = Settings.ProjectSettings.Load(projectPath)?.ReferenceImagesFolder ?? ""; } catch { }
             if (string.IsNullOrEmpty(folder))
             {
-                ChooseReferenceImagesFolder();
-                try { folder = Settings.ProjectSettings.Load(projectPath)?.ReferenceImagesFolder ?? ""; } catch { }
-                if (string.IsNullOrEmpty(folder)) return;   // cancelled the picker
+                // None chosen yet: offer "Images" next to the project, in full, so
+                // the user sees where the images will go before they go there.
+                var offered = Core.FigureExtraction.DefaultFolder(projectPath);
+                int images = 0;
+                foreach (var f in ProjectSourceDocx())
+                {
+                    try { images += Supervertaler.Core.DocxImageExtractor.Extract(f).Images.Count; } catch { }
+                }
+                var answer = offered == null ? Controls.ImagesFolderAnswer.ChooseAnother
+                    : Controls.ImagesFolderQuestion.AskDefault(_control.Value.FindForm(), offered, images);
+                if (answer == Controls.ImagesFolderAnswer.Cancel) return;
+                if (answer == Controls.ImagesFolderAnswer.Use)
+                {
+                    if (!SaveImagesFolder(projectPath, offered)) return;
+                }
+                else
+                {
+                    ChooseReferenceImagesFolder();
+                    try { folder = Settings.ProjectSettings.Load(projectPath)?.ReferenceImagesFolder ?? ""; } catch { }
+                    if (string.IsNullOrEmpty(folder)) return;   // cancelled the picker
+                }
             }
             ExtractImagesToFolder();
         }
@@ -12691,6 +12713,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 if (st.ProjectOpen)
                 {
                     try { st.Folder = Settings.ProjectSettings.Load(projectPath)?.ReferenceImagesFolder ?? ""; } catch { st.Folder = ""; }
+                    st.DefaultFolder = Core.FigureExtraction.DefaultFolder(projectPath);
                 }
                 var sets = new List<Supervertaler.Core.DocxImageSet>();
 
@@ -12893,30 +12916,44 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 return;
             }
 
-            var total = 0;
-            var lines = new List<string>();
-            foreach (var f in withImages)
+            // Never mix silently: a folder that already holds other images is
+            // asked about before anything is copied (FigureExtraction).
+            Core.FigureExtractionResult r;
+            while (true)
             {
-                var target = withImages.Count == 1
-                    ? folder
-                    : Path.Combine(folder, Path.GetFileNameWithoutExtension(f));
-
-                var set = Supervertaler.Core.DocxImageExtractor.Extract(f, false, target);
-                total += set.SavedFiles.Count;
-
-                lines.Add("**" + Path.GetFileName(f) + "** \u2192 "
-                    + set.SavedFiles.Count + " file(s)"
-                    + (withImages.Count > 1
-                        ? " in `" + Path.GetFileName(target) + "`" : "")
-                    + (set.Method == Supervertaler.Core.LabelingMethod.Refused
-                        ? " \u2013 named by position, not by figure: the labels could not be checked"
-                        : ""));
+                r = Core.FigureExtraction.Run(withImages, folder, (f, others) =>
+                {
+                    switch (Controls.ImagesFolderQuestion.AskOtherImages(_control.Value.FindForm(), f, others))
+                    {
+                        case Controls.ImagesFolderAnswer.Use: return Core.OtherImagesAnswer.ExtractAnyway;
+                        case Controls.ImagesFolderAnswer.ChooseAnother: return Core.OtherImagesAnswer.ChooseAnother;
+                        default: return Core.OtherImagesAnswer.Cancel;
+                    }
+                });
+                if (r.Answer != Core.OtherImagesAnswer.ChooseAnother) break;
+                var before = folder;
+                ChooseReferenceImagesFolder();
+                try { folder = Settings.ProjectSettings.Load(projectPath)?.ReferenceImagesFolder ?? ""; } catch { }
+                if (string.IsNullOrEmpty(folder) || string.Equals(folder, before, StringComparison.OrdinalIgnoreCase))
+                {
+                    batchControl.AppendLog("Nothing extracted: no other folder was chosen.");
+                    return;
+                }
             }
+            if (r.Error != null) { FigureOutcome(r.Error, true); return; }
+            if (r.NotRun) { batchControl.AppendLog("Nothing extracted: cancelled. " + folder + " is unchanged."); return; }
 
-            batchControl.AppendLog("Extracted " + total + " image(s) to " + folder + ".");
+            var lines = r.Documents.Select(d => "**" + d.Document + "** \u2192 " + d.Files + " file(s)"
+                + (d.Subfolder != null ? " in `" + d.Subfolder + "`" : "")
+                + (d.LabelsRefused ? " \u2013 named by position, not by figure: the labels could not be checked" : ""));
+
+            // The window's result line names the folder in full: a folder shown
+            // only on one grey line is a folder nobody notices.
+            FigureOutcome("Step 1: extracted " + r.Total + " image(s) to " + folder
+                + (r.Answer == Core.OtherImagesAnswer.ExtractAnyway ? ", beside the images that were already there." : "."), false);
 
             ShowSuperMemoryMessage(
-                "Extracted **" + total + "** image(s) to:\n`" + folder + "`\n\n"
+                "Extracted **" + r.Total + "** image(s) to:\n`" + folder + "`\n\n"
                 + string.Join("\n", lines)
                 + "\n\nNamed for the figure each one is, zero-padded so they sort. "
                 + "Re-running overwrites them.");
@@ -13088,6 +13125,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 }
                 catch { }
             }
+            if (string.IsNullOrEmpty(start) || !Directory.Exists(start))
+            {
+                try { start = Path.GetDirectoryName(projectPath); } catch { }
+            }
 
             // FolderPicker, not FolderBrowserDialog: the latter is the
             // Windows 2000-era tree with nowhere to paste a path.
@@ -13101,28 +13142,36 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             try { found = Supervertaler.Core.ReferenceImages.CountImages(chosen); }
             catch { }
 
+            if (!SaveImagesFolder(projectPath, chosen)) return;
+
+            batchControl.AppendLog("Reference images folder set: " + chosen
+                + " (" + found + " image file(s)).");
+        }
+
+        /// <summary>Remembers <paramref name="folder"/> as this project's images folder; false (and said in the log) when it could not be saved.</summary>
+        private bool SaveImagesFolder(string projectPath, string folder)
+        {
+            var batchControl = _control.Value.BatchTranslateControl;
             try
             {
                 var ps = TermLensEditorViewPart.LoadOrCreateProjectSettings(projectPath, null);
                 if (ps == null)
                 {
                     batchControl.AppendLog("Could not save the folder: this project's settings file could not be read.", true);
-                    return;
+                    return false;
                 }
-                ps.ReferenceImagesFolder = chosen;
+                ps.ReferenceImagesFolder = folder;
                 if (string.IsNullOrEmpty(ps.ProjectPath)) ps.ProjectPath = projectPath;
                 if (string.IsNullOrEmpty(ps.ProjectName))
                     ps.ProjectName = TermLensEditorViewPart.GetCurrentProjectName() ?? "";
                 Settings.ProjectSettings.Save(projectPath, ps);
+                return true;
             }
             catch (Exception ex)
             {
                 batchControl.AppendLog("Could not save the folder: " + ex.Message, true);
-                return;
+                return false;
             }
-
-            batchControl.AppendLog("Reference images folder set: " + chosen
-                + " (" + found + " image file(s)).");
         }
 
         /// <summary>

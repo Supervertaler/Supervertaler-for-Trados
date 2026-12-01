@@ -13,6 +13,8 @@
 #      (same languages / other languages), a registered name, a gap at "(2)"
 #   D  the Word document: every text is in it, bold, italic, the hyperlink,
 #      two tables, two numbered lists that each start at 1; into English
+#   D2 the figures: FigureLens finds both pictures and numbers them Figure 1 and 2,
+#      in English and from every prepared language; a missing picture is survived
 #   E  the TM, built with Studio's TM API: ten units, and every planted match
 #      comes back from Studio's own fuzzy search in its intended band
 #   F  the termbase: made in a new database, fifteen terms, this project only
@@ -256,6 +258,20 @@ try {
     Check ($inst -eq 3) "three list instances (bullets, two numbered lists that each restart): $inst"
     $errors = @((New-Object DocumentFormat.OpenXml.Validation.OpenXmlValidator).Validate($wd))
     Check ($errors.Count -eq 0) "valid Office Open XML$(if ($errors.Count) { ': ' + $errors[0].Description })"
+    # Without compatibilityMode 15 Word opens the document in Compatibility Mode (28 Nov 2026).
+    $sp = $wd.MainDocumentPart.DocumentSettingsPart
+    Check ($null -ne $sp) 'the document has a settings part (word/settings.xml)'
+    # Read as Word reads it: the part's own XML, not the SDK's object model.
+    $settingsXml = ''
+    if ($sp) { $st = $sp.GetStream(); try { $settingsXml = (New-Object IO.StreamReader($st)).ReadToEnd() } finally { $st.Dispose() } }
+    $x = New-Object Xml.XmlDocument; $ok = $false
+    try {
+        $x.LoadXml($settingsXml)
+        $ns = New-Object Xml.XmlNamespaceManager($x.NameTable); $ns.AddNamespace('w', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main')
+        $mode = @($x.SelectNodes('/w:settings/w:compat/w:compatSetting[@w:name="compatibilityMode"]', $ns))
+        $ok = $mode.Count -eq 1 -and $mode[0].GetAttribute('val', $ns.LookupNamespace('w')) -eq '15' -and $mode[0].GetAttribute('uri', $ns.LookupNamespace('w')) -eq 'http://schemas.microsoft.com/office/word'
+    } catch { }
+    Check $ok "compatibilityMode 15, so Word does not open it in Compatibility Mode$(if (-not $ok) { ': ' + $settingsXml })"
 } finally { $wd.Dispose() }
 $docx2 = Join-Path $Root 'de.docx'
 $EP::WriteDocx($docx2, $fake, $d2)
@@ -264,6 +280,95 @@ try {
     $t = $wd.MainDocumentPart.Document.Body.InnerText
     Check ($t.Contains('[de] Disconnect the appliance') -and -not $t.Contains('Disconnect the appliance from the mains before opening the cover.Read')) 'into English: the German document is the source'
 } finally { $wd.Dispose() }
+
+# == D2  the figures, as FigureLens finds them ==================================
+Write-Host "-- D2  the figures, as FigureLens finds them"
+$DIX = $plugin.GetType('Supervertaler.Core.DocxImageExtractor', $true)
+$figBlocks = @($data.Document | Where-Object { $_.Type -eq 'figure' })
+Check ($figBlocks.Count -eq 2) "two figures in the data: $($figBlocks.Count)"
+$pngBytes = @{}
+foreach ($f in $figBlocks) {
+    $s = $plugin.GetManifestResourceStream($EP::FigureResourceName($f.Image))
+    Check ($null -ne $s) "the picture $($f.Image) is in the plugin"
+    if ($s) { $ms = New-Object IO.MemoryStream; $s.CopyTo($ms); $s.Dispose(); $pngBytes[$f.Id] = $ms.ToArray()
+              Check ($ms.Length -gt 1000 -and $ms.Length -lt 50000) "$($f.Image) is a small PNG ($($ms.Length) bytes)" }
+}
+$imgDir = Join-Path $Root 'images-en'
+$set = $DIX::Extract([string]$docx, $false, [string]$imgDir)
+Check ($set.Images.Count -eq 2) "English document: FigureLens finds $($set.Images.Count) pictures"
+Check ((@($set.Images | % { $_.Label }) -join '|') -eq 'Figure 1|Figure 2') "labelled Figure 1 and Figure 2 (got $(@($set.Images | % { $_.Label }) -join ', '))"
+Check ((@($set.Images | % { $_.Caption }) -join '|') -eq (@($figBlocks | % { $_.Text }) -join '|')) 'each picture''s caption is its own'
+Check ((@($set.SavedFiles) -join '|') -eq 'Figure 01.png|Figure 02.png') "saved as $(@($set.SavedFiles) -join ', ')"
+$same = $true
+for ($i = 0; $i -lt 2; $i++) {
+    $p = Join-Path $imgDir ('Figure 0' + ($i + 1) + '.png')
+    if (-not (Test-Path -LiteralPath $p) -or -not ([Convert]::ToBase64String([IO.File]::ReadAllBytes($p)) -eq [Convert]::ToBase64String($pngBytes[$figBlocks[$i].Id]))) { $same = $false }
+}
+Check $same 'the saved files are the shipped pictures, byte for byte'
+$desc = $set.FigureDescriptions
+Check ($desc.ContainsKey(1) -and $desc.ContainsKey(2) -and $desc[1][0] -like 'Figure 1 shows*(5).' -and $desc[2][0] -like 'Figure 2 shows*(10).') 'the text describing each figure is found (Figure 1 shows ..., Figure 2 shows ...)'
+$allEn = ($paras -join "`n")
+Check ((1..10 | Where-Object { -not $allEn.Contains("($_)") }).Count -eq 0) 'every reference number 1 to 10 is in the text'
+
+# Into English: the source document is in the other language, and the captions
+# with it ("Abbildung 1", "1. ábra", "図1"). FigureLens numbers them from the
+# Caption style, so every prepared language must still give Figure 1 and 2.
+$bad = @()
+foreach ($k in $data.Languages.Keys) {
+    $culture = if ($k -eq 'pt') { 'pt-PT' } else { [Globalization.CultureInfo]::CreateSpecificCulture($k).Name }
+    $dk = $EP::Direction($data, $culture, $true, 'en-US', [ref]$err)
+    if (-not $dk) { $bad += "$k (no direction: $err)"; continue }
+    $p = Join-Path $Root "fig-$k.docx"
+    $EP::WriteDocx($p, $data, $dk)
+    $s2 = $DIX::Extract([string]$p, $false, [string](Join-Path $Root "images-$k"))
+    $names = @($s2.SavedFiles) -join '|'
+    if ($s2.Images.Count -ne 2 -or $names -ne 'Figure 01.png|Figure 02.png') { $bad += "$k ($($s2.Images.Count) pictures, $names, labels $(@($s2.Images | % { $_.Label }) -join '/'))" }
+}
+Check ($bad.Count -eq 0) "into English from all $($data.Languages.Count) languages: Figure 1 and Figure 2 found$(if ($bad.Count) { '; not in ' + ($bad -join '; ') })"
+
+# figures.md from the Dutch document, as "Describe images with AI" writes it
+# (28 Nov: Michael's run showed "Figuur 2 – Aansluitingen" cut at the comma, the
+# caption again under "What the document says", and signs as 8, 6, 7, 9, 10).
+# The AI is stood in for: only the layout is checked.
+$nlDocx = Join-Path $Root 'fig-nl.docx'
+if (Test-Path -LiteralPath $nlDocx) {
+    $FF = $plugin.GetType('Supervertaler.Core.FiguresFile', $true)
+    $FDoc = $plugin.GetType('Supervertaler.Core.FiguresFile+FigureDocument', $true)
+    $FV = $plugin.GetType('Supervertaler.Core.FigureVision', $true)
+    $sNl = $DIX::Extract([string]$nlDocx, $false, [string](Join-Path $Root 'images-nl-md'))
+    $doc = [Activator]::CreateInstance($FDoc); $doc.Name = 'fig-nl.docx'; $doc.Set = $sNl
+    $signs = @(@('1','2','3','4','5'), @('8','6','7','9','10'))
+    for ($i = 0; $i -lt $sNl.Images.Count; $i++) {
+        $v = [Activator]::CreateInstance($FV); $v.Label = $sNl.Images[$i].Label; $v.FileName = $sNl.Images[$i].SavedFileName; $v.Caption = 'A drawing.'
+        foreach ($x in $signs[[Math]::Min($i, 1)]) { $v.SignsInDrawing.Add([string]$x) }
+        $doc.Images.Add($sNl.Images[$i]); $doc.Visions.Add($v)
+    }
+    $docs = [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($FDoc)); $docs.Add($doc)
+    $render = $FF.GetMethod('RenderWithVision', [Type[]]@([Collections.Generic.IList``1].MakeGenericType($FDoc), [Collections.Generic.IList[string]], [string]))
+    $none = New-Object 'Collections.Generic.List[string]'
+    $md = [string]$render.Invoke($null, [object[]]@($docs.psobject.BaseObject, $none.psobject.BaseObject, 'x'))
+    $nlCaps = @($sNl.Images | % { $_.Caption })
+    $row2 = @($md -split "`r?`n" | Where-Object { $_ -like '| Figuur 2*' })[0]
+    Check ($nlCaps.Count -eq 2 -and $nlCaps[1] -like 'Figuur 2 * gezien') "Dutch captions found, the second with its comma ($($nlCaps -join ' / '))"
+    Check ($row2 -like ('| ' + $nlCaps[1] + ' | Figure 02.png | Figuur 2 toont *')) "figures.md: the Figure column holds the whole caption ($row2)"
+    Check (([regex]::Matches([string]$row2, [regex]::Escape([string]$nlCaps[1]))).Count -eq 1) 'figures.md: the caption is not repeated under "What the document says"'
+    Check ($row2 -like '*| 6, 7, 8, 9, 10 |') 'figures.md: signs in number order'
+} else { Check $false "no Dutch document at $nlDocx" }
+
+# A picture missing from the plugin: the document is still written, caption and all.
+$broken = FakeData @('de') $null
+@($broken.Document | Where-Object { $_.Type -eq 'figure' })[0].Image = 'no-such-figure.png'
+$dB = $EP::Direction($broken, 'de-DE', $false, 'en-US', [ref]$err)
+$pb = Join-Path $Root 'broken.docx'
+$threw = $null
+try { $EP::WriteDocx($pb, $broken, $dB) } catch { $threw = $_.Exception.Message }
+Check ($null -eq $threw) "a missing picture does not stop the document$(if ($threw) { ': ' + $threw })"
+if (-not $threw) {
+    $s3 = $DIX::Extract([string]$pb)
+    $wd = [DocumentFormat.OpenXml.Packaging.WordprocessingDocument]::Open($pb, $false)
+    try { $hasCaption = $wd.MainDocumentPart.Document.Body.InnerText.Contains('Figure 1 – Front view') } finally { $wd.Dispose() }
+    Check ($s3.Images.Count -eq 1 -and $hasCaption) "... it has the other picture ($($s3.Images.Count)) and the caption without one"
+}
 
 # == E  the TM, with Studio's TM engine ========================================
 Write-Host "-- E  the TM and the planted matches"

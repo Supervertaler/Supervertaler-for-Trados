@@ -322,6 +322,13 @@
     <EmbeddedResource Include="Resources\example-project\example-project.json">
       <LogicalName>ExampleProject.example-project.json</LogicalName>
     </EmbeddedResource>
+    <!-- Its two drawings, for trying FigureLens (made by tools\example_project\make_figures.py). -->
+    <EmbeddedResource Include="Resources\example-project\figure-1.png">
+      <LogicalName>ExampleProject.figure-1.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Resources\example-project\figure-2.png">
+      <LogicalName>ExampleProject.figure-2.png</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="Resources\mcp-tools.json">
       <LogicalName>McpTools.mcp-tools.json</LogicalName>
     </EmbeddedResource>

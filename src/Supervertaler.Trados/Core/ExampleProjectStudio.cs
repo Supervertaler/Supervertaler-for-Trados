@@ -417,6 +417,14 @@ namespace Supervertaler.Trados.Core
             }
             try { RemoveTermbase(DatabasePath(create: false), marker?.Termbase ?? existing.ExistingName); } catch { }
             try { RemoveMemoryBank(UserDataPath.MemoryBanksRoot, marker?.MemoryBank); } catch { }
+            // What Supervertaler kept about the old project, which the new one is
+            // made at the same path and would otherwise inherit: its images folder
+            // (FigureLens then extracted into a folder of unrelated drawings), its
+            // prompts, its termbase choices pointing at the termbase just deleted.
+            // All of it belonged to the project that is gone, so all of it goes;
+            // the new project's termbase and bank are recorded afresh.
+            try { ProjectSettings.Forget(file); }
+            catch (Exception ex) { DiagnosticLog.Log("ExampleProject", "the old project's settings were not removed: " + ex.Message); }
             return null;
         }
     }

@@ -25,8 +25,8 @@ namespace Supervertaler.Trados.Controls
             try { data = ExampleProject.Load(); }
             catch (Exception ex) { Say(owner, ex.Message, MessageBoxIcon.Warning); return; }
 
-            var projectsFolder = AiAssistantViewPart.StudioProjectsFolder();
-            if (projectsFolder == null)
+            var projectsFolders = AiAssistantViewPart.ExampleProjectsFolders();
+            if (projectsFolders.Count == 0)
             {
                 Say(owner, "Studio's Projects folder could not be found, so the example project cannot be created.", MessageBoxIcon.Warning);
                 return;
@@ -52,7 +52,11 @@ namespace Supervertaler.Trados.Controls
             }
 
             // 2. Where, and whether one exists already.
-            var folder = ExampleProject.PlanFolder(projectsFolder, d, AiAssistantViewPart.RegisteredNames());
+            // An earlier example is found in either folder; a new one (and the one
+            // "Start afresh" makes after removing the old one wherever it was)
+            // goes in the first, so starting afresh moves it there.
+            var folder = ExampleProject.PlanFolder(projectsFolders, d, AiAssistantViewPart.RegisteredNames(), out _);
+            var projectsFolder = projectsFolders[0];
             if (folder.Error != null) { Say(owner, folder.Error, MessageBoxIcon.Warning); return; }
             var action = AiAssistantViewPart.ExampleAction.Create;
             if (folder.ExistingProjectFile != null)

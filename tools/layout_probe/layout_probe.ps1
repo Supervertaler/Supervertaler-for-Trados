@@ -128,6 +128,13 @@ $cases = @(
         Args = @()
     },
     @{
+        # FigureLens step 1 asking about a folder that holds other images; the
+        # parameterless constructor has the longest realistic folder.
+        Type = "Supervertaler.Trados.Controls.ImagesFolderQuestion"
+        Name = "ImagesFolderQuestion"
+        Args = @()
+    },
+    @{
         Type = "Supervertaler.Trados.Controls.AnnouncementDialog"
         Name = "AnnouncementDialog"
         Args = @(

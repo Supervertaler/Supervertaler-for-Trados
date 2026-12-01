@@ -320,6 +320,29 @@ namespace Supervertaler.Trados.Settings
         }
 
         /// <summary>
+        /// Deletes every settings file kept for <paramref name="projectFilePath"/>
+        /// (the readable name and any older hash-only one) and forgets what was
+        /// read from its settings bundle. For a project that has itself been
+        /// deleted: a new project later made at the same path must start clean,
+        /// not inherit the old one's images folder, prompts and termbase choices.
+        /// Returns how many files were deleted; one that cannot be deleted throws.
+        /// </summary>
+        internal static int Forget(string projectFilePath)
+        {
+            var key = GetProjectKey(projectFilePath);
+            if (key == null) return 0;
+            int n = 0;
+            if (Directory.Exists(ProjectsDir))
+                foreach (var f in Directory.GetFiles(ProjectsDir, key + "*.json"))
+                {
+                    File.Delete(f);
+                    n++;
+                }
+            try { Supervertaler.Trados.Core.ProjectProfileStore.Invalidate(projectFilePath); } catch { }
+            return n;
+        }
+
+        /// <summary>
         /// Checks whether project-specific settings exist for the given project.
         /// </summary>
         public static bool HasProjectSettings(string projectFilePath)

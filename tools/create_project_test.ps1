@@ -215,6 +215,27 @@ try {
     $p = Plan 'Acme PROJ-001' 'nl-NL' @('en-GB') @($doc1) $badTpl $loc $null
     Check (HasErr $p 'could not be read as a Studio project template') 'refuses: template that is not XML'
 
+    # ---- a template's own ProjectLocation (Studio's New Project uses it first) -------
+    function LocTpl([string]$file, [string]$location) {
+        $t = Join-Path $work $file
+        Set-Content -LiteralPath $t -Encoding UTF8 -Value ('<?xml version="1.0"?><ProjectTemplate><LanguageDirections><LanguageDirection SourceLanguageCode="nl-NL" TargetLanguageCode="en-GB" /></LanguageDirections><SettingsBundles><SettingsBundle><SettingsBundle><SettingsGroup Id="ProjectTemplateSettings"><Setting Id="ProjectLocation">' + $location + '</Setting></SettingsGroup></SettingsBundle></SettingsBundle></SettingsBundles></ProjectTemplate>')
+        return $t
+    }
+    $studioDefault = Join-Path $work 'StudioDefault'
+    $tplHome = Join-Path $work 'Acme jobs'; New-Item -ItemType Directory -Path $tplHome | Out-Null
+    $p = Plan 'Acme PROJ-020' $null @() @($doc1) (LocTpl 'with location.sdltpl' $tplHome) $null $studioDefault
+    Check ($p.Errors.Count -eq 0 -and $p.ProjectFolder -eq (Join-Path $tplHome 'Acme PROJ-020') -and $p.Warnings.Count -eq 0) "template location that exists: used, as Studio does ($($p.ProjectFolder))"
+    $gone = Join-Path $work 'Dropbox gone\Jobs\Acme\0083\Acme (PROJ-003-BE)'
+    $p = Plan 'Acme PROJ-021' $null @() @($doc1) (LocTpl 'stale location.sdltpl' $gone) $null $studioDefault
+    Check ($p.Errors.Count -eq 0 -and $p.ProjectFolder -eq (Join-Path $studioDefault 'Acme PROJ-021')) "template location that is gone: the default instead ($($p.ProjectFolder))"
+    Check ([bool]($p.Warnings | Where-Object { $_ -like "*own project location*$gone*no longer exists*$studioDefault*" })) "... and a warning says so: $($p.Warnings -join ' | ')"
+    $p = Plan 'Acme PROJ-022' $null @() @($doc1) (LocTpl 'with location 2.sdltpl' $tplHome) $loc $studioDefault
+    Check ($p.ProjectFolder -eq (Join-Path $loc 'Acme PROJ-022')) 'a location in the request beats the template''s'
+    $p = Plan 'Acme PROJ-023' $null @() @($doc1) (LocTpl 'relative location.sdltpl' 'Jobs\Acme') $null $studioDefault
+    Check ($p.ProjectFolder -eq (Join-Path $studioDefault 'Acme PROJ-023') -and $p.Warnings.Count -eq 0) 'a relative template location is ignored'
+    $p = Plan 'Acme PROJ-024' $null @() @($doc1) (LocTpl 'empty location.sdltpl' '') $null $studioDefault
+    Check ($p.ProjectFolder -eq (Join-Path $studioDefault 'Acme PROJ-024') -and $p.Warnings.Count -eq 0) 'an empty template location is ignored'
+
     # ---- templates with several language pairs (Studio 2024 finding, 10 Nov) -------
     $p = Plan 'Acme PROJ-001' $null @() @($doc1) $tpl2 $loc $null
     Check ((HasErr $p 'more than one language pair') -and (HasErr $p 'nl-NL → en-GB') -and (HasErr $p 'en-US → nl-BE')) "refuses up front: two-pair template, no languages - and lists the pairs ($(Errs $p))"

@@ -10,6 +10,9 @@ using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
+using A = DocumentFormat.OpenXml.Drawing;
+using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
+using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace Supervertaler.Trados.Core
 {
@@ -27,7 +30,8 @@ namespace Supervertaler.Trados.Core
     }
 
     /// <summary>One block of the document. Which fields are used depends on <see cref="Type"/>:
-    /// title, subtitle, heading, para (Id, Text); bullets, steps (Items); table (Rows, Header).</summary>
+    /// title, subtitle, heading, para (Id, Text); bullets, steps (Items); table (Rows, Header);
+    /// figure (Image, the picture's file in Resources\example-project; Text, its caption).</summary>
     [DataContract]
     public sealed class ExampleBlock
     {
@@ -37,6 +41,7 @@ namespace Supervertaler.Trados.Core
         [DataMember(Name = "items")] public List<ExampleBlock> Items { get; set; }
         [DataMember(Name = "rows")] public List<List<ExampleBlock>> Rows { get; set; }
         [DataMember(Name = "header")] public bool Header { get; set; }
+        [DataMember(Name = "image")] public string Image { get; set; }
     }
 
     [DataContract]
@@ -384,6 +389,26 @@ namespace Supervertaler.Trados.Core
         /// <paramref name="registeredNames"/> are the names in Studio's Projects
         /// list (case-insensitive), which a project somewhere else may hold.
         /// </summary>
+        /// <summary>
+        /// <see cref="PlanFolder(string, ExampleDirection, ICollection{string})"/> over several
+        /// folders: an earlier example in any of them is found (and
+        /// <paramref name="used"/> is its folder), so Open and Start afresh act on
+        /// it where it is; with none, a new one is planned in the first.
+        /// </summary>
+        public static FolderPlan PlanFolder(IList<string> projectsFolders, ExampleDirection d,
+            ICollection<string> registeredNames, out string used)
+        {
+            used = projectsFolders != null && projectsFolders.Count > 0 ? projectsFolders[0] : null;
+            var first = PlanFolder(used, d, registeredNames);
+            if (first.ExistingProjectFile != null || projectsFolders == null) return first;
+            foreach (var other in projectsFolders.Skip(1))
+            {
+                var p = PlanFolder(other, d, registeredNames);
+                if (p.ExistingProjectFile != null) { used = other; return p; }
+            }
+            return first;
+        }
+
         public static FolderPlan PlanFolder(string projectsFolder, ExampleDirection d, ICollection<string> registeredNames)
         {
             var plan = new FolderPlan();
@@ -586,6 +611,7 @@ namespace Supervertaler.Trados.Core
             {
                 var main = doc.AddMainDocumentPart();
                 main.Document = new Document(new Body());
+                AddSettings(main);
                 AddStyles(main);
                 AddNumbering(main);
                 var body = main.Document.Body;
@@ -611,6 +637,16 @@ namespace Supervertaler.Trados.Core
                             }
                             break;
                         case "table": body.Append(BuildTable(main, data, d, b, comments)); body.Append(new Paragraph()); break;
+                        case "figure":
+                            // The picture, then its caption. The picture carries no
+                            // text, so Studio makes no segment of it; FigureLens finds
+                            // it in the source document and numbers it from the caption.
+                            var picture = PictureParagraph(main, b.Image);
+                            if (picture != null) body.Append(picture);
+                            var caption = Para(main, BlockText(data, d, b), "Caption", CommentFor(comments, b));
+                            caption.ParagraphProperties.Append(new Justification { Val = JustificationValues.Center });
+                            body.Append(caption);
+                            break;
                     }
                 }
                 body.Append(new SectionProperties(
@@ -619,6 +655,62 @@ namespace Supervertaler.Trados.Core
                 main.Document.Save();
                 main.WordprocessingCommentsPart?.Comments?.Save();
             }
+        }
+
+        /// <summary>The resource name of a figure's picture, e.g. ExampleProject.figure-1.png.</summary>
+        public static string FigureResourceName(string image) => "ExampleProject." + image;
+
+        // A figure fits in a box this size (EMU; 360000 = 1 cm), keeping its shape.
+        private const long FigureMaxWidth = 9 * 360000L, FigureMaxHeight = 10 * 360000L;
+
+        /// <summary>
+        /// A centred paragraph holding the figure's PNG, kept with its caption.
+        /// Null when the picture is not in the plugin (a build fault the
+        /// example-project test reports): the document is still written, with
+        /// the caption alone, rather than the whole example failing.
+        /// </summary>
+        private static Paragraph PictureParagraph(MainDocumentPart main, string image)
+        {
+            if (string.IsNullOrEmpty(image)) return null;
+            byte[] png;
+            using (var s = typeof(ExampleProject).Assembly.GetManifestResourceStream(FigureResourceName(image)))
+            {
+                if (s == null) return null;
+                using (var ms = new MemoryStream()) { s.CopyTo(ms); png = ms.ToArray(); }
+            }
+            // A PNG's width and height are big-endian at bytes 16 and 20.
+            if (png.Length < 24) return null;
+            long w = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19];
+            long h = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
+            if (w <= 0 || h <= 0) return null;
+            double scale = Math.Min((double)FigureMaxWidth / w, (double)FigureMaxHeight / h);
+            long cx = (long)(w * scale), cy = (long)(h * scale);
+
+            var part = main.AddImagePart(ImagePartType.Png);
+            using (var ms = new MemoryStream(png)) part.FeedData(ms);
+            string relId = main.GetIdOfPart(part);
+            uint id = (uint)main.ImageParts.Count();
+
+            var inline = new DW.Inline(
+                new DW.Extent { Cx = cx, Cy = cy },
+                new DW.EffectExtent { LeftEdge = 0L, TopEdge = 0L, RightEdge = 0L, BottomEdge = 0L },
+                new DW.DocProperties { Id = id, Name = image },
+                new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
+                new A.Graphic(new A.GraphicData(
+                    new PIC.Picture(
+                        new PIC.NonVisualPictureProperties(
+                            new PIC.NonVisualDrawingProperties { Id = 0U, Name = image },
+                            new PIC.NonVisualPictureDrawingProperties()),
+                        new PIC.BlipFill(new A.Blip { Embed = relId }, new A.Stretch(new A.FillRectangle())),
+                        new PIC.ShapeProperties(
+                            new A.Transform2D(new A.Offset { X = 0L, Y = 0L }, new A.Extents { Cx = cx, Cy = cy }),
+                            new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
+                    { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
+            { DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U };
+
+            return new Paragraph(
+                new ParagraphProperties(new KeepNext(), new Justification { Val = JustificationValues.Center }),
+                new DocumentFormat.OpenXml.Wordprocessing.Run(new Drawing(inline)));
         }
 
         private static string BlockText(ExampleData data, ExampleDirection d, ExampleBlock b) => SourceText(data, d, b.Id, b.Text);
@@ -731,6 +823,22 @@ namespace Supervertaler.Trados.Core
             return t;
         }
 
+        /// <summary>
+        /// word/settings.xml with compatibilityMode 15. Without it Word takes the
+        /// document for an old one and opens it in Compatibility Mode (Michael,
+        /// 28 Nov 2026). 15 is the current mode (Word 2013 and every version since).
+        /// </summary>
+        private static void AddSettings(MainDocumentPart main)
+        {
+            var part = main.AddNewPart<DocumentSettingsPart>();
+            part.Settings = new DocumentFormat.OpenXml.Wordprocessing.Settings(new Compatibility(new CompatibilitySetting
+            {
+                Name = CompatSettingNameValues.CompatibilityMode,
+                Uri = "http://schemas.microsoft.com/office/word",
+                Val = "15",
+            }));
+        }
+
         private static void AddStyles(MainDocumentPart main)
         {
             var part = main.AddNewPart<StyleDefinitionsPart>();
@@ -764,6 +872,7 @@ namespace Supervertaler.Trados.Core
                 S("Subtitle", "Subtitle", StyleValues.Paragraph, 28, false, "Normal"),
                 S("Heading1", "heading 1", StyleValues.Paragraph, 28, true, "Normal"),
                 S("ListParagraph", "List Paragraph", StyleValues.Paragraph, 0, false, "Normal"),
+                S("Caption", "caption", StyleValues.Paragraph, 19, true, "Normal"),
                 link, grid);
         }
 
