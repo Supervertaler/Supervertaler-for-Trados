@@ -12,7 +12,18 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$SCRIPT_DIR/src/Supervertaler.Trados"
 DIST_DIR="$SCRIPT_DIR/dist"
-DOTNET="${HOME}/.dotnet/dotnet"
+# The Dell has a per-user .NET in ~/.dotnet; the ThinkPad has the machine-wide one
+# in Program Files. Use the per-user one when it exists, else whatever is on PATH.
+# Without this the build stopped at "StudioReferenceCheck does not build", which
+# reads like a code fault, not a missing tool (1 Dec 2026).
+if [[ -x "${HOME}/.dotnet/dotnet" || -x "${HOME}/.dotnet/dotnet.exe" ]]; then
+    DOTNET="${HOME}/.dotnet/dotnet"
+elif command -v dotnet >/dev/null 2>&1; then
+    DOTNET="$(command -v dotnet)"
+else
+    echo "ERROR: no .NET SDK found (neither ~/.dotnet/dotnet nor dotnet on PATH)." >&2
+    exit 1
+fi
 
 STUDIO17_INSTALL="/c/Program Files (x86)/Trados/Trados Studio/Studio17"
 STUDIO18_INSTALL="/c/Program Files (x86)/Trados/Trados Studio/Studio18"
