@@ -554,6 +554,60 @@ try {
     Check (-not (Field $dlg '_hasProjectBank') -and -not (Field $dlg '_btnOk').Enabled) 'G no project name and no banks: nothing to pick, only Cancel'
     Check ($null -eq (Picked $dlg) -and "$($dlg.Reply.Answer)" -eq 'Cancel') 'G and Continue has nothing to answer'
     $dlg.Dispose()
+
+    # ---- J. the SuperMemory dropdown: "(no project bank)" (live test 1 Dec) ---
+    $tbT = T 'Supervertaler.Trados.Controls.SuperMemoryToolbar'
+    $none = $tbT.GetField('NoBankPlaceholder', $Any).GetValue($null)
+    $tb = [Activator]::CreateInstance($tbT)
+    $cmb = $tbT.GetField('_cmbMemoryBank', $Any).GetValue($tb)
+    # The closed box shows the text left of its arrow button; both scale with
+    # the display, so the comparison holds at every scaling.
+    $room = $cmb.Width - [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth - 6
+    $need = [System.Windows.Forms.TextRenderer]::MeasureText($none, $cmb.Font).Width
+    Check ($need -le $room) "J '$none' fits the closed box ($need of $room px)"
+
+    $script:noBankAsked = 0; $script:switchedTo = $null
+    $tb.add_NoProjectBankRequested({ $script:noBankAsked++ })
+    $tb.add_MemoryBankChanged({ param($s, $e) $script:switchedTo = $e.BankName })
+    $list = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($b in @($none, 'acme-legal', '_shared')) { $list.Add($b) }
+
+    $tb.SetMemoryBanks($list, 'acme-legal')
+    Check ("$($cmb.SelectedItem)" -eq 'acme-legal' -and @($cmb.Items)[0] -eq $none) 'J a bank chosen: it is selected, and the way back is the first row'
+    $cmb.SelectedItem = $none
+    Check ($script:noBankAsked -eq 1 -and "$($cmb.SelectedItem)" -eq 'acme-legal' -and $null -eq $script:switchedTo) 'J picking it asks the pane once, shows the old bank until the pane repopulates, and switches to no bank by name'
+
+    $tb.SetMemoryBanks($list, $none)
+    Check ("$($cmb.SelectedItem)" -eq $none -and $null -eq $tb.SelectedMemoryBank) 'J no bank chosen: the row is selected and is not a bank'
+    $cmb.SelectedIndex = 1; $cmb.SelectedItem = $none
+    Check ($script:noBankAsked -eq 2 -and $script:switchedTo -eq 'acme-legal') 'J from there a bank can be picked, and the way back works again'
+    $tb.SetMemoryBanks($list, $none)
+    $script:noBankAsked = 0
+    $cmb.SelectedItem = $none
+    Check ($script:noBankAsked -eq 0) 'J picking it when it is already the state does nothing'
+    $tb.Dispose()
+
+    # ---- K. Quick Add with _shared chosen: said, listed once -----------------
+    $banks = Fresh
+    MakeBank $banks 'acme-legal'
+    $combo3 = New-Object System.Windows.Forms.ComboBox
+    $combo3.DropDownStyle = 'DropDownList'
+    $fill.Invoke($null, [object[]]@($combo3.psobject.BaseObject, '_shared')) | Out-Null
+    $sharedRows = @(@($combo3.Items) | Where-Object { "$_" -like '_shared*' })
+    Check ($sharedRows.Count -eq 1 -and "$($combo3.SelectedItem)" -like '_shared*(applies to all banks)') "K _shared active: listed once, preselected, with what it means: $(@($combo3.Items) -join ' | ')"
+    Check ($bankOf.Invoke($null, @($combo3.SelectedItem)) -eq '_shared') 'K and it still writes to _shared'
+
+    UseSetting '_shared'
+    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', '_shared', $null))
+    $lbl = $quickT.GetField('_lblDestination', $Any).GetValue($d)
+    Check ($lbl.Text -like '*_shared*every job*every client*') "K the destination line says it goes with every job: $($lbl.Text)"
+    $w = [System.Windows.Forms.TextRenderer]::MeasureText($lbl.Text, $lbl.Font).Width
+    Check ($w -le $lbl.Width) "K and fits its one line ($w of $($lbl.Width) px)"
+    $d.Dispose()
+    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', 'acme-legal', $null))
+    $lbl = $quickT.GetField('_lblDestination', $Any).GetValue($d)
+    Check ($lbl.Text -like '*in  acme-legal' -and $lbl.Text -notlike '*every job*') "K a client bank: the plain destination line: $($lbl.Text)"
+    $d.Dispose()
 }
 catch {
     Check $false ("the run threw: " + $_.Exception.ToString())

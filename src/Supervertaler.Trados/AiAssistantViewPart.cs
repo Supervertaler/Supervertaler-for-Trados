@@ -410,6 +410,7 @@ namespace Supervertaler.Trados
             _control.Value.MemoryBankChanged += OnMemoryBankChanged;
             _control.Value.NewMemoryBankRequested += OnNewMemoryBankRequested;
             _control.Value.MatchByProjectNameRequested += OnMatchByProjectNameRequested;
+            _control.Value.NoProjectBankRequested += OnNoProjectBankRequested;
 
             // Initial context update
             UpdateContextDisplay();
@@ -9359,10 +9360,11 @@ namespace Supervertaler.Trados
                 // The same rule as every writer (BankToWriteTo): the setting also
                 // holds the literal "default" after a restart, which showed as a
                 // bank called default that did not exist.
+                // The row is always there (first), so a project's bank can be taken
+                // away again: picking it raises NoProjectBankRequested.
                 if (UserDataPath.BankToWriteTo(_settings?.AiSettings?.ActiveMemoryBankName) == null)
                 {
                     activeName = Controls.SuperMemoryToolbar.NoBankPlaceholder;
-                    banks.Insert(0, activeName);
                 }
                 // Make sure the active bank is always visible in the list, even
                 // if the on-disk directory hasn't been created yet (e.g. just
@@ -9373,6 +9375,7 @@ namespace Supervertaler.Trados
                 {
                     banks.Insert(0, activeName);
                 }
+                banks.Insert(0, Controls.SuperMemoryToolbar.NoBankPlaceholder);
 
                 _control.Value.SuperMemoryToolbar?.SetMemoryBanks(banks, activeName);
                 RefreshLegacyBankNotice();
@@ -9937,6 +9940,69 @@ namespace Supervertaler.Trados
                 }
             }
             catch { }
+        }
+
+        /// <summary>
+        /// #135: "(no project bank)" picked while a bank was chosen - the way back
+        /// to the state a new project starts in. The project's recorded bank and
+        /// the active bank are cleared, so only _shared is read and every writer
+        /// asks (NoProjectBankDialog) before it writes. Reported in the chat.
+        ///
+        /// <para>Clearing is what "no bank" means in the project record, so a bank
+        /// named after the project is matched again when the project is next
+        /// opened (TranslationBankContext.BankForProject). Said in the report
+        /// rather than hidden: a marker for "deliberately none" would reach the
+        /// templates, job profiles and project bundles that copy this field.</para>
+        /// </summary>
+        private void OnNoProjectBankRequested(object sender, EventArgs e)
+        {
+            _control.Value.ReengageAutoScroll();
+            _control.Value.SwitchToChatTab();
+            try
+            {
+                var projectPath = CurrentProjectPathFromDocument();
+                var projectName = CurrentProjectNameFromDocument() ?? "this project";
+                var before = _settings?.AiSettings?.ActiveMemoryBankName ?? "";
+
+                if (!string.IsNullOrEmpty(projectPath))
+                {
+                    RecordBankAgainst(projectPath, "", projectName);
+                    // Resolved for this project: the next document change must not
+                    // name-match it straight back.
+                    _bankProjectPath = projectPath;
+                }
+
+                SettingsService.Update(s =>
+                {
+                    if (s.AiSettings == null) s.AiSettings = new AiSettings();
+                    s.AiSettings.ActiveMemoryBankName = "";
+                });
+                try { Core.DiagnosticLog.Log("SuperMemory", "project " + projectName + ": bank '" + before + "' -> none (chosen by the user)"); } catch { }
+
+                _kbReader = null;
+                _kbReaderBankName = null;
+                try { _inboxWatcher?.Dispose(); } catch { }
+                _inboxWatcher = null;
+                StartInboxWatcher();
+                RefreshSuperMemoryInboxCount();
+                try { RefreshMemoryBankDropdown(); } catch { }
+
+                var slug = UserDataPath.SanitizeBankName(projectName);
+                var named = slug.Length > 0 && !UserDataPath.IsSharedBankName(slug)
+                    && UserDataPath.ListMemoryBanks().Any(b => string.Equals(b, slug, StringComparison.Ordinal));
+                ShowSuperMemoryAnswer(
+                    "**No project bank** for **" + projectName + "**: only your shared bank is read, and anything "
+                    + "you save first asks which bank it goes to."
+                    + (named
+                        ? "\n\nA bank called **" + slug + "** is named after this project, so it is picked again "
+                          + "the next time the project is opened. Rename that bank if this project should stay without one."
+                        : ""));
+            }
+            catch (Exception ex)
+            {
+                AddErrorMessage("Could not take the memory bank away: " + ex.Message);
+                try { RefreshMemoryBankDropdown(); } catch { }
+            }
         }
 
         private void OnNewMemoryBankRequested(object sender, EventArgs e)

@@ -388,6 +388,13 @@ namespace Supervertaler.Trados.Controls
         {
             var shared = MemoryBankReader.SharedBankName;
 
+            // _shared as the active bank is listed once, as itself with its
+            // "(applies to all banks)" label, and preselected. It used to lead as
+            // "_shared (active)" and appear again at the end, and the active
+            // label hid the one that says what writing there means.
+            var sharedIsActive = string.Equals(activeBankName, shared, StringComparison.OrdinalIgnoreCase);
+            if (sharedIsActive) activeBankName = null;
+
             var banks = Settings.UserDataPath.ListMemoryBanks() ?? new System.Collections.Generic.List<string>();
             var others = new System.Collections.Generic.List<string>();
             foreach (var b in banks)
@@ -414,7 +421,9 @@ namespace Supervertaler.Trados.Controls
             // nothing is preselected. The first entry would be another client's
             // bank or _shared, picked for the person without a word; until 211 it
             // was a 'default' bank the write then created.
-            if (combo.Items.Count > 0 && !string.IsNullOrWhiteSpace(activeBankName))
+            if (sharedIsActive)
+                combo.SelectedIndex = combo.Items.Count - 1;
+            else if (combo.Items.Count > 0 && !string.IsNullOrWhiteSpace(activeBankName))
                 combo.SelectedIndex = 0;
             else
                 combo.SelectedIndex = -1;
@@ -424,6 +433,10 @@ namespace Supervertaler.Trados.Controls
         /// Names the exact file the entry will land in, before the user commits.
         /// The confirmation used to be the first and only place this appeared.
         /// </summary>
+        /// <summary>The destination line for _shared: it goes with every job.</summary>
+        internal static string SharedDestinationText(string target) =>
+            "⚠ " + target + " in _shared: sent with every job, for every client";
+
         private void UpdateDestinationLabel()
         {
             if (_lblDestination == null) return;
@@ -439,12 +452,16 @@ namespace Supervertaler.Trados.Controls
                 ? MemoryBankReader.ReferenceFolder + "/"
                 : MemoryBankReader.TerminologyFile;
 
-            _lblDestination.Text = "→ " + target + "  in  " + bank;
-
-            // Amber only — the combo entry already carries the words, and saying
-            // it twice on two adjacent lines reads as a nag rather than a fact.
             var isShared = string.Equals(bank, MemoryBankReader.SharedBankName,
                 StringComparison.OrdinalIgnoreCase);
+
+            // For _shared the line says what that means, as Add segments does:
+            // the colour alone went unnoticed (1 Dec 2026, a client term about to
+            // go into _shared). One line, so it fits the label; the test measures it.
+            _lblDestination.Text = isShared
+                ? SharedDestinationText(target)
+                : "→ " + target + "  in  " + bank;
+
             _lblDestination.ForeColor = isShared
                 ? Color.FromArgb(180, 120, 0)   // applies to every job, not just this client
                 : Color.FromArgb(0, 90, 158);

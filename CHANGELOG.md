@@ -11,6 +11,9 @@
 
 ## [18.20.211 / 19.20.211] – Unreleased
 
+### Added
+- **You can take a project's memory bank away again: pick "(no project bank)" at the top of the SuperMemory dropdown.** Only `_shared` is read from then on, and anything you save asks first which bank it goes to. Quick Add now also says plainly when an entry is about to go into `_shared`, which goes with every job.
+
 ### Changed
 - **Quick Add no longer appends to your active translation prompt unless you tick the box.** "Also append to active translation prompt" starts unticked every time. When the active prompt is one that ships with Supervertaler, such as the Default Translation Prompt, the box is greyed out with the reason: that prompt is replaced on update, so choose your own prompt to add terms to it.
 
