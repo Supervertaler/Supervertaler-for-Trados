@@ -331,7 +331,11 @@ namespace Supervertaler.Trados.Controls
             bool useFolder = !docImages && folderSet && st.FolderImages > 0;
             bool haveImages = docImages || useFolder;
             bool haveBank = !string.IsNullOrEmpty(st.BankName) && !st.BankIsShared;
-            string n = st.TotalImages + " image" + (st.TotalImages == 1 ? "" : "s");
+            // 211: no project bank chosen is no reason to grey the buttons out: a
+            // click asks which bank (create the project's, pick one, or cancel)
+            // before anything is sent. Only the shared bank blocks them.
+            bool canWrite = !st.BankIsShared;
+            string n =st.TotalImages + " image" + (st.TotalImages == 1 ? "" : "s");
             string folderCount = st.FolderTooMany
                 ? "more than " + Supervertaler.Core.ReferenceImages.MaxImages + " image files"
                 : Plural(Math.Max(0, st.FolderImages), "image file");
@@ -365,7 +369,7 @@ namespace Supervertaler.Trados.Controls
             bool tooMany = useFolder && st.FolderTooMany;
             _btnAnalyse.Text = st.AnalysisRunning ? "Stop" : "Describe images with AI";
             _btnAnalyse.Enabled = st.AnalysisRunning
-                || (st.ProjectOpen && haveImages && folderSet && haveBank && !tooMany);
+                || (st.ProjectOpen && haveImages && folderSet && canWrite && !tooMany);
             string provider = st.ProviderName ?? "the provider";
             _lblAnalyseNote.Text = st.AnalysisRunning ? "Running\u2026 Stop ends the run and saves nothing."
                 : !haveImages ? (!folderSet ? "No images to describe. If the images came as separate files, choose their folder under step 1."
@@ -373,13 +377,15 @@ namespace Supervertaler.Trados.Controls
                     : "No images to describe: none in the documents, and no image files in the folder.")
                 : !folderSet ? "Do step 1 first."
                 : tooMany ? "The folder holds more than " + Supervertaler.Core.ReferenceImages.MaxImages + " image files, and each would be a paid request. Choose a folder that holds only this project\u2019s drawings."
-                : !haveBank ? "Needs a memory bank for this project to save the descriptions in \u2013 see Result."
-                : useFolder ? FolderRunText(st, provider)
-                : st.TotalImages + " AI request" + (st.TotalImages == 1 ? "" : "s") + " to " + provider + ", one per image.";
+                : !canWrite ? "Needs a memory bank for this project to save the descriptions in \u2013 see Result."
+                : (useFolder ? FolderRunText(st, provider)
+                    : st.TotalImages + " AI request" + (st.TotalImages == 1 ? "" : "s") + " to " + provider + ", one per image.")
+                  + (haveBank ? "" : NoBankYet);
 
             bool anyText = docImages || st.TextFigures > 0;
-            _btnWrite.Enabled = st.ProjectOpen && anyText && haveBank && !st.AnalysisRunning;
-            _lblWriteNote.Text = !haveBank ? "Needs a memory bank for this project \u2013 see Result."
+            _btnWrite.Enabled = st.ProjectOpen && anyText && canWrite && !st.AnalysisRunning;
+            _lblWriteNote.Text = !canWrite ? "Needs a memory bank for this project \u2013 see Result."
+                : !haveBank && anyText ? "Free, no AI: only what the document says about each figure." + NoBankYet
                 : docImages ? "Free, no AI: only what the document says about each figure. The alternative to the button above, not a third step."
                 : st.TextFigures > 0 ? "Free, no AI: what the text says about each of the " + Plural(st.TextFigures, "figure") + " it describes. Needs no image files. The alternative to the button above, not a third step."
                 : "Nothing to write without the AI: the text describes no figures (no sentence opens with \u201cFigure 1 \u2026\u201d or \u201cFiguur 1 \u2026\u201d).";
@@ -394,7 +400,7 @@ namespace Supervertaler.Trados.Controls
             if (st.BankIsShared)
                 _lblResult.Text = "The active memory bank is the shared one, which every project reads. Descriptions of this project's images belong in a bank of its own:";
             else if (!haveBank)
-                _lblResult.Text = "No memory bank is active, so there is nowhere to save the descriptions:";
+                _lblResult.Text = "No memory bank is chosen for this project yet. Either button above asks which one to save the descriptions in, before anything is sent. Or, in one click:";
             else if (st.FiguresWritten == null)
                 _lblResult.Text = "No descriptions yet. They are saved as figures.md in memory bank \u201c" + st.BankName + "\u201d, which the AI reads with every request.";
             else
@@ -403,6 +409,9 @@ namespace Supervertaler.Trados.Controls
                     + (st.FiguresWithoutVision ? " \u00b7 from the text only, the images not yet looked at" : " \u00b7 with what the AI saw")
                     + " \u00b7 figures.md in memory bank \u201c" + st.BankName + "\u201d, read by the AI with every request.";
         }
+
+        /// <summary>Added to a step's note when no project bank is chosen yet.</summary>
+        private const string NoBankYet = " No memory bank is chosen for this project: you will be asked which one to use first.";
 
         /// <summary>
         /// A summary first, then only the documents that have images, bulleted and

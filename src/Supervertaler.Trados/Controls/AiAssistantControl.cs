@@ -163,6 +163,9 @@ namespace Supervertaler.Trados.Controls
         /// <summary>#135: "(match by project name)" was picked in the SuperMemory dropdown.</summary>
         public event EventHandler MatchByProjectNameRequested;
 
+        /// <summary>#135: "(no project bank)" was picked while a bank was chosen.</summary>
+        public event EventHandler NoProjectBankRequested;
+
         /// <summary>
         /// Fired when the user changes chat font size via the A+/A- buttons.
         /// The ViewPart should persist the new size.
@@ -463,6 +466,8 @@ namespace Supervertaler.Trados.Controls
                 NewMemoryBankRequested?.Invoke(this, EventArgs.Empty);
             _superMemoryToolbar.MatchByProjectNameRequested += (s, e) =>
                 MatchByProjectNameRequested?.Invoke(this, EventArgs.Empty);
+            _superMemoryToolbar.NoProjectBankRequested += (s, e) =>
+                NoProjectBankRequested?.Invoke(this, EventArgs.Empty);
 
             // ─── Input panel (bottom) ─────────────────────────────
             _inputPanel = new Panel

@@ -118,9 +118,10 @@ namespace Supervertaler.Trados
             var from = NumberedNear(segments, first, +1);
             var to = NumberedNear(segments, last, -1);
 
-            var activeBank = SettingsService.Current?.AiSettings?.ActiveMemoryBankName;
-            if (string.IsNullOrWhiteSpace(activeBank))
-                activeBank = UserDataPath.DefaultMemoryBankName;
+            // With no project bank chosen, ask first (see SuperMemoryQuickAddAction).
+            var activeBank = AiAssistantViewPart.ChooseBankForWrite(Form.ActiveForm,
+                "The reference translations", SuperMemoryQuickAddAction.ReportNoBank);
+            if (activeBank == null) return;
 
             Languages(doc, out var sourceLabel, out var targetLabel);
 

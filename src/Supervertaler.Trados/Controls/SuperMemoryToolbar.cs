@@ -80,6 +80,14 @@ namespace Supervertaler.Trados.Controls
         public event EventHandler MatchByProjectNameRequested;
 
         /// <summary>
+        /// #135: the user picked "(no project bank)" while a bank was chosen. The
+        /// view part clears the project's bank, so only _shared is read and every
+        /// writer asks which bank before it writes. Not raised when that row is
+        /// already the current state.
+        /// </summary>
+        public event EventHandler NoProjectBankRequested;
+
+        /// <summary>
         /// Sentinel display text for the "create new bank" entry. Kept as a
         /// constant so the change handler can reliably recognise the row
         /// without depending on string literals sprinkled through the file.
@@ -88,12 +96,17 @@ namespace Supervertaler.Trados.Controls
         private const string MatchByNameSentinel = "(match by project name)";
 
         /// <summary>
-        /// #135: shown as the selected row when no project bank is chosen and no
-        /// bank called 'default' exists - the state used to display as "default",
-        /// beside a real "_shared" row, and read as a bank. A placeholder, not a
-        /// choice: selecting it does nothing.
+        /// #135: the first row of the dropdown, always there. Selected when no
+        /// project bank is chosen (the state used to display as "default", beside
+        /// a real "_shared" row, and read as a bank); picking it while a bank is
+        /// chosen raises <see cref="NoProjectBankRequested"/>, the way back.
+        ///
+        /// <para>Short on purpose: the closed box is pinned to 130 logical px (see
+        /// its construction), and the longer "(no project bank – shared only)" was
+        /// cut off there at every scaling. What it means is in the tooltip.
+        /// tools/no_default_bank_test.ps1 measures that it fits.</para>
         /// </summary>
-        public const string NoBankPlaceholder = "(no project bank – shared only)";
+        public const string NoBankPlaceholder = "(no project bank)";
 
         public SuperMemoryToolbar()
         {
@@ -190,6 +203,11 @@ namespace Supervertaler.Trados.Controls
                 "Active memory bank, used by every AI feature: the chat," + Environment.NewLine +
                 "Batch Translate, Proofread, Translate active segment and" + Environment.NewLine +
                 "AutoPrompt. Switching is immediate; chat history is kept." + Environment.NewLine +
+                Environment.NewLine +
+                NoBankPlaceholder + ": only _shared is read, and anything you" + Environment.NewLine +
+                "save first asks which bank it goes to. Pick it to take this" + Environment.NewLine +
+                "project's bank away. (To send no SuperMemory at all, for every" + Environment.NewLine +
+                "project, untick it in Settings > AI Settings.)" + Environment.NewLine +
                 Environment.NewLine +
                 "_shared is not a project bank: it holds your house" + Environment.NewLine +
                 "defaults and is loaded on top of whichever bank is" + Environment.NewLine +
@@ -580,6 +598,22 @@ namespace Supervertaler.Trados.Controls
                     NewMemoryBankRequested?.Invoke(this, EventArgs.Empty);
                 else
                     MatchByProjectNameRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            // "(no project bank)": nothing to do when it is already the state;
+            // otherwise put the combo back where it was and let the view part
+            // clear the bank. It repopulates the list, which then selects this
+            // row - so a handler that fails or is missing leaves the old bank
+            // showing, which is the truth.
+            if (rawItem == NoBankPlaceholder)
+            {
+                if (_lastRealSelection == NoBankPlaceholder) return;
+                int back = IndexOfBank(_lastRealSelection);
+                _suppressComboChange = true;
+                try { if (back >= 0) _cmbMemoryBank.SelectedIndex = back; }
+                finally { _suppressComboChange = false; }
+                NoProjectBankRequested?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
