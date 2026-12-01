@@ -35,6 +35,7 @@ namespace Supervertaler.Trados.Controls
     {
         private readonly FlowLayoutPanel _flowPanel;
         private readonly Label _hintLabel;
+        private readonly CommentStrip _comments;   // 211, read-only
         private readonly List<TermBlock> _blocks = new List<TermBlock>();
         private readonly Action<int> _insertByOneBasedIndex;
         private int _currentIndex = -1;
@@ -67,7 +68,8 @@ namespace Supervertaler.Trados.Controls
         public TermLensPopupForm(
             TermLensControl dockedControl,
             string sourceText,
-            Action<int> insertByOneBasedIndex)
+            Action<int> insertByOneBasedIndex,
+            List<SegmentComment> comments = null)
         {
             if (dockedControl == null) throw new ArgumentNullException(nameof(dockedControl));
             _insertByOneBasedIndex = insertByOneBasedIndex
@@ -122,7 +124,13 @@ namespace Supervertaler.Trados.Controls
                 BackColor = Color.White
             };
 
+            // 211: the segment's Studio comments, read-only, between the chips and
+            // the key hint. Cards wrap rather than scroll: this popup closes as
+            // soon as the mouse moves, so it can never be scrolled.
+            _comments = new CommentStrip(editable: false) { Font = dockedControl.Font };
+
             card.Controls.Add(_flowPanel);
+            card.Controls.Add(_comments);
             card.Controls.Add(_hintLabel);
 
             // Sizing strategy:
@@ -168,8 +176,15 @@ namespace Supervertaler.Trados.Controls
                 }
             }
 
+            if (_blocks.Count == 0)
+            {
+                // Opened for the comments alone: no chips to cycle or insert.
+                _flowPanel.Visible = false;
+                _hintLabel.Text = "Esc close";
+            }
+
             // Shrink-to-fit in both dimensions, capped at the screen.
-            ResizeToContent(maxAvailableWidth, screen);
+            ResizeToContent(maxAvailableWidth, screen, comments);
 
             if (_blocks.Count > 0)
                 SetCurrent(0);
@@ -177,16 +192,31 @@ namespace Supervertaler.Trados.Controls
             ResumeLayout(false);
         }
 
-        private void ResizeToContent(int maxAvailableWidth, Rectangle screen)
+        private void ResizeToContent(int maxAvailableWidth, Rectangle screen, List<SegmentComment> comments)
         {
             int chromeH = Padding.Horizontal + UiScale.Pixels(20);  // card horizontal padding
             int chromeV = Padding.Vertical + _hintLabel.Height + UiScale.Pixels(12); // card vertical padding
 
             // Measure the flow panel's preferred size at the maximum allowed
             // width – chips wrap inside that constraint.
-            var pref = _flowPanel.GetPreferredSize(new Size(
+            var pref = _blocks.Count == 0 ? Size.Empty : _flowPanel.GetPreferredSize(new Size(
                 maxAvailableWidth - chromeH,
                 int.MaxValue));
+
+            // 211: comments under the chips. Laid out at the chips' width (or a
+            // comfortable minimum when the chips are few), wrapping below that.
+            if (comments != null && comments.Count > 0)
+            {
+                // Room for every card side by side when the screen allows (a card
+                // is about 280 px at 9 pt, plus its margins), else they wrap.
+                float scale = Math.Max(0.8f, _comments.Font.Size / 9f);
+                int perCard = (int)(UiScale.Pixels(280) * scale) + UiScale.Pixels(8);
+                int stripWidth = Math.Min(maxAvailableWidth - chromeH,
+                    Math.Max(pref.Width, comments.Count * perCard + UiScale.Pixels(12)));
+                _comments.SetComments(comments, force: true);
+                int stripHeight = _comments.PreferredHeightAt(stripWidth);
+                pref = new Size(Math.Max(pref.Width, stripWidth), pref.Height + stripHeight);
+            }
 
             // Width: shrink to actual content width (so short segments get a
             // small popup), capped at maxAvailableWidth.

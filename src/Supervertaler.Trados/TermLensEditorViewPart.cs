@@ -30,7 +30,7 @@ namespace Supervertaler.Trados
         Icon = "TermLensIcon"
     )]
     [ViewPartLayout(typeof(EditorController), Dock = DockType.Top, Pinned = true)]
-    public class TermLensEditorViewPart : AbstractViewPartController
+    public partial class TermLensEditorViewPart : AbstractViewPartController
     {
         private static readonly Lazy<TermLensControl> _control =
             new Lazy<TermLensControl>(() => new TermLensControl());
@@ -392,6 +392,9 @@ namespace Supervertaler.Trados
 
             // Wire up font size changes from the A+/A- buttons in the panel header
             _control.Value.FontSizeChanged += OnFontSizeChanged;
+
+            // 211: the active segment's Studio comments at the bottom of the pane
+            WireComments();
 
             // Apply persisted font size
             _control.Value.SetFontSize(_settings.PanelFontSize);
@@ -3303,6 +3306,7 @@ namespace Supervertaler.Trados
                 var pair = _activeDocument?.ActiveSegmentPair;
                 var text = pair != null ? GetPlainText(pair.Source) : "";
                 _control.Value.UpdateSegment(text);
+                RenderActiveComments();   // 211
                 // Keep the dockable TermPicker pane in step with the panel.
                 // No-op unless the user has actually opened that pane.
                 try { TermPickerViewPart.RefreshIfOpen(); } catch { }
@@ -4835,8 +4839,12 @@ namespace Supervertaler.Trados
                 : "";
             if (string.IsNullOrWhiteSpace(sourceText)) return;
 
-            // No matches → no popup, matching HandleTermPicker's behaviour.
-            if (_control.Value.MatchCount == 0)
+            // 211: the popup also shows the segment's Studio comments, so a
+            // segment with comments but no term matches still gets one.
+            var comments = instance.ReadActiveComments();
+
+            // No matches and no comments → no popup, matching HandleTermPicker's behaviour.
+            if (_control.Value.MatchCount == 0 && comments.Count == 0)
             {
                 // MatchCount reflects what's currently rendered in the docked
                 // panel for the active segment, so we can short-circuit without
@@ -4863,7 +4871,7 @@ namespace Supervertaler.Trados
                 };
 
                 var popup = new TermLensPopupForm(
-                    _control.Value, sourceText, insertWithFocusReturn);
+                    _control.Value, sourceText, insertWithFocusReturn, comments);
 
                 _currentPopup = popup;
                 popup.FormClosed += (s, e) =>
@@ -4958,6 +4966,7 @@ namespace Supervertaler.Trados
             StopChordTimer();
             StopMultiTermConfigTimer();
             DisposeFallbackProviders();
+            UnwireComments();   // 211
 
             if (_activeDocument != null)
             {

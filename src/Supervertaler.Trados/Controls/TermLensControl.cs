@@ -22,6 +22,10 @@ namespace Supervertaler.Trados.Controls
         private readonly Label _headerLabel;
         private Button _btnRefresh; // v4.19.113 – ↻ in header, fires RefreshRequested
         private Button _btnVoice;   // 🎤 in header – integrated voice-command indicator/toggle
+        private Button _btnAddComment; // 💬 in header (211) – add a Studio comment
+        private CommentStrip _commentStrip; // 211 – the active segment's comments
+        private static long _lastAddClick;
+        private int _commentStripLaidOutWidth;
         private System.Windows.Forms.Timer _voiceFlashTimer;
         private string _statusBeforeVoiceFlash;
 
@@ -73,6 +77,52 @@ namespace Supervertaler.Trados.Controls
         /// has been modified by the other side.
         /// </summary>
         public event EventHandler RefreshRequested;
+
+        /// <summary>211: the user asked to edit, delete or add a Studio comment.</summary>
+        public event EventHandler<SegmentComment> CommentEditRequested;
+        public event EventHandler<SegmentComment> CommentDeleteRequested;
+        public event EventHandler CommentAddRequested;
+
+        /// <summary>211: how many comments the strip shows for the active segment.</summary>
+        public int CommentCount => _commentStrip?.CommentCount ?? 0;
+
+        /// <summary>
+        /// 211: shows the active segment's comments at the bottom of the pane, or
+        /// hides the strip when there are none. <paramref name="documentOpen"/>
+        /// decides whether the header's add button shows. Returns true when the
+        /// display changed (an unchanged refresh costs no redraw).
+        /// </summary>
+        public bool UpdateComments(List<SegmentComment> comments, bool documentOpen)
+        {
+            if (_btnAddComment != null && _btnAddComment.Visible != documentOpen)
+                _btnAddComment.Visible = documentOpen;
+            _commentStrip.MaxStripHeight = Math.Max(UiScale.Pixels(60), ClientSize.Height / 2);
+            return _commentStrip.SetComments(comments);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_commentStrip != null && _commentStrip.CommentCount > 0)
+            {
+                // Cards are as wide as fits and as tall as half the pane allows,
+                // so a width or height change lays them out again (a few cards:
+                // cheap even while the pane is being dragged).
+                int max = Math.Max(UiScale.Pixels(60), ClientSize.Height / 2);
+                if (max != _commentStrip.MaxStripHeight || ClientSize.Width != _commentStripLaidOutWidth)
+                {
+                    _commentStrip.MaxStripHeight = max;
+                    _commentStripLaidOutWidth = ClientSize.Width;
+                    _commentStrip.Relayout();
+                }
+            }
+        }
+
+        protected override void OnFontChanged(EventArgs e)
+        {
+            base.OnFontChanged(e);
+            if (_commentStrip != null) _commentStrip.Font = Font;   // relays itself out
+        }
 
         /// <summary>
         /// v4.19.113: path of the SQLite termbase file currently loaded.
@@ -294,9 +344,51 @@ namespace Supervertaler.Trados.Controls
                 "Right-click for voice command settings.");
             _headerPanel.Controls.Add(_btnVoice);
 
+            // ─── Add comment button (211) ────────────────────────────
+            // The comment strip at the bottom has its own "+ Add comment",
+            // but the strip is hidden when a segment has no comments, so the
+            // header carries the way in for the first one.
+            _btnAddComment = new Button
+            {
+                Text = "💬", // 💬
+                Font = new Font("Segoe UI Emoji", UiScale.FontSize(8.5f)),
+                FlatStyle = FlatStyle.Flat,
+                ForeColor = Color.FromArgb(120, 120, 120),
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand,
+                Dock = DockStyle.Right,
+                Size = new Size(UiScale.Pixels(24), UiScale.Pixels(24)),
+                TabStop = false,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+                UseCompatibleTextRendering = true,
+                Visible = false
+            };
+            _btnAddComment.FlatAppearance.BorderSize = 0;
+            _btnAddComment.FlatAppearance.MouseOverBackColor = Color.FromArgb(220, 220, 220);
+            Action addComment = () => { if (CommentCard.Debounce(ref _lastAddClick)) CommentAddRequested?.Invoke(this, EventArgs.Empty); };
+            _btnAddComment.Click += (s, e) => addComment();
+            Core.ClickThrough.Attach(_btnAddComment, addComment);
+            fontButtonTip.SetToolTip(_btnAddComment,
+                "Add a comment to this segment\n" +
+                "\n" +
+                "On the selected target words, or on the whole segment\n" +
+                "when nothing is selected.");
+            _headerPanel.Controls.Add(_btnAddComment);
+
             // Main flow panel for term blocks (same factory RebuildFlowPanel uses, #95)
             _flowPanel = CreateFlowPanel();
+
+            // The active segment's Studio comments (211). Docked Bottom, added
+            // between the Fill panel and the header so it docks above nothing
+            // but the pane's bottom edge; hidden (0 px) with no comments.
+            _commentStrip = new CommentStrip(editable: true) { Font = Font };
+            _commentStrip.EditRequested += c => CommentEditRequested?.Invoke(this, c);
+            _commentStrip.DeleteRequested += c => CommentDeleteRequested?.Invoke(this, c);
+            _commentStrip.AddRequested += () => CommentAddRequested?.Invoke(this, EventArgs.Empty);
+
             Controls.Add(_flowPanel);
+            Controls.Add(_commentStrip);
             Controls.Add(_headerPanel);
 
             _matcher = new TermMatcher();
@@ -868,6 +960,7 @@ namespace Supervertaler.Trados.Controls
             _flowPanel.Controls.Clear();
             _statusLabel.Text = "";
             MatchCount = 0;
+            UpdateComments(null, documentOpen: false);
         }
 
         /// <summary>
