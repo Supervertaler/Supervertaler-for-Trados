@@ -181,6 +181,30 @@ namespace Supervertaler.Trados.Settings
         public string NumberPopupStyle { get; set; } = "sentence";
 
         /// <summary>
+        /// Which key opens the floating TermLens popup (211): "altl" - Alt+L
+        /// only, the default; "ctrltap" - a tap of Ctrl on its own (memoQ
+        /// style), and Alt+L does nothing; "both". Anything else, including a
+        /// missing value (DataContractJsonSerializer skips initialisers), means
+        /// Alt+L only. The tap was retired in 186 and is opt-in because another
+        /// program's Ctrl shortcut can still look like one; see CtrlTapDetector.
+        /// Studio keeps Alt+L registered whatever this says.
+        /// </summary>
+        [DataMember(Name = "termLensPopupKey")]
+        public string TermLensPopupKey { get; set; } = "altl";
+
+        /// <summary>The Ctrl tap opens the TermLens popup ("ctrltap" or "both").</summary>
+        public bool PopupOnCtrlTap
+        {
+            get { var k = (TermLensPopupKey ?? "").Trim().ToLowerInvariant(); return k == "ctrltap" || k == "both"; }
+        }
+
+        /// <summary>Alt+L opens the TermLens popup (anything but "ctrltap").</summary>
+        public bool PopupOnAltL
+        {
+            get { return (TermLensPopupKey ?? "").Trim().ToLowerInvariant() != "ctrltap"; }
+        }
+
+        /// <summary>
         /// SuperSearch search source: "ProjectFiles" (SDLXLIFF files only),
         /// "FilesAndTms" (files + project translation memories), or "TmsOnly"
         /// (concordance — project TMs only). Persisted until the user changes

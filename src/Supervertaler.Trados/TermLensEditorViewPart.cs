@@ -110,8 +110,9 @@ namespace Supervertaler.Trados
         private static int _pendingAccumulated;    // sequential mode: accumulated number so far
         private static System.Windows.Forms.Timer _chordTimer;
 
-        // --- Ctrl-tap TermPicker (memoQ-style) ---
-        private static CtrlTapFilter _ctrlTapFilter;
+        // --- Escape for the pop-ups, and the opt-in Ctrl tap (memoQ-style) ---
+        private static EscapeMessageFilter _escapeFilter;
+        private static CtrlTapHook _ctrlTapHook;   // UI thread only; null unless the tap is switched on
         private static EscapeKeyHook _escapeHook;
         private static EscapeKeyHookLL _escapeHookLL;
 
@@ -206,23 +207,16 @@ namespace Supervertaler.Trados
             // is ever shown (issues #54, #56).
             Core.StartupNotices.CaptureUiContext();
 
-            // The Ctrl tap is retired. Pressing and releasing Ctrl alone was a
-            // pleasant gesture but not a safe trigger: once any other program
-            // consumes the middle key of a Ctrl-modified chord, what reaches
-            // Studio is indistinguishable from a deliberate tap, and the popup
-            // appears unbidden. Our own voice commands hit this and needed the
-            // synthetic-keystroke guard below to work around it; every external
-            // keyboard tool a user runs hits it too, and none of them can.
-            //
-            // TermLensPopupAction now carries Alt+L. The filter stays
-            // registered for its Escape handling only.
-            if (_ctrlTapFilter == null)
+            // The TermLens popup opens with Alt+L (TermLensPopupAction). The
+            // Ctrl tap, retired in 186 because another program's swallowed Ctrl
+            // shortcut looked exactly like one, is back in 211 as an opt-in
+            // (TermLens settings) with stricter detection: CtrlTapHook, applied
+            // from the settings by ApplyPopupKey below.
+            if (_escapeFilter == null)
             {
-                _ctrlTapFilter = new CtrlTapFilter(
-                    () => HandleTermLensPopup(),
-                    onEscape: () => TryCloseNumberPopup() || TryCloseTermLensPopup(),
-                    ctrlTapEnabled: false);
-                System.Windows.Forms.Application.AddMessageFilter(_ctrlTapFilter);
+                _escapeFilter = new EscapeMessageFilter(
+                    () => TryCloseNumberPopup() || TryCloseTermLensPopup());
+                System.Windows.Forms.Application.AddMessageFilter(_escapeFilter);
 
                 // Escape needs a GetMessage hook, NOT the filter above: Studio's
                 // editor preprocessing consumes dialog-navigation keys before
@@ -232,6 +226,7 @@ namespace Supervertaler.Trados
                 _escapeHook = new EscapeKeyHook(HandleGlobalEscape);
                 _escapeHookLL = new EscapeKeyHookLL(HandleGlobalEscape);
             }
+            ApplyPopupKey(_settings);
 
             // License check – show/hide activation overlay based on tier.
             // Named handler (not a lambda) so Dispose can unsubscribe; the
@@ -3577,6 +3572,7 @@ namespace Supervertaler.Trados
             _control.Value.SetFontSize(instance._settings.PanelFontSize);
             TermBlock.UseRepeatedDigitBadges = instance._settings.TermShortcutStyle == "repeated";
             TermCaseAdapter.Enabled = instance._settings.AdaptTermCasing;
+            ApplyPopupKey(instance._settings);
 
             // Re-apply per-project overlay so reload doesn't clobber project-specific values
             if (!string.IsNullOrEmpty(instance._currentProjectPath))
@@ -4729,21 +4725,22 @@ namespace Supervertaler.Trados
             });
         }
 
-        // ─── TermLens Popup (Ctrl-tap / Ctrl+Alt+G) ─────────────────
+        // ─── TermLens Popup (Alt+L / opt-in Ctrl tap) ───────────────
 
         private static TermLensPopupForm _currentPopup;
 
         /// <summary>
-        /// Called by Ctrl-tap (CtrlTapFilter), TermLensPopupAction (Ctrl+Alt+G).
+        /// Called by TermLensPopupAction (Alt+L), the opt-in Ctrl tap
+        /// (HandleCtrlTap) and the "term popup" voice command.
         /// Opens a borderless floating version of the docked TermLens panel
         /// for the active segment. Acts as a toggle: if the popup is already
-        /// open, the second Ctrl-tap closes it. Cycling between matches is
+        /// open, pressing the key again closes it. Cycling between matches is
         /// done with Left / Right / Tab inside the popup, not by re-pressing
         /// the open shortcut.
         /// </summary>
         /// <summary>
         /// Closes the floating TermLens popup if it is open. Returns true when
-        /// there was one to close - the CtrlTapFilter uses that to decide
+        /// there was one to close - the EscapeMessageFilter uses that to decide
         /// whether the Escape that triggered this should be consumed or passed
         /// through to Studio. Needed because the popup is WS_EX_NOACTIVATE:
         /// it never owns the keyboard, so its own Escape handler only ever
@@ -4784,7 +4781,7 @@ namespace Supervertaler.Trados
                 return true;
             }
 
-            // 1. The floating TermLens popup (Ctrl tap).
+            // 1. The floating TermLens popup (Alt+L, or the Ctrl tap).
             if (TryCloseTermLensPopup())
             {
                 return true;
@@ -4818,6 +4815,58 @@ namespace Supervertaler.Trados
             if (popup == null || popup.IsDisposed || !popup.Visible) return false;
             try { popup.Close(); } catch { return false; }
             return true;
+        }
+
+        /// <summary>
+        /// Installs or removes the Ctrl tap hook to match the "TermLens popup
+        /// key" setting. UI thread only (Initialize and the settings refresh
+        /// both run there), so the field needs no lock. Off - the default -
+        /// means no hook at all.
+        /// </summary>
+        private static void ApplyPopupKey(TermLensSettings settings)
+        {
+            bool want = settings != null && settings.PopupOnCtrlTap;
+            if (want && _ctrlTapHook == null)
+            {
+                try { _ctrlTapHook = new CtrlTapHook(HandleCtrlTap); }
+                catch (Exception ex)
+                {
+                    _ctrlTapHook = null;
+                    try { DiagnosticLog.WriteAlways("CtrlTap", "not started: " + ex.Message); } catch { }
+                }
+            }
+            else if (!want && _ctrlTapHook != null)
+            {
+                var hook = _ctrlTapHook;
+                _ctrlTapHook = null;
+                try { hook.Dispose(); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// A confirmed Ctrl tap, on the UI thread. CtrlTapHook has already
+        /// checked that Studio was in front for the whole tap; here it must
+        /// also be Studio's main window that is active, not a dialog - unless
+        /// the TermLens popup itself is open, which the tap then closes.
+        /// </summary>
+        private static void HandleCtrlTap()
+        {
+            var instance = _currentInstance;
+            if (instance?._settings == null || !instance._settings.PopupOnCtrlTap) return;
+
+            bool popupOpen = _currentPopup != null && !_currentPopup.IsDisposed;
+            if (!popupOpen)
+            {
+                // Studio's main window: the pane's form, or - when the pane is
+                // floated - the window that owns that float window. Any other
+                // active form (a dialog, Find and Replace) means no popup.
+                var main = _control.Value.FindForm();
+                while (main?.Owner != null) main = main.Owner;
+                if (main == null || System.Windows.Forms.Form.ActiveForm != main) return;
+                // No licence prompt from a bare Ctrl press: Alt+L shows that one.
+                if (!LicenseManager.Instance.HasTier1Access) return;
+            }
+            HandleTermLensPopup();
         }
 
         public static void HandleTermLensPopup()

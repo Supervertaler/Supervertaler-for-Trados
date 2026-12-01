@@ -76,6 +76,7 @@ namespace Supervertaler.Trados.Settings
         private NumericUpDown _nudFontSize;
         private ComboBox _cboUiScale;
         private ComboBox _cboShortcutStyle;
+        private ComboBox _cboPopupKey;
         private ComboBox _cboSuffixTolerant;
         private NumericUpDown _nudChordDelay;
 
@@ -998,6 +999,21 @@ namespace Supervertaler.Trados.Settings
             _cboShortcutStyle.SelectedIndex = _settings.TermShortcutStyle == "repeated" ? 1 : 0;
             RowG(bottomGrid, ref br, "Term shortcuts:", _cboShortcutStyle);
 
+            _cboPopupKey = new ComboBox
+            {
+                Dock = DockStyle.Fill,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Margin = new Padding(0, UiScale.Pixels(3), 0, UiScale.Pixels(3))
+            };
+            _cboPopupKey.Items.Add("Alt+L");
+            _cboPopupKey.Items.Add("Ctrl tap (press and release Ctrl on its own)");
+            _cboPopupKey.Items.Add("Both");
+            switch ((_settings.TermLensPopupKey ?? "").Trim().ToLowerInvariant())
+            {
+                case "ctrltap": _cboPopupKey.SelectedIndex = 1; break;
+                case "both": _cboPopupKey.SelectedIndex = 2; break;
+                default: _cboPopupKey.SelectedIndex = 0; break;
+            }
             _nudChordDelay = new NumericUpDown
             {
                 Width = UiScale.Pixels(95),
@@ -1009,6 +1025,7 @@ namespace Supervertaler.Trados.Settings
                 Margin = new Padding(0, UiScale.Pixels(3), 0, UiScale.Pixels(3))
             };
             RowG(bottomGrid, ref br, "Shortcut delay:", FlowG(_nudChordDelay, UnitLabel("ms")));
+            RowG(bottomGrid, ref br, "TermLens popup key:", _cboPopupKey);
 
             _cboSuffixTolerant = new ComboBox
             {
@@ -1051,6 +1068,15 @@ namespace Supervertaler.Trados.Settings
             tips.SetToolTip(_cboShortcutStyle,
                 "Sequential: type the term number digit by digit (short delay).\n" +
                 "Repeated digit: press the same key multiple times (no delay).");
+            tips.SetToolTip(_cboPopupKey,
+                "Which key opens the floating TermLens popup.\n\n" +
+                "Alt+L: the default.\n" +
+                "Ctrl tap: press and release Ctrl on its own, as in memoQ. Alt+L then does nothing.\n" +
+                "Both: either one.\n\n" +
+                "If you run a macro or text-expander tool (AutoHotkey, PhraseExpress, Wispr Flow\n" +
+                "and the like) whose shortcuts use Ctrl, Alt+L is the safer choice: such a tool can\n" +
+                "swallow the letter of its Ctrl shortcut, and what is left can look like a tap.\n" +
+                "Supervertaler filters out most of these, but not every one.");
             tips.SetToolTip(_nudChordDelay,
                 "How long the system waits for the next digit in Sequential mode (in milliseconds).\n" +
                 "Increase if you need more time between keystrokes. Only applies to Sequential mode.");
@@ -2440,6 +2466,12 @@ namespace Supervertaler.Trados.Settings
 
             _settings.TermShortcutStyle = _cboShortcutStyle.SelectedIndex == 1 ? "repeated" : "sequential";
             _settings.ChordDelayMs = (int)_nudChordDelay.Value;
+            switch (_cboPopupKey.SelectedIndex)
+            {
+                case 1: _settings.TermLensPopupKey = "ctrltap"; break;
+                case 2: _settings.TermLensPopupKey = "both"; break;
+                default: _settings.TermLensPopupKey = "altl"; break;
+            }
             switch (_cboSuffixTolerant.SelectedIndex)
             {
                 case 1: _settings.SuffixTolerantMatching = "on"; break;
