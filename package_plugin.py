@@ -27,9 +27,15 @@ PLUGIN_FILES = [
     "SQLitePCLRaw.core.dll",
     "SQLitePCLRaw.batteries_v2.dll",
     "SQLitePCLRaw.provider.dynamic_cdecl.dll",
-    # --- iTextSharp (PDF text extraction) ---
-    "itextsharp.dll",
-    "BouncyCastle.Cryptography.dll",
+    # --- PdfPig (PDF text for the chat's "Send as text only"; Apache-2.0) ---
+    "UglyToad.PdfPig.dll",
+    "UglyToad.PdfPig.Core.dll",
+    "UglyToad.PdfPig.DocumentLayoutAnalysis.dll",
+    "UglyToad.PdfPig.Fonts.dll",
+    "UglyToad.PdfPig.Package.dll",
+    "UglyToad.PdfPig.Tokenization.dll",
+    "UglyToad.PdfPig.Tokens.dll",
+    "Microsoft.Bcl.HashCode.dll",
     # --- DocumentFormat.OpenXml (DOCX read/write for the Import / Export
     #     tab added in v4.20.7) ---
     "DocumentFormat.OpenXml.dll",
@@ -54,8 +60,14 @@ PLUGIN_FILES = [
 # Extra files listed in the <Include> section of pluginpackage.manifest.xml
 # These are non-plugin DLLs that need to be deployed alongside the plugin
 INCLUDE_FILES = [
-    "itextsharp.dll",
-    "BouncyCastle.Cryptography.dll",
+    "UglyToad.PdfPig.dll",
+    "UglyToad.PdfPig.Core.dll",
+    "UglyToad.PdfPig.DocumentLayoutAnalysis.dll",
+    "UglyToad.PdfPig.Fonts.dll",
+    "UglyToad.PdfPig.Package.dll",
+    "UglyToad.PdfPig.Tokenization.dll",
+    "UglyToad.PdfPig.Tokens.dll",
+    "Microsoft.Bcl.HashCode.dll",
     "Microsoft.Data.Sqlite.dll",
     "SQLitePCLRaw.core.dll",
     "SQLitePCLRaw.batteries_v2.dll",

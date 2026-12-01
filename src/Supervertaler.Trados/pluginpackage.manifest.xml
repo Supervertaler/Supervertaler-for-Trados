@@ -20,6 +20,14 @@
     <File>Microsoft.Extensions.Configuration.Abstractions.dll</File>
     <File>Microsoft.Extensions.Primitives.dll</File>
     <File>DocumentFormat.OpenXml.dll</File>
+    <File>UglyToad.PdfPig.dll</File>
+    <File>UglyToad.PdfPig.Core.dll</File>
+    <File>UglyToad.PdfPig.DocumentLayoutAnalysis.dll</File>
+    <File>UglyToad.PdfPig.Fonts.dll</File>
+    <File>UglyToad.PdfPig.Package.dll</File>
+    <File>UglyToad.PdfPig.Tokenization.dll</File>
+    <File>UglyToad.PdfPig.Tokens.dll</File>
+    <File>Microsoft.Bcl.HashCode.dll</File>
     <File>runtimes/win-x64/native/e_sqlite3.dll</File>
     <File>runtimes/win-x86/native/e_sqlite3.dll</File>
     <File>runtimes/win-arm64/native/e_sqlite3.dll</File>

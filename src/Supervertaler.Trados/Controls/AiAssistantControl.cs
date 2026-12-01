@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Sdl.Desktop.IntegrationApi.Interfaces;
@@ -18,7 +19,7 @@ namespace Supervertaler.Trados.Controls
     ///   - Batch Translate: BatchTranslateControl for bulk AI translation
     /// Gear and help buttons float at the top-right, visible on all tabs.
     /// </summary>
-    public class AiAssistantControl : UserControl, IUIControl
+    public partial class AiAssistantControl : UserControl, IUIControl
     {
         // Tab control + floating buttons
         private readonly TabControl _tabControl;
@@ -642,7 +643,7 @@ namespace Supervertaler.Trados.Controls
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(0, 0),
-                MaximumSize = new Size(0, 60),  // max one row of thumbnails
+                MaximumSize = new Size(0, StripMaxHeight),  // max one row of thumbnails
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
                 BackColor = Color.FromArgb(250, 250, 250),
@@ -652,7 +653,20 @@ namespace Supervertaler.Trados.Controls
                 Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
             };
 
+            // ─── Documents still sent (211) ──────────────────────
+            _lblStillSent = new Label
+            {
+                AutoSize = false,
+                AutoEllipsis = true,
+                Height = StillSentHeight,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("Segoe UI", UiScale.FontSize(7.5f)),
+                ForeColor = Color.FromArgb(90, 90, 90),
+                Visible = false,
+            };
+
             _inputPanel.Controls.Add(_txtInput);
+            _inputPanel.Controls.Add(_lblStillSent);
             _inputPanel.Controls.Add(_attachmentStrip);
             _inputPanel.Controls.Add(_btnSend);
             _inputPanel.Controls.Add(_btnStop);
@@ -950,15 +964,23 @@ namespace Supervertaler.Trados.Controls
             var attachHeight = _attachmentStrip.Visible ? _attachmentStrip.Height + 2 : 0;
             var y1 = 6; // top of text input
 
+            // The documents the next questions still send, above the box (211)
+            if (_stillSentShown)
+            {
+                _lblStillSent.Location = new Point(8, y1);
+                _lblStillSent.Width = p.Width - 16;
+                y1 += StillSentHeight + 2;
+            }
+
             // Text input fills from top to above the attachment strip + button row
             _txtInput.Location = new Point(8, y1);
-            _txtInput.Size = new Size(p.Width - 16, y2 - y1 - 4 - attachHeight);
+            _txtInput.Size = new Size(p.Width - 16, Math.Max(UiScale.Pixels(20), y2 - y1 - 4 - attachHeight));
 
             // Attachment strip sits between text input and button row
             if (_attachmentStrip.Visible)
             {
                 _attachmentStrip.Location = new Point(8, _txtInput.Bottom + 2);
-                _attachmentStrip.MaximumSize = new Size(p.Width - 16, 60);
+                _attachmentStrip.MaximumSize = new Size(p.Width - 16, StripMaxHeight);
                 _attachmentStrip.Width = p.Width - 16;
             }
 
@@ -1112,14 +1134,16 @@ namespace Supervertaler.Trados.Controls
 
         private void AddDocumentFromFile(string filePath)
         {
-            if (_pendingDocuments.Count >= MaxDocuments) return;
+            // A PDF goes as the file, or as its text if the translator chooses (AiAssistantControl.Pdf.cs).
+            if (ChatAttachmentFiles.IsPdf(filePath)) { AddPdfFromFile(filePath); return; }
+            if (_pendingDocuments.Count + _readingPdfs >= MaxDocuments) return;
 
             try
             {
                 var fi = new FileInfo(filePath);
                 if (!fi.Exists) return;
 
-                var extractedText = DocumentTextExtractor.ExtractText(filePath);
+                var extractedText = Supervertaler.Core.ChatDocumentText.ExtractText(filePath);
 
                 var doc = new DocumentAttachment
                 {
@@ -1150,6 +1174,7 @@ namespace Supervertaler.Trados.Controls
         private void RemoveDocument(DocumentAttachment doc)
         {
             _pendingDocuments.Remove(doc);
+            _pdfChoices.Remove(doc);
             RemoveStripItem(doc);
             UpdateAttachmentStripVisibility();
             LayoutInputPanel();
@@ -1160,7 +1185,7 @@ namespace Supervertaler.Trados.Controls
             // Container panel for document chip + remove button
             var chipPanel = new Panel
             {
-                Size = new Size(54, 54),
+                Size = new Size(ChipSize, ChipSize),
                 Margin = new Padding(2),
                 Tag = doc
             };
@@ -1168,7 +1193,7 @@ namespace Supervertaler.Trados.Controls
             // Document icon area (file icon instead of image thumbnail)
             var iconLabel = new Label
             {
-                Size = new Size(48, 48),
+                Size = new Size(ChipPicture, ChipPicture),
                 Location = new Point(0, 0),
                 BackColor = Color.FromArgb(235, 243, 254),
                 BorderStyle = BorderStyle.FixedSingle,
@@ -1179,32 +1204,19 @@ namespace Supervertaler.Trados.Controls
                 Cursor = Cursors.Hand
             };
 
-            // ✕ remove button (top-right corner)
-            var btnRemove = new Button
+
+            // Tooltip with filename and size (a PDF has its own, with the choice: DecoratePdfChip)
+            if (!_pdfChoices.ContainsKey(doc))
             {
-                Text = "\u00D7", // ×
-                Size = new Size(UiScale.Pixels(16), UiScale.Pixels(16)),
-                Location = new Point(UiScale.Pixels(34), 0),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", UiScale.FontSize(7f), FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(180, 60, 60),
-                Cursor = Cursors.Hand,
-                TabStop = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
-            btnRemove.FlatAppearance.BorderSize = 0;
-            btnRemove.Click += (s, e) => RemoveDocument(doc);
+                var sizeStr = ChatDocumentText.FormatFileSize(doc.FileSize);
+                var tip = new ToolTip();
+                tip.SetToolTip(iconLabel, $"{doc.FileName} ({sizeStr})");
+            }
 
-            // Tooltip with filename and size
-            var sizeStr = DocumentTextExtractor.FormatFileSize(doc.FileSize);
-            var tip = new ToolTip();
-            tip.SetToolTip(iconLabel, $"{doc.FileName} ({sizeStr})");
-
-            chipPanel.Controls.Add(btnRemove);
             chipPanel.Controls.Add(iconLabel);
-            btnRemove.BringToFront();
+            // ✕ remove, inside the picture's top-right corner
+            RemoveCorner(iconLabel, () => RemoveDocument(doc));
+            DecoratePdfChip(chipPanel, iconLabel, doc);
 
             _attachmentStrip.Controls.Add(chipPanel);
         }
@@ -1247,6 +1259,7 @@ namespace Supervertaler.Trados.Controls
         {
             _pendingImages.Clear();
             _pendingDocuments.Clear();
+            _pdfChoices.Clear();
             _attachmentStrip.SuspendLayout();
             foreach (Control ctrl in _attachmentStrip.Controls)
                 ctrl.Dispose();
@@ -1261,17 +1274,112 @@ namespace Supervertaler.Trados.Controls
         private void UpdateAttachmentStripVisibility()
         {
             _attachmentStrip.Visible = HasPendingAttachments;
-
-            // Grow input panel when attachments are present
-            _inputPanel.Height = HasPendingAttachments ? 140 : 90;
+            UpdateInputPanelHeight();
         }
+
+        /// <summary>
+        /// Grow the input panel for the attachment strip and the still-sent line.
+        /// Scaled like the chips in it: at 125% the unscaled 140 left the strip too
+        /// low for its chips (211).
+        /// </summary>
+        private void UpdateInputPanelHeight()
+        {
+            _inputPanel.Height = UiScale.Pixels(HasPendingAttachments ? 140 : 90) + (_stillSentShown ? StillSentHeight + 2 : 0);
+        }
+
+        // ─── Documents still sent (211) ───────────────────────────
+
+        private Label _lblStillSent;
+        private readonly ToolTip _stillSentTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 300 };
+        /// <summary>Kept apart from Visible, which reads false while the pane is hidden.</summary>
+        private bool _stillSentShown;
+        private static int StillSentHeight => UiScale.Pixels(16);
+
+        /// <summary>
+        /// Name the documents the next questions still send, with how many more
+        /// questions each goes with; none hides the line. Called by the pane after
+        /// each question, Clear and loading a saved chat.
+        /// </summary>
+        public void ShowStillSent(List<ChatAttachmentCost.StillSentDocument> still)
+        {
+            var text = StillSentText(still);
+            _stillSentShown = text != null;
+            _lblStillSent.Text = text ?? "";
+            _lblStillSent.Visible = _stillSentShown;
+            _stillSentTip.SetToolTip(_lblStillSent, text == null ? null :
+                text + "\n\n" + ChatAttachmentCost.StillSentExplained + "\nClear empties the chat and this list.");
+            UpdateInputPanelHeight();
+            LayoutInputPanel();
+        }
+
+        /// <summary>"Still sent with your next questions: EP.pdf as text (2 more), notes.docx (1 more)", or null (core's wording, shared with memoQ).</summary>
+        internal static string StillSentText(List<ChatAttachmentCost.StillSentDocument> still) => ChatAttachmentCost.StillSentLine(still);
+
+        // ─── Chip sizes ───────────────────────────────────────────
+
+        /// <summary>
+        /// The remove corner of a chip: a Label, not a Button. A flat Button's own
+        /// text padding clipped the × to a "v" in Studio 2026 at 125%, and it had
+        /// no tooltip; a solid red square was too loud, and a pale one hid part of
+        /// the picture's border (Michael, 28 Nov). Now it looks like Studio's own
+        /// pane close button, which Michael showed as the model: a small, thin,
+        /// dark-grey ✕ with no background, inside the picture with a little margin
+        /// from its border, so the border stays whole all round; under the mouse a
+        /// light grey highlight. The square (14 px scaled) is the click area,
+        /// larger than the ✕ in it. The chat PDF test measures all this at 100%
+        /// to 200%.
+        /// </summary>
+        internal Label RemoveCorner(Control picture, Action remove)
+        {
+            var corner = new Label
+            {
+                Name = "removeCorner",
+                Text = "✕", // ✕
+                AutoSize = false,
+                Size = new Size(ChipRemove, ChipRemove),
+                TextAlign = ContentAlignment.MiddleCenter,
+                Font = new Font("Segoe UI", UiScale.FontSize(6.5f), FontStyle.Regular),
+                ForeColor = RemoveRestFore,
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty,
+            };
+            corner.Click += (s, e) => remove();
+            corner.MouseEnter += (s, e) => { corner.BackColor = Color.FromArgb(218, 218, 218); corner.ForeColor = Color.FromArgb(30, 30, 30); };
+            corner.MouseLeave += (s, e) => { corner.BackColor = Color.Transparent; corner.ForeColor = RemoveRestFore; };
+            _removeTips.SetToolTip(corner, "Remove this attachment");
+            picture.Controls.Add(corner);
+            corner.BringToFront();
+            // The picture's inside is only final once its border is applied (the
+            // first ClientSize is the whole size): keep the corner in the top-right
+            // of the inside, never on the border.
+            EventHandler place = (s, e) => corner.Location = new Point(Math.Max(0, picture.ClientSize.Width - corner.Width - ChipRemoveMargin), ChipRemoveMargin);
+            picture.ClientSizeChanged += place;
+            picture.HandleCreated += place;
+            place(null, EventArgs.Empty);
+            return corner;
+        }
+
+        private static readonly Color RemoveRestFore = Color.FromArgb(70, 70, 70);
+
+        private readonly ToolTip _removeTips = new ToolTip { InitialDelay = 300 };
+
+
+        /// <summary>A chip in the attachment strip, its picture and its remove corner, all scaled together.</summary>
+        private static int ChipSize => UiScale.Pixels(54);
+        private static int ChipPicture => UiScale.Pixels(48);
+        private static int ChipRemove => UiScale.Pixels(14);
+        /// <summary>The gap between the remove ✕'s square and the picture's border.</summary>
+        private static int ChipRemoveMargin => UiScale.Pixels(2);
+        private static int StripMaxHeight => ChipSize + 6;
 
         private void AddThumbnailToStrip(ImageAttachment attachment)
         {
             // Container panel for thumbnail + remove button
             var thumbPanel = new Panel
             {
-                Size = new Size(54, 54),
+                Size = new Size(ChipSize, ChipSize),
                 Margin = new Padding(2),
                 Tag = attachment
             };
@@ -1279,7 +1387,7 @@ namespace Supervertaler.Trados.Controls
             // Thumbnail image
             var picBox = new PictureBox
             {
-                Size = new Size(48, 48),
+                Size = new Size(ChipPicture, ChipPicture),
                 Location = new Point(0, 0),
                 SizeMode = PictureBoxSizeMode.Zoom,
                 BackColor = Color.FromArgb(240, 240, 240),
@@ -1299,31 +1407,14 @@ namespace Supervertaler.Trados.Controls
                 picBox.BackColor = Color.FromArgb(200, 200, 200);
             }
 
-            // ✕ remove button (top-right corner of thumbnail)
-            var btnRemove = new Button
-            {
-                Text = "\u00D7", // ×
-                Size = new Size(UiScale.Pixels(16), UiScale.Pixels(16)),
-                Location = new Point(UiScale.Pixels(34), 0),
-                FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", UiScale.FontSize(7f), FontStyle.Bold),
-                ForeColor = Color.White,
-                BackColor = Color.FromArgb(180, 60, 60),
-                Cursor = Cursors.Hand,
-                TabStop = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
-            btnRemove.FlatAppearance.BorderSize = 0;
-            btnRemove.Click += (s, e) => RemoveImage(attachment);
 
             // Tooltip with filename
             var tip = new ToolTip();
             tip.SetToolTip(picBox, attachment.FileName);
 
-            thumbPanel.Controls.Add(btnRemove);
             thumbPanel.Controls.Add(picBox);
-            btnRemove.BringToFront();
+            // ✕ remove, inside the thumbnail's top-right corner
+            RemoveCorner(picBox, () => RemoveImage(attachment));
 
             _attachmentStrip.Controls.Add(thumbPanel);
         }
@@ -1354,12 +1445,12 @@ namespace Supervertaler.Trados.Controls
 
             foreach (var file in files)
             {
-                if (DocumentTextExtractor.IsImageFile(file))
+                if (ChatAttachmentFiles.IsImageFile(file))
                 {
                     if (_pendingImages.Count < MaxImages)
                         AddImageFromFile(file);
                 }
-                else if (DocumentTextExtractor.IsDocumentFile(file))
+                else if (ChatAttachmentFiles.IsDocumentFile(file))
                 {
                     if (_pendingDocuments.Count < MaxDocuments)
                         AddDocumentFromFile(file);
@@ -1370,7 +1461,7 @@ namespace Supervertaler.Trados.Controls
         private static bool HasSupportedFiles(string[] files)
         {
             foreach (var f in files)
-                if (DocumentTextExtractor.IsImageFile(f) || DocumentTextExtractor.IsDocumentFile(f))
+                if (ChatAttachmentFiles.IsImageFile(f) || ChatAttachmentFiles.IsDocumentFile(f))
                     return true;
             return false;
         }
@@ -1399,12 +1490,12 @@ namespace Supervertaler.Trados.Controls
                 {
                     foreach (var file in dlg.FileNames)
                     {
-                        if (DocumentTextExtractor.IsImageFile(file))
+                        if (ChatAttachmentFiles.IsImageFile(file))
                         {
                             if (_pendingImages.Count < MaxImages)
                                 AddImageFromFile(file);
                         }
-                        else if (DocumentTextExtractor.IsDocumentFile(file))
+                        else if (ChatAttachmentFiles.IsDocumentFile(file))
                         {
                             if (_pendingDocuments.Count < MaxDocuments)
                                 AddDocumentFromFile(file);
@@ -1434,6 +1525,18 @@ namespace Supervertaler.Trados.Controls
 
             if (!hasText && !hasImages && !hasDocs) return;
 
+            // A PDF still being read, or one this model cannot take: nothing is sent,
+            // what was typed stays in the box, and a notice in the chat says why
+            // (shown only; never saved or sent to the model).
+            var pdfProblem = _readingPdfs > 0
+                ? "The attached PDF is still being read. Send again in a moment."
+                : UnsendablePdfProblem();
+            if (pdfProblem != null)
+            {
+                AddMessage(ChatPrompt.Notice(pdfProblem));
+                return;
+            }
+
             _txtInput.Clear();
 
             // Capture and clear pending images
@@ -1444,7 +1547,7 @@ namespace Supervertaler.Trados.Controls
             // Capture and clear pending documents
             List<DocumentAttachment> documents = null;
             if (hasDocs)
-                documents = new List<DocumentAttachment>(_pendingDocuments);
+                documents = PreparedDocuments();
 
             if (hasImages || hasDocs)
                 ClearAttachments();
@@ -2035,6 +2138,7 @@ namespace Supervertaler.Trados.Controls
         {
             _currentProvider = provider;
             _currentModel = model;
+            RefreshPdfChips();
             _lblStatus.Text = !string.IsNullOrEmpty(provider) && !string.IsNullOrEmpty(model)
                 ? $"{provider} / {model}"
                 : "";

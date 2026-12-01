@@ -864,6 +864,15 @@ namespace Supervertaler.Trados
             "J2N",
             "Microsoft.Extensions.Configuration.Abstractions",
             "Microsoft.Extensions.Primitives",
+            // The chat's PDF text reader (PdfPig) and its helper
+            "UglyToad.PdfPig",
+            "UglyToad.PdfPig.Core",
+            "UglyToad.PdfPig.DocumentLayoutAnalysis",
+            "UglyToad.PdfPig.Fonts",
+            "UglyToad.PdfPig.Package",
+            "UglyToad.PdfPig.Tokenization",
+            "UglyToad.PdfPig.Tokens",
+            "Microsoft.Bcl.HashCode",
         };
 
         private static Assembly OnAssemblyResolve(object sender, ResolveEventArgs args)

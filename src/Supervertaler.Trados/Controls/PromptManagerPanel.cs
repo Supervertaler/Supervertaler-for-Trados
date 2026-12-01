@@ -697,7 +697,7 @@ namespace Supervertaler.Trados.Controls
 
             // RichTextBox, not TextBox: these files are markdown and are far
             // easier to scan rendered - terminology.md in particular is a table.
-            // MarkdownToRtf is the same renderer the chat bubbles use.
+            // ChatMarkdown is the same renderer the chat bubbles use.
             //
             // It also fixes a real defect the raw view exposed. A TextBox needs
             // CRLF to break a line, and these files are written by Obsidian and
@@ -1655,7 +1655,7 @@ namespace Supervertaler.Trados.Controls
                     // notes). Rendering those as markdown is pointless, so show
                     // them as they are.
                     if (bn.FilePath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-                        _txtBankFile.Rtf = MarkdownToRtf.Convert(raw);
+                        _txtBankFile.Rtf = ChatMarkdown.Convert(raw);
                     else
                         _txtBankFile.Text = raw;
                 }

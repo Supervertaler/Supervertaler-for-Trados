@@ -170,7 +170,7 @@ namespace Supervertaler.Trados.Controls
             // Re-render the RTB with the full markdown content
             try
             {
-                var fullRtf = MarkdownToRtf.Convert(_fullMarkdownForExpand);
+                var fullRtf = ChatMarkdown.Convert(_fullMarkdownForExpand);
                 _rtb.Rtf = fullRtf;
             }
             catch
@@ -236,7 +236,7 @@ namespace Supervertaler.Trados.Controls
             // Prepare plain content (for apply-to-target) and raw markdown (for copy)
             _plainContent = _isUser || hasDisplayOverride
                 ? userDisplayText
-                : MarkdownToRtf.StripMarkdown(message.Content ?? "");
+                : ChatMarkdown.StripMarkdown(message.Content ?? "");
             _markdownContent = message.Content ?? "";
 
             // Create image thumbnails if present
@@ -296,7 +296,7 @@ namespace Supervertaler.Trados.Controls
             {
                 try
                 {
-                    var rtf = MarkdownToRtf.Convert(message.Content ?? "");
+                    var rtf = ChatMarkdown.Convert(message.Content ?? "");
                     _rtb.Rtf = rtf;
                 }
                 catch
@@ -585,7 +585,7 @@ namespace Supervertaler.Trados.Controls
                     var fullText = FullMarkdownContent ?? _markdownContent;
                     var textToSave = string.IsNullOrEmpty(fullText)
                         ? _plainContent
-                        : MarkdownToRtf.StripMarkdown(fullText);
+                        : ChatMarkdown.StripMarkdown(fullText);
                     if (!string.IsNullOrEmpty(textToSave))
                         SaveAsPromptRequested?.Invoke(this, textToSave);
                 };
