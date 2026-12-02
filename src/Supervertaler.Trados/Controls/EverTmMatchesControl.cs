@@ -544,7 +544,7 @@ namespace Supervertaler.Trados.Controls
         const string CameFromLabel = "Came from";
 
         /// <summary>
-        /// A Source value in words: "Studio: BRANTS (HELLO-003)" is a segment confirmed in that Studio project (learned),
+        /// A Source value in words: "Studio: Acme (PROJ-003)" is a segment confirmed in that Studio project (learned),
         /// "Acme.sdltm" an imported Studio TM, "Acme.tmx" an imported TMX file; anything else (a Workbench TM's name:
         /// "PATENTS", "trash") as it is.
         /// </summary>
@@ -1089,7 +1089,7 @@ namespace Supervertaler.Trados.Controls
         static string ChipText(Row row) => row.Chip;
 
         /// <summary>
-        /// A chip's text shortened to <paramref name="max"/> pixels: "BRANTS (HELLO-0….sdltm", the TM's ".sdltm" (and
+        /// A chip's text shortened to <paramref name="max"/> pixels: "Acme (PROJ-00….sdltm", the TM's ".sdltm" (and
         /// a "+1" after it) kept, so it still reads as a Studio TM; other text cut at the end.
         /// </summary>
         static string FitChip(string text, int max, Font font)

@@ -484,7 +484,7 @@ namespace Supervertaler.Trados.Core
         /// replays the SOURCE's tags drops them. That made the ordinary
         /// delivery workflow — read the comments, fix the segments they refer
         /// to — delete its own comments one segment at a time, silently, with
-        /// the write still reporting success. Field report: job QLEV-008-BE,
+        /// the write still reporting success. Field report: job PROJ-008-BE,
         /// segment 50, verified gone from the saved SDLXLIFF.
         ///
         /// <para>Two kinds of marker are left out, because carrying them across

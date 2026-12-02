@@ -329,7 +329,7 @@ namespace Supervertaler.Trados.SuperVault
 
         /// <summary>
         /// A Studio TM's name as the pane shows it (Michael, 23 Nov 2026): a file TM with its ".sdltm", so it reads as a
-        /// Trados memory at a glance ("BRANTS (HELLO-003+004-BE-EP).sdltm"); a GroupShare TM, which has no file, as
+        /// Trados memory at a glance ("Acme (PROJ-003+004-BE-EP).sdltm"); a GroupShare TM, which has no file, as
         /// "Legal (GroupShare)". Pane-only: TmSearcher.DisplayName stays as other features use it.
         /// </summary>
         public static string PaneName(string entry)

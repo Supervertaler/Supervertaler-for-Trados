@@ -922,7 +922,7 @@ static class PaneChecks
         check(StudioTmMatches.Search(s4, InProject(editor2)).Hits.Count == 2, "ticked again: searched again");
         check(StudioTmMatches.Search(new StudioTmMatches.Session(), InProject(editor2)).Hits.All(h => h.Tm.Name == "Hydraulics_TM.sdltm"), "a file TM is named with its .sdltm");
         check(StudioTmMatches.PaneName("sdltm.https://gs.example.com/Acme?orgPath=/&tmName=Legal") .EndsWith("(GroupShare)"), "a GroupShare TM is marked (GroupShare): " + StudioTmMatches.PaneName("sdltm.https://gs.example.com/Acme?orgPath=/&tmName=Legal"));
-        check(Supervertaler.Trados.Controls.EverTmMatchesControl.CameFrom("Studio: BRANTS (HELLO-003)") == "confirmed in Studio project BRANTS (HELLO-003)"
+        check(Supervertaler.Trados.Controls.EverTmMatchesControl.CameFrom("Studio: Acme (PROJ-003)") == "confirmed in Studio project Acme (PROJ-003)"
               && Supervertaler.Trados.Controls.EverTmMatchesControl.CameFrom("Acme.sdltm") == "imported from Studio TM Acme.sdltm"
               && Supervertaler.Trados.Controls.EverTmMatchesControl.CameFrom("PATENTS") == "PATENTS",
               "\"Came from\" in words: a project confirmed in, a Studio TM or TMX imported, a Workbench TM's name as it is");

@@ -90,7 +90,7 @@ Design: `evertm-pane.md`. Parts not built yet are marked *(later)*.
   TM that has it.
 - Then **EverTM entry** (or **Studio TM entry** for a match only a Studio TM has): the fields, dates and users.
 - **Came from** (EverTM's old "Source") says where EverTM got the entry, in words: "confirmed in Studio project
-  BRANTS (HELLO-003)" (learned when you confirmed it there), "imported from Studio TM Acme.sdltm", "imported from TMX
+  Acme (PROJ-003)" (learned when you confirmed it there), "imported from Studio TM Acme.sdltm", "imported from TMX
   file Acme.tmx", or a Workbench TM's name. It is history, not a TM that has it now; that's "Found in".
 
 - For the match you select: every field with all its values (Project, Client, Subject, End client, Document, Came from,
@@ -161,7 +161,7 @@ Design: `evertm-pane.md`. Parts not built yet are marked *(later)*.
 - How to tell them apart at a glance: a Studio TM's match has a **blue stripe down its left edge**, its **score in
   Studio blue** (EverTM's are green or orange) and **its TM's name in a pale blue tag** under the text. Its details say
   "Found in" with that TM's blue tag, and a "Studio TM entry" block with its file or server address.
-- Studio TMs are named with their file extension ("BRANTS (HELLO-003+004-BE-EP).sdltm"), so they read as Trados
+- Studio TMs are named with their file extension ("Acme (PROJ-003+004-BE-EP).sdltm"), so they read as Trados
   memories at a glance; a GroupShare TM as "Legal (GroupShare)". In a narrow pane a long name is shortened, and
   keeps its ".sdltm".
 - The scores are Studio's own, with the project's penalty for that TM, so they match Translation Results. One
