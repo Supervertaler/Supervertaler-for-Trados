@@ -176,6 +176,12 @@ namespace Supervertaler.Trados.Controls
                 }
             }
 
+            // 212: the words selected in the editor are highlighted here too, as
+            // in the docked panel. The popup closes before the selection can
+            // change, so taking it once, at opening, is enough.
+            dockedControl.CopySelectionHighlightTo(built);
+            _flowPanel.Paint += TermLensControl.FlowPanelPaintSelectionBand;
+
             if (_blocks.Count == 0)
             {
                 // Opened for the comments alone: no chips to cycle or insert.

@@ -11,6 +11,9 @@
 
 ## [18.20.212 / 19.20.212] – Unreleased
 
+### Fixed
+- **The TermLens popup now highlights the words you have selected in the editor, as the TermLens panel does.** The match the arrow keys are on keeps its amber outline on top of the highlight.
+
 ## [18.20.211 / 19.20.211] – 2026-12-02
 
 ### Added

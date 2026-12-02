@@ -1142,6 +1142,45 @@ namespace Supervertaler.Trados.Controls
             return false;
         }
 
+        /// <summary>
+        /// Gives a second rendering of the panel's segment – the TermLens
+        /// popup's – the same editor-selection highlight this panel shows
+        /// (212; the popup used to show none). Copied word by word rather
+        /// than worked out again, so the two can never disagree and nothing
+        /// new is remembered. Applied only when both show the same words in
+        /// the same order; otherwise nothing is highlighted (no anchor is
+        /// better than a wrong one). Returns whether it was applied.
+        /// </summary>
+        internal bool CopySelectionHighlightTo(IList<Control> rendering)
+        {
+            if (rendering == null) return false;
+            var mine = new List<Control>();
+            foreach (Control c in _flowPanel.Controls)
+                if (c is TermBlock || c is WordLabel) mine.Add(c);
+            var theirs = new List<Control>();
+            foreach (var c in rendering)
+                if (c is TermBlock || c is WordLabel) theirs.Add(c);
+            if (mine.Count == 0 || mine.Count != theirs.Count) return false;
+
+            for (int i = 0; i < mine.Count; i++)
+                if (!string.Equals(WordOf(mine[i]), WordOf(theirs[i]), StringComparison.Ordinal)
+                    || mine[i].GetType() != theirs[i].GetType())
+                    return false;
+
+            for (int i = 0; i < mine.Count; i++)
+            {
+                bool on = SelectionOn(mine[i]);
+                if (theirs[i] is TermBlock tb) tb.SelectionHighlighted = on;
+                else if (theirs[i] is WordLabel wl) wl.SelectionHighlighted = on;
+            }
+            return true;
+        }
+
+        private static string WordOf(Control c) => c is TermBlock tb ? tb.SourceText : c.Text;
+
+        private static bool SelectionOn(Control c) =>
+            c is TermBlock tb ? tb.SelectionHighlighted : c is WordLabel wl && wl.SelectionHighlighted;
+
         /// <summary>Clears any editor-selection highlight without touching the
         /// rest of the display.</summary>
         public void ClearEditorSelectionHighlight()
@@ -1190,14 +1229,18 @@ namespace Supervertaler.Trados.Controls
         /// would bridge over any unhighlighted word in between, putting yellow
         /// around a word that is not selected.
         /// </summary>
-        private void FlowPanelPaintSelectionBand(object sender, PaintEventArgs e)
+        /// <para>Static and driven by the sender, so the TermLens popup's own
+        /// panel paints the same band (212).</para>
+        internal static void FlowPanelPaintSelectionBand(object sender, PaintEventArgs e)
         {
+            var panel = sender as Control;
+            if (panel == null) return;
             Rectangle previous = Rectangle.Empty;
             bool havePrevious = false;
 
             using (var brush = new SolidBrush(TermBlock.SelectionHighlightFill))
             {
-                foreach (Control c in _flowPanel.Controls)
+                foreach (Control c in panel.Controls)
                 {
                     Rectangle band;
                     if (!TryGetSelectionBand(c, e.Graphics, out band))

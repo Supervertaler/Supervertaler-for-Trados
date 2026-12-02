@@ -452,7 +452,11 @@ namespace Supervertaler.Trados.Controls
             // would leave notches where the panel's gap-fill meets each chip.
             // TermLensControl paints the margins between controls to complete
             // the band - see FlowPanelPaintSelectionBand.
-            if (_selectionHighlighted && !_isCurrent)
+            //
+            // 212: drawn under the IsCurrent ring too, now that the popup shows
+            // the selection. Skipping it broke the band at the current chip; the
+            // ring's dark amber stroke keeps the current match recognisable on it.
+            if (_selectionHighlighted)
             {
                 var hlRect = new Rectangle(
                     0, (int)(y - 1), Width, (int)Math.Ceiling(sourceHeight) + 2);
