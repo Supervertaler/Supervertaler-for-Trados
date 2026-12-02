@@ -14,7 +14,7 @@
 ### Fixed
 - **The "Similar Term Found" dialogue now fits its text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) its lines overlapped and the buttons were cut off.
 - **The Term Entry Editor and five other dialogues now fit their fields at high display scaling.** At 250% the Term Entry Editor's labels sat under its fields and its check boxes fell off the bottom; it now scales with the text, and scrolls if it is taller than the screen. Also fixed: New Termbase, Save as Prompt, Bulk Add Non-Translatable Terms, AutoPrompt's context check, and the OK and Cancel buttons in Settings.
-- **Twelve more windows now fit their text and buttons at high display scaling.** About, EverTM, Removed translations, Studio customers, This project's translation memories, Project templates, SuperBench, Token Usage & Costs, the FuzzyFixer preview, the progress window, the survey question and SuperSearch's browser window. A window taller than the screen now scrolls instead of running off it.
+- **Fourteen more windows now fit their text and buttons at high display scaling.** TermPicker (popup and pane), the Termbase Editor's columns, About, EverTM, Removed translations, Studio customers, This project's translation memories, Project templates, SuperBench, Token Usage & Costs, the FuzzyFixer preview, the progress window, the survey question and SuperSearch's browser window. A window taller than the screen now scrolls instead of running off it.
 - **The TermLens popup now highlights the words you have selected in the editor, as the TermLens panel does.** The match the arrow keys are on keeps its amber outline on top of the highlight.
 
 ## [18.20.211 / 19.20.211] – 2026-12-02

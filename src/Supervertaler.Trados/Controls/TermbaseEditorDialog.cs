@@ -395,7 +395,7 @@ namespace Supervertaler.Trados.Controls
                     _dgvTerms.Columns["Synonyms"].ToolTipText = "Synonym count";
                     _dgvTerms.Columns["Synonyms"].ReadOnly = true;
                     _dgvTerms.Columns["Synonyms"].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                    _dgvTerms.Columns["Synonyms"].Width = 52;
+                    _dgvTerms.Columns["Synonyms"].Width = Supervertaler.Trados.Core.DialogScale.Pixels(52);
                     _dgvTerms.Columns["Synonyms"].FillWeight = 1;
                     _dgvTerms.Columns["Synonyms"].DefaultCellStyle.ForeColor = Color.FromArgb(120, 120, 120);
                     _dgvTerms.Columns["Synonyms"].DefaultCellStyle.Font = new Font("Segoe UI", 7.5f);
@@ -421,7 +421,7 @@ namespace Supervertaler.Trados.Controls
                     _dgvTerms.Columns["NT"].HeaderText = "NT";
                     _dgvTerms.Columns["NT"].ToolTipText = "Non-translatable";
                     _dgvTerms.Columns["NT"].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                    _dgvTerms.Columns["NT"].Width = 36;
+                    _dgvTerms.Columns["NT"].Width = Supervertaler.Trados.Core.DialogScale.Pixels(36);
                     _dgvTerms.Columns["NT"].FillWeight = 1;
                 }
                 if (_dgvTerms.Columns.Contains("Forbidden"))
@@ -430,7 +430,7 @@ namespace Supervertaler.Trados.Controls
                     _dgvTerms.Columns["Forbidden"].ToolTipText = "Forbidden – do not use (edit via term editor)";
                     _dgvTerms.Columns["Forbidden"].ReadOnly = true;
                     _dgvTerms.Columns["Forbidden"].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                    _dgvTerms.Columns["Forbidden"].Width = 36;
+                    _dgvTerms.Columns["Forbidden"].Width = Supervertaler.Trados.Core.DialogScale.Pixels(36);
                     _dgvTerms.Columns["Forbidden"].FillWeight = 1;
                 }
                 if (_dgvTerms.Columns.Contains("SrcAbbr"))
@@ -489,7 +489,7 @@ namespace Supervertaler.Trados.Controls
                     // dropped to 1 so the remaining columns redistribute the
                     // available space among themselves the way they always did.
                     _dgvTerms.Columns["Created"].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
-                    _dgvTerms.Columns["Created"].Width = 120;
+                    _dgvTerms.Columns["Created"].Width = Supervertaler.Trados.Core.DialogScale.Pixels(120);
                     _dgvTerms.Columns["Created"].FillWeight = 1;
                     _dgvTerms.Columns["Created"].SortMode = DataGridViewColumnSortMode.Automatic;
                 }

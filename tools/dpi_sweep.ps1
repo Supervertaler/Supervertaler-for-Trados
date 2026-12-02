@@ -122,10 +122,50 @@ $Cases = @{
     'RemovedTranslationsDialog' = { param($t)
         $lib = $plugin.GetType('Supervertaler.Core.SuperVault.VaultLibrary', $true).GetMethod('For').Invoke($null, @([string](Join-Path $Root 'evertm')))
         $t.GetConstructors($Any)[0].Invoke(@($lib)) }
+    # A real bank file: with none (or one outside a bank), Load shows "Could not open this file" off-screen and the sweep hangs.
+    'BankFileEditorDialog' = { param($t)
+        $bank = Join-Path (Join-Path $Root 'memory-banks') 'acme'; New-Item -ItemType Directory -Force -Path $bank | Out-Null
+        $md = [string](Join-Path $bank 'style.md')
+        [IO.File]::WriteAllText($md, "# Acme style`r`n`r`n- Use British spelling.`r`n- Keep claims literal.`r`n")
+        $t.GetConstructors()[0].Invoke(@($md, 'acme', $true)) }
+    # Alt+P with three matches, one of them with synonyms (opens expanded).
+    'TermPickerDialog' = { param($t)
+        $mT = $plugin.GetType('Supervertaler.Core.Models.TermPickerMatch', $true)
+        $eT = $plugin.GetType('Supervertaler.Core.Models.TermEntry', $true)
+        $list = [Activator]::CreateInstance(([Collections.Generic.List``1].MakeGenericType($mT)))
+        $rows = @(@('inbouwcontactdoos', 'built-in socket outlet', 'flush-mounted socket'), @('aardlekschakelaar', 'residual current device', $null), @('groepenkast', 'consumer unit', 'distribution board'))
+        $i = 1
+        foreach ($r in $rows) {
+            $m = [Activator]::CreateInstance($mT); $m.Index = $i; $m.SourceText = $r[0]; $m.MatchedSourceText = $r[0]
+            foreach ($tgt in @($r[1], $r[2]) | Where-Object { $_ }) {
+                $e = [Activator]::CreateInstance($eT); $e.Id = $i * 10 + $m.AllEntries.Count; $e.SourceTerm = $r[0]; $e.TargetTerm = $tgt; $e.TermbaseName = 'Acme electrical'
+                $m.AllEntries.Add($e); if (-not $m.PrimaryEntry) { $m.PrimaryEntry = $e }
+            }
+            $list.Add($m); $i++
+        }
+        $t.GetConstructors()[0].Invoke([object[]]@(,$list)) }
+    # A real (temporary) termbase with a few terms, as Settings > Termbases > Edit opens it.
+    'TermbaseEditorDialog' = { param($t)
+        $rT = $plugin.GetType('Supervertaler.Trados.Core.TermbaseReader', $true)
+        $db = [string](Join-Path $Root 'sweep-termbase.db')
+        Remove-Item -LiteralPath $db -ErrorAction SilentlyContinue
+        $rT.GetMethod('CreateDatabase').Invoke($null, @([string]$db)) | Out-Null
+        $id = $rT.GetMethod('CreateTermbase').Invoke($null, @([string]$db, 'Acme electrical', 'Dutch', 'English'))
+        $ins = $rT.GetMethod('InsertTerm')
+        foreach ($p in @(@('inbouwcontactdoos', 'built-in socket outlet'), @('aardlekschakelaar', 'residual current device'), @('groepenkast', 'consumer unit'))) {
+            $a = @($ins.GetParameters() | ForEach-Object { if ($_.HasDefaultValue) { $_.DefaultValue } else { $null } })
+            $a[0] = $db; $a[1] = [long]$id; $a[2] = $p[0]; $a[3] = $p[1]; $a[4] = 'Dutch'; $a[5] = 'English'
+            $ins.Invoke($null, $a) | Out-Null
+        }
+        $iT = $plugin.GetType('Supervertaler.Core.Models.TermbaseInfo', $true)
+        $info = [Activator]::CreateInstance($iT); $info.Id = [long]$id; $info.Name = 'Acme electrical'; $info.SourceLang = 'Dutch'; $info.TargetLang = 'English'
+        $t.GetConstructors()[0].Invoke(@([string]$db, $info)) }
 }
 
 foreach ($t in $types) {
     $name = $t.Name
+    # Which dialog a hung run stopped at (one that opens a message box, say).
+    try { [IO.File]::WriteAllText((Join-Path $Root "current.txt"), $name) } catch { }
     $form = $null
     if ($Cases.ContainsKey($name)) {
         try { $form = & $Cases[$name] $t }
@@ -184,7 +224,7 @@ foreach ($t in $types) {
         }
         Check-Children $form (New-Object Drawing.Point(0, 0)) ([bool]$form.AutoScroll)
         # Enter, Esc and the first focus must be the same at both settings.
-        $keyText = { param($b) if ($b -is [Windows.Forms.Control]) { $b.Text } elseif ($b) { $b.GetType().Name } else { '(none)' } }
+        $keyText = { param($b) if ($b -is [Windows.Forms.Control]) { if ($b -is [Windows.Forms.TextBoxBase]) { $b.GetType().Name } else { ($b.Text -replace '\s+', ' ') } } elseif ($b) { $b.GetType().Name } else { '(none)' } }
         Emit $name ("$tag keys: Enter=" + (& $keyText $form.AcceptButton) + ", Esc=" + (& $keyText $form.CancelButton) + ", focus=" + (& $keyText $form.ActiveControl))
         if ($Pictures) {
             $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $pct = [int]($g.DpiX * 100 / 96); $g.Dispose()

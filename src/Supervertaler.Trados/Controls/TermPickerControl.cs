@@ -74,14 +74,14 @@ namespace Supervertaler.Trados.Controls
                 HideSelection = false,
                 Font = new Font("Segoe UI", 9.5f)
             };
-            _listView.Columns.Add("#", 48, HorizontalAlignment.Right);
+            _listView.Columns.Add("#", DialogScale.Pixels(48), HorizontalAlignment.Right);
             // Metadata indicator: the amber dot marks rows that have something
             // for 'I' to show, mirroring the dot on TermLens chips. Without it
             // there is no way to tell whether pressing I will do anything.
-            _listView.Columns.Add("", 22, HorizontalAlignment.Center);
-            _listView.Columns.Add("Source", 160, HorizontalAlignment.Left);
-            _listView.Columns.Add("Target", 210, HorizontalAlignment.Left);
-            _listView.Columns.Add("Termbase", 130, HorizontalAlignment.Left);
+            _listView.Columns.Add("", DialogScale.Pixels(22), HorizontalAlignment.Center);
+            _listView.Columns.Add("Source", DialogScale.Pixels(160), HorizontalAlignment.Left);
+            _listView.Columns.Add("Target", DialogScale.Pixels(210), HorizontalAlignment.Left);
+            _listView.Columns.Add("Termbase", DialogScale.Pixels(130), HorizontalAlignment.Left);
 
             _listView.DoubleClick += (s, e) => RaiseInsert();
             // A details popup left open while the user arrows to another row
@@ -93,12 +93,12 @@ namespace Supervertaler.Trados.Controls
             _hintLabel = new Label
             {
                 Dock = DockStyle.Bottom,
-                Height = 20,
+                Height = DialogScale.Pixels(20),
                 Text = "Enter inserts • ←/→ synonyms • I info (●) • E edit • right-click for more",
                 ForeColor = Color.FromArgb(120, 120, 120),
                 Font = new Font("Segoe UI", 8.5f),
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(6, 0, 0, 0)
+                Padding = new Padding(DialogScale.Pixels(6), 0, 0, 0)
             };
 
             Controls.Add(_listView);

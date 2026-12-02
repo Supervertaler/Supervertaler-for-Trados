@@ -39,13 +39,15 @@ namespace Supervertaler.Trados.Controls
         public TermPickerDialog(List<TermPickerMatch> matches)
         {
             Icon = IconHelper.AppIcon;
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling.
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Sizes in 96-DPI pixels go through DialogScale.Pixels: AutoScaleMode.Dpi,
+            // which this set before, scaled nothing. Not DialogScale.Apply: the
+            // picker control is shared with the docked pane and scales itself,
+            // and the saved size and column widths are already screen pixels.
+            AutoScaleMode = AutoScaleMode.None;
 
             Text = "TermPicker";
-            Size = new Size(580, 400);
-            MinimumSize = new Size(400, 250);
+            Size = new Size(DialogScale.Pixels(580), DialogScale.Pixels(400));
+            MinimumSize = new Size(DialogScale.Pixels(400), DialogScale.Pixels(250));
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = false;
@@ -80,8 +82,8 @@ namespace Supervertaler.Trados.Controls
             var bottomPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 44,
-                Padding = new Padding(8, 6, 8, 6)
+                Height = DialogScale.Pixels(44),
+                Padding = new Padding(DialogScale.Pixels(8), DialogScale.Pixels(6), DialogScale.Pixels(8), DialogScale.Pixels(6))
             };
 
             var hintLabel = new Label
@@ -98,7 +100,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "Cancel",
                 Dock = DockStyle.Right,
-                Width = 80,
+                Width = DialogScale.Pixels(80),
                 DialogResult = DialogResult.Cancel
             };
 
@@ -106,7 +108,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "Insert",
                 Dock = DockStyle.Right,
-                Width = 80
+                Width = DialogScale.Pixels(80)
             };
             btnInsert.Click += (s, e) =>
             {
@@ -126,6 +128,7 @@ namespace Supervertaler.Trados.Controls
 
             AcceptButton = null;
             CancelButton = btnCancel;
+            DialogScale.FitToScreen(this);
         }
 
         protected override void OnShown(EventArgs e)
