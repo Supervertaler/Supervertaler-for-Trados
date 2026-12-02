@@ -12,6 +12,7 @@
 ## [18.20.212 / 19.20.212] – Unreleased
 
 ### Fixed
+- **The "Similar Term Found" dialogue now fits its text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) its lines overlapped and the buttons were cut off.
 - **The TermLens popup now highlights the words you have selected in the editor, as the TermLens panel does.** The match the arrow keys are on keeps its amber outline on top of the highlight.
 
 ## [18.20.211 / 19.20.211] – 2026-12-02

@@ -60,12 +60,20 @@ namespace Supervertaler.Trados.Controls
             BuildUI();
         }
 
+        // Content width in 96-DPI pixels; AutoScaleMode.Dpi scales it with the rest.
+        private const int ContentWidth = 460;
+
+        /// <summary>
+        /// Lays the dialog out with a TableLayoutPanel and AutoSize everywhere,
+        /// the way SurveyDialog does. Until 212 it placed every control at a
+        /// computed pixel position with fixed-size labels and a literal
+        /// ClientSize; the DPI pass scales those differently from the measured
+        /// sizes, so at 250% the lines overlapped and the buttons were cut off
+        /// (seen on the ThinkPad, 2 Dec 2026). Nothing here may go back to
+        /// assigning Location or a literal ClientSize.
+        /// </summary>
         private void BuildUI()
         {
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling. Cheap fallback; for surfaces
-            // with their own UiScale-driven layout, set AutoScaleMode = None
-            // instead and let UiScale own scaling.
             AutoScaleMode = AutoScaleMode.Dpi;
             Text = "Similar Term Found";
             Font = new Font("Segoe UI", 9f);
@@ -74,167 +82,124 @@ namespace Supervertaler.Trados.Controls
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-            // All controls are placed directly on the form with absolute
-            // positioning – no Dock panels, which misbehave inside Trados's
-            // WPF-hosted plugin environment.
-
-            int margin = 20;
-            int contentWidth = 460;
-            int y = 16;
+            // Fonts given in points grow with the display scaling; pixel numbers
+            // do not (this form sets no AutoScaleDimensions, so the DPI pass has
+            // nothing to scale them from). Every width and gap below therefore
+            // goes through S(), or at 250% the text wraps into a 460-pixel column
+            // and the buttons fall onto a second row (seen 2 Dec 2026).
+            float dpi = 1f;
+            try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) dpi = g.DpiX / 96f; } catch { }
+            if (dpi <= 0f || dpi > 4f) dpi = 1f;
+            int S(int px) => (int)Math.Round(px * dpi);
+            Padding P(int l, int t, int r, int b) => new Padding(S(l), S(t), S(r), S(b));
+            int cw = S(ContentWidth);
 
             // The new term is supplied in project direction – display directly.
             var displayNewSource = _newSource;
             var displayNewTarget = _newTarget;
 
-            // --- "You are adding:" label ---
-            var addingLabel = new Label
+            var match = _matches.Count > 0 ? _matches[0] : null;
+            string matchDescription = "";
+            string synonymAction = "";
+            if (match != null)
             {
-                Text = "You are adding:",
-                AutoSize = true,
-                Location = new Point(margin, y)
-            };
-            Controls.Add(addingLabel);
-            y += 20;
+                // Display the existing match in project direction. When the termbase
+                // is inverted relative to the project (e.g. EN→NL termbase, NL→EN
+                // project), swap source/target so the translator sees their own
+                // language pair, not the termbase's storage direction.
+                var displayMatchSource = match.TermbaseInverted ? match.TargetTerm : match.SourceTerm;
+                var displayMatchTarget = match.TermbaseInverted ? match.SourceTerm : match.TargetTerm;
 
-            // --- New term (bold) ---
-            var newTermLabel = new Label
+                // MatchType is relative to termbase storage. When the termbase is
+                // inverted, a DB "source" match means the project-target column
+                // matched, and vice versa.
+                var effectiveMatchType = match.TermbaseInverted
+                    ? (match.MatchType == "source" ? "target" : "source")
+                    : match.MatchType;
+
+                if (effectiveMatchType == "source")
+                {
+                    matchDescription = $"The source term “{displayMatchSource}” already exists " +
+                        $"with target “{displayMatchTarget}”";
+                    synonymAction = $"Add “{displayNewTarget}” as a target synonym " +
+                        $"to the existing entry?";
+                }
+                else
+                {
+                    matchDescription = $"The target term “{displayMatchTarget}” already exists " +
+                        $"with source “{displayMatchSource}”";
+                    synonymAction = $"Add “{displayNewSource}” as a source synonym " +
+                        $"to the existing entry?";
+                }
+
+                matchDescription += $"\nin termbase “{match.TermbaseName}”.";
+
+                int additionalCount = _matches.Count - 1;
+                if (additionalCount > 0)
+                {
+                    matchDescription += $"\n(and {additionalCount} more " +
+                        $"{(additionalCount == 1 ? "match" : "matches")} in other termbases)";
+                }
+            }
+
+            var root = new TableLayoutPanel
             {
-                Text = $"  {displayNewSource}  \u2192  {displayNewTarget}",
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ColumnCount = 1,
                 AutoSize = true,
-                Location = new Point(margin, y),
-                MaximumSize = new Size(contentWidth, 0)
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Padding = P(20, 16, 20, 12),
+                GrowStyle = TableLayoutPanelGrowStyle.AddRows
             };
-            Controls.Add(newTermLabel);
-            y += Math.Max(newTermLabel.PreferredHeight, 20) + 6;
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, cw));
 
-            // --- Separator ---
-            var sep1 = new Label
+            Label Line(string text, FontStyle style, Padding margin) => new Label
+            {
+                Text = text,
+                AutoSize = true,
+                MaximumSize = new Size(cw, 0),
+                Font = style == FontStyle.Regular ? Font : new Font("Segoe UI", 9f, style),
+                Margin = margin
+            };
+            Label Rule(Padding margin) => new Label
             {
                 BorderStyle = BorderStyle.Fixed3D,
-                Height = 1,
-                Location = new Point(margin, y),
-                Width = contentWidth
-            };
-            Controls.Add(sep1);
-            y += 10;
-
-            // --- Match description ---
-            var match = _matches[0];
-            string matchDescription;
-            string synonymAction;
-
-            // Display the existing match in project direction. When the termbase
-            // is inverted relative to the project (e.g. EN→NL termbase, NL→EN
-            // project), swap source/target so the translator sees their own
-            // language pair, not the termbase's storage direction.
-            var displayMatchSource = match.TermbaseInverted ? match.TargetTerm : match.SourceTerm;
-            var displayMatchTarget = match.TermbaseInverted ? match.SourceTerm : match.TargetTerm;
-
-            // MatchType is relative to termbase storage. When the termbase is
-            // inverted, a DB "source" match means the project-target column
-            // matched, and vice versa.
-            var effectiveMatchType = match.TermbaseInverted
-                ? (match.MatchType == "source" ? "target" : "source")
-                : match.MatchType;
-
-            if (effectiveMatchType == "source")
-            {
-                matchDescription = $"The source term \u201c{displayMatchSource}\u201d already exists " +
-                    $"with target \u201c{displayMatchTarget}\u201d";
-                synonymAction = $"Add \u201c{displayNewTarget}\u201d as a target synonym " +
-                    $"to the existing entry?";
-            }
-            else
-            {
-                matchDescription = $"The target term \u201c{displayMatchTarget}\u201d already exists " +
-                    $"with source \u201c{displayMatchSource}\u201d";
-                synonymAction = $"Add \u201c{displayNewSource}\u201d as a source synonym " +
-                    $"to the existing entry?";
-            }
-
-            // Termbase name
-            matchDescription += $"\nin termbase \u201c{match.TermbaseName}\u201d.";
-
-            // If there are matches in other termbases too, add a note
-            int additionalCount = _matches.Count - 1;
-            if (additionalCount > 0)
-            {
-                matchDescription += $"\n(and {additionalCount} more " +
-                    $"{(additionalCount == 1 ? "match" : "matches")} in other termbases)";
-            }
-
-            var matchLabel = new Label
-            {
-                Text = matchDescription,
-                Location = new Point(margin, y),
-                Size = new Size(contentWidth, 60)
-            };
-            Controls.Add(matchLabel);
-            y += 68;
-
-            // --- Action question ---
-            var actionLabel = new Label
-            {
-                Text = synonymAction,
-                Location = new Point(margin, y),
-                Size = new Size(contentWidth, 36),
-                Font = new Font("Segoe UI", 9f, FontStyle.Italic)
-            };
-            Controls.Add(actionLabel);
-            y += 44;
-
-            // --- Separator ---
-            var sep2 = new Label
-            {
-                BorderStyle = BorderStyle.Fixed3D,
-                Height = 1,
-                Location = new Point(0, y),
-                Width = margin + contentWidth + margin
-            };
-            Controls.Add(sep2);
-            y += 12;
-
-            // --- Buttons: right-aligned ---
-            int btnH = 30;
-            int btnY = y;
-            int rightEdge = margin + contentWidth;
-
-            var btnCancel = new CueButton
-            {
-                Text = "Cancel",
-                Size = new Size(80, btnH),
-                DialogResult = DialogResult.Cancel,
-                Location = new Point(rightEdge - 80, btnY)
+                AutoSize = false,
+                Height = Math.Max(2, S(2)),
+                Dock = DockStyle.Fill,
+                Margin = margin
             };
 
-            var btnKeepBoth = new CueButton
-            {
-                Text = "&Keep Both",
-                Size = new Size(90, btnH),
-                DialogResult = DialogResult.No,
-                Location = new Point(rightEdge - 80 - 8 - 90, btnY)
-            };
+            root.Controls.Add(Line("You are adding:", FontStyle.Regular, P(0, 0, 0, 2)));
+            root.Controls.Add(Line($"  {displayNewSource}  →  {displayNewTarget}", FontStyle.Bold,
+                P(0, 0, 0, 8)));
+            root.Controls.Add(Rule(P(0, 0, 0, 8)));
+            root.Controls.Add(Line(matchDescription, FontStyle.Regular, P(0, 0, 0, 8)));
+            root.Controls.Add(Line(synonymAction, FontStyle.Italic, P(0, 0, 0, 10)));
+            root.Controls.Add(Rule(P(0, 0, 0, 10)));
 
-            var btnEditReview = new CueButton
+            // --- Buttons: right-aligned, each as wide as its text needs ---
+            CueButton MakeButton(string text, DialogResult result) => new CueButton
             {
-                Text = "Add && &Edit\u2026",
-                Size = new Size(115, btnH),
-                Location = new Point(rightEdge - 80 - 8 - 90 - 8 - 115, btnY)
+                Text = text,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(S(80), S(30)),
+                Padding = P(6, 0, 6, 0),
+                DialogResult = result,
+                Margin = P(8, 0, 0, 0)
             };
+            var btnMerge = MakeButton("Add as &Synonym", DialogResult.Yes);
+            var btnEditReview = MakeButton("Add && &Edit…", DialogResult.None);
+            var btnKeepBoth = MakeButton("&Keep Both", DialogResult.No);
+            var btnCancel = MakeButton("Cancel", DialogResult.Cancel);
             btnEditReview.Click += (s, e) =>
             {
                 DialogResult = DialogResult.Retry;
                 Close();
-            };
-
-            var btnMerge = new CueButton
-            {
-                Text = "Add as &Synonym",
-                Size = new Size(140, btnH),
-                DialogResult = DialogResult.Yes,
-                Location = new Point(rightEdge - 80 - 8 - 90 - 8 - 115 - 8 - 140, btnY)
             };
 
             var tips = new ToolTip();
@@ -245,16 +210,32 @@ namespace Supervertaler.Trados.Controls
 
             _btnMerge = btnMerge; _btnEditReview = btnEditReview; _btnKeepBoth = btnKeepBoth;
 
-            Controls.Add(btnMerge);
-            Controls.Add(btnEditReview);
-            Controls.Add(btnKeepBoth);
-            Controls.Add(btnCancel);
+            // RightToLeft flow: added in reverse so they read left to right as
+            // Add as Synonym, Add & Edit, Keep Both, Cancel. WrapContents lets a
+            // very large font move a button to a second row instead of clipping.
+            var buttons = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = true,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                MaximumSize = new Size(cw, 0),
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+            buttons.Controls.Add(btnCancel);
+            buttons.Controls.Add(btnKeepBoth);
+            buttons.Controls.Add(btnEditReview);
+            buttons.Controls.Add(btnMerge);
+            root.Controls.Add(buttons);
 
-            y += btnH + 12;
+            Controls.Add(root);
 
-            // Size the form to exactly fit the content.
-            ClientSize = new Size(margin + contentWidth + margin, y);
-
+            // Added in reverse for the right-to-left row, so tab order must be set:
+            // otherwise Cancel gets the focus and Enter cancels instead of adding.
+            btnMerge.TabIndex = 0; btnEditReview.TabIndex = 1; btnKeepBoth.TabIndex = 2; btnCancel.TabIndex = 3;
+            ActiveControl = btnMerge;
             AcceptButton = btnMerge;
             CancelButton = btnCancel;
         }
