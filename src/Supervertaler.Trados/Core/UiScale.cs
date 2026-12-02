@@ -28,9 +28,21 @@ namespace Supervertaler.Trados.Core
     ///   </item>
     /// </list>
     ///
-    /// <see cref="Pixels"/> and <see cref="FontSize"/> multiply by
-    /// <see cref="EffectiveScale"/> = <see cref="SystemScale"/> ×
-    /// <see cref="UserFactor"/>.
+    /// <see cref="Pixels"/> multiplies by <see cref="EffectiveScale"/> =
+    /// <see cref="SystemScale"/> × <see cref="UserFactor"/>.
+    /// <see cref="FontSize"/> multiplies by <see cref="UserFactor"/> only:
+    /// a font size is in points, and Windows already draws points bigger
+    /// at a higher DPI. Multiplying by <see cref="SystemScale"/> as well
+    /// scaled text twice - at 250% the Settings dialog's text came out
+    /// 6.25 times its size (fixed in 212).
+    ///
+    /// <para>
+    /// <see cref="SystemScale"/> is read from the screen the first time
+    /// anything asks for it. It used to stay 1.0 until
+    /// <see cref="SeedSystemScale"/> ran in the ViewPart's Initialize - after
+    /// Studio had already built the TermLens panel, so its buttons kept
+    /// their 100% pixel sizes and were tiny at 250%.
+    /// </para>
     ///
     /// <para>
     /// IMPORTANT: any UserControl that relies on UiScale-driven dimensions
@@ -42,7 +54,7 @@ namespace Supervertaler.Trados.Core
     /// </summary>
     public static class UiScale
     {
-        private static float _systemScale = 1.0f;
+        private static float _systemScale = DetectSystemScale();
         private static float _userFactor = 1.0f;
 
         /// <summary>
@@ -82,27 +94,29 @@ namespace Supervertaler.Trados.Core
         /// Call once at plugin startup. Safe to call again on DPI change events
         /// (e.g. when the user moves Trados to a different monitor).
         /// </summary>
-        public static void SeedSystemScale()
+        public static void SeedSystemScale() => _systemScale = DetectSystemScale();
+
+        private static float DetectSystemScale()
         {
             try
             {
                 using (var g = Graphics.FromHwnd(IntPtr.Zero))
                 {
-                    _systemScale = g.DpiX / 96f;
+                    var k = g.DpiX / 96f;
+                    return k > 0f && k <= 4f ? k : 1.0f;
                 }
-                if (_systemScale <= 0f || _systemScale > 4f)
-                    _systemScale = 1.0f;
             }
             catch
             {
-                _systemScale = 1.0f;
+                return 1.0f;
             }
         }
 
         /// <summary>
-        /// Returns a font size scaled by <see cref="EffectiveScale"/>.
+        /// Returns a font size (in points) scaled by <see cref="UserFactor"/>.
+        /// Not by <see cref="SystemScale"/>: points already grow with the DPI.
         /// </summary>
-        public static float FontSize(float baseSize) => baseSize * EffectiveScale;
+        public static float FontSize(float baseSize) => baseSize * _userFactor;
 
         /// <summary>
         /// Returns a pixel dimension scaled by <see cref="EffectiveScale"/>,
