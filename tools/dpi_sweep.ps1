@@ -16,7 +16,11 @@ param(
     [string]$Root = (Join-Path $env:TEMP "sv-dpi-sweep"),
     [switch]$Child,
     [switch]$DpiAware,
-    [string]$Out
+    [string]$Out,
+    # Only these dialogs (type names, comma-separated), every problem listed.
+    [string]$Only,
+    # Save a picture of each dialog at each DPI into the -Root folder.
+    [switch]$Pictures
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -28,8 +32,12 @@ if (-not $Child) {
     if ($Dll -notlike '*Studio19*') { $ps = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe' }
     New-Item -ItemType Directory -Force -Path $Root | Out-Null
     $lo = Join-Path $Root 'low.tsv'; $hi = Join-Path $Root 'high.tsv'
-    & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -Dll $Dll -Root (Join-Path $Root 'lo') -Out $lo | Out-Null
-    & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -DpiAware -Dll $Dll -Root (Join-Path $Root 'hi') -Out $hi | Out-Null
+    Remove-Item -LiteralPath $lo, $hi -ErrorAction SilentlyContinue
+    $extra = @()
+    if ($Only) { $extra += @('-Only', $Only) }
+    if ($Pictures) { $extra += '-Pictures' }
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -Dll $Dll -Root (Join-Path $Root 'lo') -Out $lo @extra | Out-Null
+    & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -DpiAware -Dll $Dll -Root (Join-Path $Root 'hi') -Out $hi @extra | Out-Null
     if (-not (Test-Path $lo) -or -not (Test-Path $hi)) { Write-Host "FAIL a run gave no result (killed? see Protection history)"; exit 1 }
     $low = @{}; foreach ($l in Get-Content $lo -Encoding UTF8) { $low[$l] = $true }
     $byDialog = [ordered]@{}
@@ -47,7 +55,7 @@ if (-not $Child) {
         if ($issues.Count -eq 0) { $ok++; Write-Host ("ok         {0}" -f $k); continue }
         $broken++
         Write-Host ("BROKEN     {0}  ({1} problem(s) only at high DPI)" -f $k, $issues.Count)
-        $issues | Select-Object -First 6 | ForEach-Object { Write-Host "             $_" }
+        $issues | Select-Object -First $(if ($Only) { 1000 } else { 6 }) | ForEach-Object { Write-Host "             $_" }
     }
     Write-Host ""
     Write-Host "$ok ok, $broken broken only at high DPI, $notBuilt not built"
@@ -104,6 +112,7 @@ function DefaultFor([Type]$t) {
 function Label($c) { "$($c.GetType().Name) '$((($c.Text -replace '\s+', ' ')).Substring(0, [Math]::Min(40, ($c.Text -replace '\s+', ' ').Length)))'" }
 
 $types = $plugin.GetTypes() | Where-Object { [Windows.Forms.Form].IsAssignableFrom($_) -and -not $_.IsAbstract -and -not $_.IsNested } | Sort-Object Name
+if ($Only) { $want = @($Only -split ',' | ForEach-Object { $_.Trim() }); $types = @($types | Where-Object { $want -contains $_.Name }) }
 foreach ($t in $types) {
     $name = $t.Name
     $form = $null
@@ -151,6 +160,15 @@ foreach ($t in $types) {
             } }
         }
         Check-Children $form (New-Object Drawing.Point(0, 0)) $false
+        # Enter, Esc and the first focus must be the same at both settings.
+        $keyText = { param($b) if ($b -is [Windows.Forms.Control]) { $b.Text } elseif ($b) { $b.GetType().Name } else { '(none)' } }
+        Emit $name ("$tag keys: Enter=" + (& $keyText $form.AcceptButton) + ", Esc=" + (& $keyText $form.CancelButton) + ", focus=" + (& $keyText $form.ActiveControl))
+        if ($Pictures) {
+            $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $pct = [int]($g.DpiX * 100 / 96); $g.Dispose()
+            $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
+            $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
+            $bmp.Save((Join-Path (Split-Path -Parent $Root) "$name-$pct.png")); $bmp.Dispose()
+        }
     } catch {
         $e2 = $_.Exception; while ($e2.InnerException) { $e2 = $e2.InnerException }
         Emit $name ("STATUS not built: shown but failed: " + $e2.GetType().Name + ': ' + $e2.Message.Split("`n")[0])

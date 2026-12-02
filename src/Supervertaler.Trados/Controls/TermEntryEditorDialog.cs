@@ -316,11 +316,12 @@ namespace Supervertaler.Trados.Controls
 
         private void BuildUI(TermbaseInfo termbase)
         {
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling. Cheap fallback; for surfaces
-            // with their own UiScale-driven layout, set AutoScaleMode = None
-            // instead and let UiScale own scaling.
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Built at 96-DPI pixel positions and scaled to the screen by
+            // DialogScale.Apply at the end of BuildUI. AutoScaleMode.Dpi, which
+            // this set before, scaled nothing: at 250% the fonts grew and the
+            // positions did not, so labels sat under the fields and the bottom
+            // check boxes fell off the dialog (seen 2 Dec 2026).
+            AutoScaleMode = AutoScaleMode.None;
             // In BuildUI rather than a constructor: the dialog has three ctors
             // (edit / add / multi-entry) and only the edit one used to set the
             // icon, so Add mode showed the generic WinForms icon.
@@ -815,7 +816,33 @@ namespace Supervertaler.Trados.Controls
             _contentPanel.Dock = DockStyle.Fill;
             Controls.Add(_contentPanel);
             Controls.Add(bottomPanel);
+
+            // Everything above is in 96-DPI pixels. Scale it once; the column
+            // pass sits out while WinForms moves things, then lays the columns
+            // out again in screen pixels.
+            _scaling = true;
+            try { Supervertaler.Trados.Core.DialogScale.Apply(this); }
+            finally { _scaling = false; }
+            _scale = Supervertaler.Trados.Core.DialogScale.Factor;
+            // Full-width fields keep their right margin by anchoring, but the
+            // scaling pass rounds it a few pixels off the columns'; set it once.
+            foreach (Control c in _contentPanel.Controls)
+            {
+                if ((c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right)
+                    && !_columnBounds.Exists(b => b.Ctl == c))
+                    c.Width = _contentPanel.ClientSize.Width - c.Left - Px(16);
+            }
+            _contentPanel.AutoScroll = true;
+            Supervertaler.Trados.Core.DialogScale.FitToScreen(this);
+            LayoutColumns();
         }
+
+        /// <summary>The DPI factor the layout was scaled by (1 until BuildUI ends).
+        /// The column insets, margins and expand heights are 96-DPI numbers and
+        /// are multiplied by it.</summary>
+        private float _scale = 1f;
+        private bool _scaling;
+        private int Px(int at96) => (int)Math.Round(at96 * _scale);
 
         /// <summary>
         /// Take over horizontal layout for the controls that live in one of the
@@ -849,7 +876,11 @@ namespace Supervertaler.Trados.Controls
                     RightColumn = right,
                     Inset = c.Left - colX,
                     TrailingGap = colX + colWidth - c.Right,
-                    Stretch = hasLeft && hasRight
+                    // The right column's fields are anchored Right only, but must
+                    // stretch like their left-hand twins (anchored Left and Right):
+                    // otherwise widening the dialog, or a scroll bar narrowing it,
+                    // leaves the two columns different widths.
+                    Stretch = (hasLeft && hasRight) || (right && hasRight && c.Left - colX <= 4)
                 });
 
                 // Stop WinForms moving it: the column pass owns X and width now.
@@ -868,33 +899,34 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         private void LayoutColumns()
         {
-            if (_contentPanel == null || _columnBounds.Count == 0) return;
+            if (_contentPanel == null || _columnBounds.Count == 0 || _scaling) return;
 
-            const int margin = 16;
-            const int gutter = 16;
+            int margin = Px(16);
+            int gutter = Px(16);
             int colWidth = (_contentPanel.ClientSize.Width - margin * 2 - gutter) / 2;
-            if (colWidth < 80) return;          // too narrow to lay out sensibly
+            if (colWidth < Px(80)) return;      // too narrow to lay out sensibly
             int leftX = margin;
             int rightX = leftX + colWidth + gutter;
 
             foreach (var b in _columnBounds)
             {
                 int colX = b.RightColumn ? rightX : leftX;
+                int inset = Px(b.Inset), trailingGap = Px(b.TrailingGap);
                 if (b.Stretch)
                 {
-                    b.Ctl.Left = colX + b.Inset;
-                    int w = colWidth - b.Inset - b.TrailingGap;
+                    b.Ctl.Left = colX + inset;
+                    int w = colWidth - inset - trailingGap;
                     if (w > 0) b.Ctl.Width = w;
                 }
                 else if (b.TrailingGap < b.Inset)
                 {
                     // Was pinned to the column's right edge (the +, up, down and
                     // remove buttons beside each synonym list).
-                    b.Ctl.Left = colX + colWidth - b.TrailingGap - b.Ctl.Width;
+                    b.Ctl.Left = colX + colWidth - trailingGap - b.Ctl.Width;
                 }
                 else
                 {
-                    b.Ctl.Left = colX + b.Inset;
+                    b.Ctl.Left = colX + inset;
                 }
             }
         }
@@ -1664,10 +1696,12 @@ namespace Supervertaler.Trados.Controls
         private void ToggleExpand(TextBox textBox, Button button, ref bool expanded)
         {
             expanded = !expanded;
-            int delta = ExpandedHeight - CollapsedHeight;
+            // Grow and shrink by the same amount the rows below are moved, so
+            // nothing overlaps whatever height the DPI scaling gave the box.
+            int delta = Px(ExpandedHeight - CollapsedHeight);
             if (!expanded) delta = -delta;
 
-            textBox.Height = expanded ? ExpandedHeight : CollapsedHeight;
+            textBox.Height += delta;
             button.Text = expanded ? "\u25B4" : "\u25BE";  // ▴ or ▾
 
             // Shift all controls below the textbox

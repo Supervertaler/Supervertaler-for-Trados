@@ -144,8 +144,12 @@ namespace Supervertaler.Trados.Settings
             HelpButton = true;
             HelpButtonClicked += OnHelpButtonClicked;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(560, 480);
-            MinimumSize = new Size(480, 460);
+            // Pixel sizes here go through Px(): the form sets no
+            // AutoScaleDimensions, so AutoScaleMode.Dpi scales nothing, and at
+            // 250% the buttons' text outgrew them (seen 2 Dec 2026).
+            int Px(int at96) => Supervertaler.Trados.Core.DialogScale.Pixels(at96);
+            ClientSize = new Size(Px(560), Px(480));
+            MinimumSize = new Size(Px(480), Px(460));
             MaximumSize = new Size(Screen.PrimaryScreen.WorkingArea.Width, Screen.PrimaryScreen.WorkingArea.Height);
             BackColor = Color.White;
 
@@ -156,9 +160,9 @@ namespace Supervertaler.Trados.Settings
             {
                 Text = "OK",
                 DialogResult = DialogResult.OK,
-                Location = new Point(ClientSize.Width - 218, ClientSize.Height - 42),
-                Width = 100,
-                Height = 28,
+                Location = new Point(ClientSize.Width - Px(218), ClientSize.Height - Px(42)),
+                Width = Px(100),
+                Height = Px(28),
                 FlatStyle = FlatStyle.System,
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Right
             };
@@ -168,9 +172,9 @@ namespace Supervertaler.Trados.Settings
             {
                 Text = "Cancel",
                 DialogResult = DialogResult.Cancel,
-                Location = new Point(ClientSize.Width - 112, ClientSize.Height - 42),
-                Width = 100,
-                Height = 28,
+                Location = new Point(ClientSize.Width - Px(112), ClientSize.Height - Px(42)),
+                Width = Px(100),
+                Height = Px(28),
                 FlatStyle = FlatStyle.System,
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Right
             };
@@ -181,8 +185,8 @@ namespace Supervertaler.Trados.Settings
             // === Tab Control ===
             _tabControl = new TabControl
             {
-                Location = new Point(8, 8),
-                Size = new Size(ClientSize.Width - 16, ClientSize.Height - 56),
+                Location = new Point(Px(8), Px(8)),
+                Size = new Size(ClientSize.Width - Px(16), ClientSize.Height - Px(56)),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom,
                 Font = new Font("Segoe UI", 8.5f),
                 Padding = new Point(6, 3)

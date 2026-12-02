@@ -119,6 +119,7 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(_hintBox);
             Controls.Add(btnGenerate);
             Controls.Add(btnCancel);
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         private static string Capitalize(string s) =>

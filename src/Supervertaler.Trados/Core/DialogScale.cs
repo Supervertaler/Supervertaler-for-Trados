@@ -64,5 +64,24 @@ namespace Supervertaler.Trados.Core
             if (Math.Abs(k - 1f) < 0.01f) return;
             form.Scale(new SizeF(k, k));
         }
+
+        /// <summary>
+        /// Keeps a tall scaled dialog on the screen: shrinks its size and minimum
+        /// size to the working area of the screen the mouse is on (where Studio
+        /// is, near enough, before the dialog has an owner). A dialog that
+        /// calls this must let its content scroll, or the bottom rows are cut
+        /// off instead of falling off the screen. At 150% on a 1080p laptop the
+        /// Term Entry Editor is 1155 pixels tall; the screen has about 1040.
+        /// </summary>
+        public static void FitToScreen(Form form)
+        {
+            Rectangle area;
+            try { area = Screen.FromPoint(Cursor.Position).WorkingArea; }
+            catch { return; }
+            if (area.Width <= 0 || area.Height <= 0) return;
+            var min = form.MinimumSize;
+            form.MinimumSize = new Size(Math.Min(min.Width, area.Width), Math.Min(min.Height, area.Height));
+            form.Size = new Size(Math.Min(form.Width, area.Width), Math.Min(form.Height, area.Height));
+        }
     }
 }

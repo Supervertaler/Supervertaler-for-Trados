@@ -24,11 +24,10 @@ namespace Supervertaler.Trados.Controls
         public BulkAddNTDialog()
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling. Cheap fallback; for surfaces
-            // with their own UiScale-driven layout, set AutoScaleMode = None
-            // instead and let UiScale own scaling.
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Scaled to the screen DPI by DialogScale.Apply at the end of the
+            // constructor: AutoScaleMode.Dpi, which this set before, scaled nothing
+            // (fonts grew at 250%, sizes did not, and the fields overlapped).
+            AutoScaleMode = AutoScaleMode.None;
             Text = "Bulk Add Non-Translatable Terms";
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -112,6 +111,7 @@ namespace Supervertaler.Trados.Controls
 
             // No AcceptButton – Enter creates newlines in the textbox
             CancelButton = btnCancel;
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         private List<string> ParseTerms()
