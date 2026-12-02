@@ -62,7 +62,49 @@ namespace Supervertaler.Trados.Core
             form.AutoScaleMode = AutoScaleMode.None;
             var k = Factor;
             if (Math.Abs(k - 1f) < 0.01f) return;
+
+            // A button that sizes itself to its text (AutoSize, GrowOnly) is
+            // already as big as its large-DPI text needs; Scale would multiply
+            // that again, and at 250% "Close" came out 2.5 times too big and cut
+            // off by its button row. Per side: where the text set the size it
+            // stays; where the button's minimum (75 x 23 by default) set it, the
+            // minimum is scaled.
+            var grown = new System.Collections.Generic.List<(ButtonBase b, Size before, Size text)>();
+            CollectAutoSizeButtons(form, grown);
             form.Scale(new SizeF(k, k));
+            foreach (var (b, before, text) in grown)
+            {
+                int w = before.Width > text.Width ? Math.Max(text.Width, (int)Math.Round(before.Width * k)) : text.Width;
+                int h = before.Height > text.Height ? Math.Max(text.Height, (int)Math.Round(before.Height * k)) : text.Height;
+                b.Size = new Size(w, h);
+            }
+        }
+
+        static void CollectAutoSizeButtons(Control parent, System.Collections.Generic.List<(ButtonBase, Size, Size)> into)
+        {
+            foreach (Control c in parent.Controls)
+            {
+                if (c is ButtonBase b && b.AutoSize && b.GetAutoSizeModeOrGrowOnly() == AutoSizeMode.GrowOnly)
+                    into.Add((b, b.Size, b.GetPreferredSize(Size.Empty)));
+                CollectAutoSizeButtons(c, into);
+            }
+        }
+
+        static AutoSizeMode GetAutoSizeModeOrGrowOnly(this ButtonBase b) =>
+            b is Button button ? button.AutoSizeMode : AutoSizeMode.GrowAndShrink;
+
+        /// <summary>
+        /// Scales a list's column widths, which <see cref="Apply"/> leaves alone:
+        /// .NET 4.8 scales a ListView's bounds but not its columns. Call once,
+        /// after the columns are added. Columns sized to their content (-1, -2)
+        /// are left as they are.
+        /// </summary>
+        public static void ScaleColumns(ListView list)
+        {
+            var k = Factor;
+            if (list == null || Math.Abs(k - 1f) < 0.01f) return;
+            foreach (ColumnHeader c in list.Columns)
+                if (c.Width > 0) c.Width = (int)Math.Round(c.Width * k);
         }
 
         /// <summary>

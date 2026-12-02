@@ -124,6 +124,11 @@ namespace Supervertaler.Trados.SuperVault
             _timer.Tick += (s, e) => Refresh2();
             Shown += (s, e) => { Refresh2(); _timer.Start(); };
             FormClosed += (s, e) => _timer.Dispose();
+
+            // The width, paddings and row heights above are 96-DPI pixels. Scale
+            // them once; FitText then measures in screen pixels as before. At 250%
+            // the window was a narrow column and Close was cut off.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         /// <summary>

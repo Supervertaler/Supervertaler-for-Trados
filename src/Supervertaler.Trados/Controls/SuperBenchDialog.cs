@@ -192,6 +192,12 @@ namespace Supervertaler.Trados.Controls
                 if (_prepare != null) PrepareInputs();
             };
             SetGridColumns(null);
+
+            // The sizes above are 96-DPI pixels; at 250% Close and Help fell
+            // below the window. Scale them, then keep the window on the screen
+            // (1050 pixels tall at 150%, more than a 1080p screen has).
+            DialogScale.Apply(this);
+            DialogScale.FitToScreen(this);
         }
 
         private static Label L(string text) => new Label { Text = text, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 7, 8, 0), ForeColor = Color.FromArgb(80, 80, 80) };

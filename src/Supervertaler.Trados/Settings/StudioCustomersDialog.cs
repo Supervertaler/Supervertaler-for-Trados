@@ -75,6 +75,11 @@ namespace Supervertaler.Trados.Settings
             Controls.Add(body);
 
             Shown += (s, e) => Reload(null);
+
+            // Sizes above are 96-DPI pixels; at 250% the buttons fell off the
+            // bottom. Scale them, and the list's columns, to the screen.
+            DialogScale.Apply(this);
+            DialogScale.ScaleColumns(_list);
         }
 
         StudioCustomer Selected => _list.SelectedItems.Count == 1 ? (StudioCustomer)_list.SelectedItems[0].Tag : null;
@@ -207,6 +212,7 @@ namespace Supervertaler.Trados.Settings
                 AcceptButton = ok;
                 CancelButton = cancel;
                 Shown += (s, e) => _name.Focus();
+                DialogScale.Apply(this);   // the 320-pixel fields and paddings
             }
         }
     }

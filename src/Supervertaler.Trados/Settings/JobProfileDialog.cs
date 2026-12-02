@@ -127,9 +127,9 @@ namespace Supervertaler.Trados.Settings
             // The minimum sizes are set only now: on a SplitContainer that is still at its small default size they throw.
             Shown += (s, e) =>
             {
-                split.Panel1MinSize = 80;
-                split.Panel2MinSize = 140;
-                split.SplitterDistance = System.Math.Max(80, split.Height / 3);
+                split.Panel1MinSize = DialogScale.Pixels(80);
+                split.Panel2MinSize = DialogScale.Pixels(140);
+                split.SplitterDistance = System.Math.Max(DialogScale.Pixels(80), split.Height / 3);
             };
 
             _project = TmFieldStampMonitor.Project;
@@ -138,6 +138,13 @@ namespace Supervertaler.Trados.Settings
             if (_facts != null) _showApply.Checked = true; else _showHolds.Checked = true;
             _showApply.Enabled = _facts != null;
             Shown += (s, e) => LoadTemplates();
+
+            // The sizes above are 96-DPI pixels; at 250% the intro was cut off.
+            // Scale them and the list's columns, and keep the window on the
+            // screen (1170 pixels tall at 150%, more than a 1080p screen has).
+            DialogScale.Apply(this);
+            DialogScale.ScaleColumns(_list);
+            DialogScale.FitToScreen(this);
         }
 
         /// <summary>
@@ -295,13 +302,13 @@ namespace Supervertaler.Trados.Settings
             {
                 int width = _plan.ClientSize.Width;
                 if (width <= 0 || _plan.Columns.Count < 2) return;
-                int item = 200;
+                int item = DialogScale.Pixels(200);
                 foreach (ListViewItem i in _plan.Items)
                     if (i != null)
                         item = System.Math.Max(item, TextRenderer.MeasureText(i.Text ?? "", i.Font ?? _plan.Font).Width + 16);
                 item = System.Math.Min(item, width * 3 / 5);
                 _plan.Columns[0].Width = item;
-                _plan.Columns[1].Width = System.Math.Max(120, width - item);
+                _plan.Columns[1].Width = System.Math.Max(DialogScale.Pixels(120), width - item);
             }
             catch (Exception ex)
             {

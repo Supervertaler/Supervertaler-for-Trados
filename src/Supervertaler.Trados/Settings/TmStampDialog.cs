@@ -80,12 +80,17 @@ namespace Supervertaler.Trados.Settings
             body.Controls.Add(_status);
             body.Controls.Add(buttons);
             Controls.Add(body);
+            // Sizes above are 96-DPI pixels; at 250% the buttons fell off the
+            // bottom. Scale them and the columns now, and later sizes with Pixels.
+            DialogScale.Apply(this);
+            DialogScale.ScaleColumns(_list);
+            DialogScale.FitToScreen(this);
 
             _project = TmFieldStampMonitor.Project;
             if (_project == null)
             {
                 _intro.Text = "No project is open. Open a project (or one of its documents) in Studio, then come back here.";
-                _intro.Height = 40;
+                _intro.Height = DialogScale.Pixels(40);
                 _list.Enabled = false;
                 return;
             }
@@ -93,7 +98,7 @@ namespace Supervertaler.Trados.Settings
             _fromElsewhere = TmFieldStamping.IsFromElsewhere(info.ProjectType);
             _intro.Text = "These are the translation memories of the open project, \"" + info.Name + "\". Studio stores a stamped value only in a TM that has a field of that name. " +
                           "Adding a field changes the TM, so it is done only when you say so, one TM at a time.";
-            _intro.Height = 44;
+            _intro.Height = DialogScale.Pixels(44);
             if (_fromElsewhere)
             {
                 _allowHere.Visible = true;

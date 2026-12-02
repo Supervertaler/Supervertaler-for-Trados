@@ -47,7 +47,7 @@ namespace Supervertaler.Trados.SuperVault
                 Text = "Translations you removed from EverTM. They are no longer offered, and importing a file that has them doesn't bring them back. " +
                        "Restore one to bring it back exactly as it was. Only EverTM is affected: your Studio TMs and files never are.",
             };
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 40, ColumnCount = 4, Padding = new Padding(0, 6, 0, 0) };
+            var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 4, Padding = new Padding(0, 6, 0, 0) };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             for (int i = 0; i < 3; i++) bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.OK };
@@ -64,6 +64,11 @@ namespace Supervertaler.Trados.SuperVault
             body.Controls.Add(intro);
             Controls.Add(body);
             Shown += (s, e) => LoadPage(0);
+
+            // Sizes above are 96-DPI pixels: scale them, and the list's columns,
+            // to the screen. Unscaled, at 250% the buttons fell below the window.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
+            Supervertaler.Trados.Core.DialogScale.ScaleColumns(_list);
         }
 
         /// <summary>A page of 50 from the store (one small indexed query on the marks table).</summary>

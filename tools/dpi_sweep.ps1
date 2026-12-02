@@ -113,15 +113,31 @@ function Label($c) { "$($c.GetType().Name) '$((($c.Text -replace '\s+', ' ')).Su
 
 $types = $plugin.GetTypes() | Where-Object { [Windows.Forms.Form].IsAssignableFrom($_) -and -not $_.IsAbstract -and -not $_.IsNested } | Sort-Object Name
 if ($Only) { $want = @($Only -split ',' | ForEach-Object { $_.Trim() }); $types = @($types | Where-Object { $want -contains $_.Name }) }
+# Hand-made cases: dialogs that need real objects to build, or that build with
+# empty arguments but then lay out nothing worth measuring. Each returns the form.
+$Cases = @{
+    'SuperVaultDialog' = { param($t)
+        $lib = $plugin.GetType('Supervertaler.Core.SuperVault.VaultLibrary', $true).GetMethod('For').Invoke($null, @([string](Join-Path $Root 'evertm')))
+        $t.GetConstructors($Any)[0].Invoke(@($lib, $false)) }
+    'RemovedTranslationsDialog' = { param($t)
+        $lib = $plugin.GetType('Supervertaler.Core.SuperVault.VaultLibrary', $true).GetMethod('For').Invoke($null, @([string](Join-Path $Root 'evertm')))
+        $t.GetConstructors($Any)[0].Invoke(@($lib)) }
+}
+
 foreach ($t in $types) {
     $name = $t.Name
     $form = $null
-    foreach ($ctor in ($t.GetConstructors() | Sort-Object { $_.GetParameters().Count })) {
+    if ($Cases.ContainsKey($name)) {
+        try { $form = & $Cases[$name] $t }
+        catch { $err = $_.Exception; while ($err.InnerException) { $err = $err.InnerException }; $form = $null }
+        if (-not $form) { Emit $name ("STATUS not built: hand-made case failed: " + $err.GetType().Name + ': ' + $err.Message.Split("`n")[0]); continue }
+    }
+    if (-not $form) { foreach ($ctor in ($t.GetConstructors() | Sort-Object { $_.GetParameters().Count })) {
         try {
             $a = @($ctor.GetParameters() | ForEach-Object { if ($_.HasDefaultValue) { $_.DefaultValue } else { DefaultFor $_.ParameterType } })
             $form = $ctor.Invoke($a); break
         } catch { $err = $_.Exception; while ($err.InnerException) { $err = $err.InnerException }; $form = $null }
-    }
+    } }
     if (-not $form) { Emit $name ("STATUS not built: " + ($(if ($err) { $err.GetType().Name + ': ' + $err.Message.Split("`n")[0] } else { 'no public constructor' }))); continue }
     try {
         $form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
@@ -138,6 +154,13 @@ foreach ($t in $types) {
                 if (-not $scrolls -and $c.Width -gt 0 -and $c.Height -gt 0 -and -not $client.Contains($abs)) {
                     $over = [Math]::Max($abs.Right - $client.Right, $abs.Bottom - $client.Bottom)
                     if ($over -gt 2) { Emit $name "$tag outside the window: $(Label $c)" }
+                }
+                # Inside the window but clipped by the panel it sits in (a button
+                # taller than its fixed-height button row, say).
+                if (-not $scrolls -and $parent -isnot [Windows.Forms.Form] -and $c.Width -gt 0 -and $c.Height -gt 0) {
+                    $pc = $parent.ClientRectangle
+                    $cut = [Math]::Max($c.Right - $pc.Right, $c.Bottom - $pc.Bottom)
+                    if ($cut -gt 2) { Emit $name "$tag cut off by its container: $(Label $c)" }
                 }
                 if (($c -is [Windows.Forms.Label] -or $c -is [Windows.Forms.ButtonBase]) -and $c.Text -and -not $c.AutoSize -and $c.Width -gt 0) {
                     $pref = $c.GetPreferredSize((New-Object Drawing.Size($c.Width, 0)))
@@ -159,7 +182,7 @@ foreach ($t in $types) {
                 if ($x.Width -gt 2 -and $x.Height -gt 2) { Emit $name "$tag overlap: $(Label $a) and $(Label $b)" }
             } }
         }
-        Check-Children $form (New-Object Drawing.Point(0, 0)) $false
+        Check-Children $form (New-Object Drawing.Point(0, 0)) ([bool]$form.AutoScroll)
         # Enter, Esc and the first focus must be the same at both settings.
         $keyText = { param($b) if ($b -is [Windows.Forms.Control]) { $b.Text } elseif ($b) { $b.GetType().Name } else { '(none)' } }
         Emit $name ("$tag keys: Enter=" + (& $keyText $form.AcceptButton) + ", Esc=" + (& $keyText $form.CancelButton) + ", focus=" + (& $keyText $form.ActiveControl))

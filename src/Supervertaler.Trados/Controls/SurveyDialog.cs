@@ -52,6 +52,15 @@ namespace Supervertaler.Trados.Controls
             AutoScaleMode = AutoScaleMode.Dpi;
             SuspendLayout();
 
+            // Fonts in points grow with the display scaling; pixel numbers do not
+            // (no AutoScaleDimensions, so the DPI pass has nothing to scale from).
+            // Every width, height and gap therefore goes through S()/P(), as in
+            // MergePromptDialog: at 250% the 430-pixel column squeezed the text
+            // and the footer ran out of the window (seen 2 Dec 2026).
+            int S(int px) => Supervertaler.Trados.Core.DialogScale.Pixels(px);
+            Padding P(int l, int t, int r, int b) => new Padding(S(l), S(t), S(r), S(b));
+            int cw = S(ContentWidth);
+
             Text = "Supervertaler for Trados";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             StartPosition = FormStartPosition.CenterScreen;
@@ -80,18 +89,18 @@ namespace Supervertaler.Trados.Controls
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
-                Padding = new Padding(20, 16, 20, 16),
+                Padding = P(20, 16, 20, 16),
                 GrowStyle = TableLayoutPanelGrowStyle.AddRows
             };
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, ContentWidth));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, cw));
 
             var lblIntro = new Label
             {
                 Text = "Sorry to bother you – a quick question about Supervertaler development.",
                 ForeColor = Color.FromArgb(90, 90, 90),
                 AutoSize = true,
-                MaximumSize = new Size(ContentWidth, 0),
-                Margin = new Padding(0, 0, 0, 10)
+                MaximumSize = new Size(cw, 0),
+                Margin = P(0, 0, 0, 10)
             };
 
             var lblQuestion = new Label
@@ -100,8 +109,8 @@ namespace Supervertaler.Trados.Controls
                 Font = new Font("Segoe UI", 11F, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 30, 30),
                 AutoSize = true,
-                MaximumSize = new Size(ContentWidth, 0),
-                Margin = new Padding(0, 0, 0, 14)
+                MaximumSize = new Size(cw, 0),
+                Margin = P(0, 0, 0, 14)
             };
 
             var lblComment = new Label
@@ -109,7 +118,7 @@ namespace Supervertaler.Trados.Controls
                 Text = isOpen ? "Your answer:" : "Anything to add? (optional)",
                 ForeColor = Color.FromArgb(90, 90, 90),
                 AutoSize = true,
-                Margin = new Padding(0, 0, 0, 4)
+                Margin = P(0, 0, 0, 4)
             };
 
             _txtComment = new TextBox
@@ -117,9 +126,9 @@ namespace Supervertaler.Trados.Controls
                 Multiline = true,
                 ScrollBars = ScrollBars.Vertical,
                 AcceptsReturn = true,
-                Width = ContentWidth,
-                Height = isOpen ? 96 : 72,
-                Margin = new Padding(0, 0, 0, 12)
+                Width = cw,
+                Height = isOpen ? S(96) : S(72),
+                Margin = P(0, 0, 0, 12)
             };
 
             _chkDontAsk = new CheckBox
@@ -127,7 +136,7 @@ namespace Supervertaler.Trados.Controls
                 Text = "Don't ask again",
                 AutoSize = true,
                 ForeColor = Color.FromArgb(90, 90, 90),
-                Margin = new Padding(0, 0, 12, 0),
+                Margin = P(0, 0, 12, 0),
                 Anchor = AnchorStyles.Left
             };
 
@@ -136,7 +145,7 @@ namespace Supervertaler.Trados.Controls
                 Text = "Feel free to just ignore this and close it.",
                 AutoSize = true,
                 ForeColor = Color.FromArgb(150, 150, 150),
-                Margin = new Padding(0, 3, 0, 0),
+                Margin = P(0, 3, 0, 0),
                 Anchor = AnchorStyles.Left
             };
 
@@ -162,9 +171,9 @@ namespace Supervertaler.Trados.Controls
                 var btnSend = new Button
                 {
                     Text = "Send",
-                    Size = new Size(150, 32),
+                    Size = new Size(S(150), S(32)),
                     FlatStyle = FlatStyle.System,
-                    Margin = new Padding(0, 0, 0, 12)
+                    Margin = P(0, 0, 0, 12)
                 };
                 btnSend.Click += (s, e) =>
                 {
@@ -187,8 +196,8 @@ namespace Supervertaler.Trados.Controls
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
                     WrapContents = true,
-                    MaximumSize = new Size(ContentWidth, 0),
-                    Margin = new Padding(0, 0, 0, 14),
+                    MaximumSize = new Size(cw, 0),
+                    Margin = P(0, 0, 0, 14),
                     Padding = new Padding(0)
                 };
 
@@ -197,10 +206,10 @@ namespace Supervertaler.Trados.Controls
                     Text = string.IsNullOrEmpty(yesLabel) ? "Yes" : yesLabel,
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(120, 32),
-                    MaximumSize = new Size(ContentWidth, 0),
+                    MinimumSize = new Size(S(120), S(32)),
+                    MaximumSize = new Size(cw, 0),
                     FlatStyle = FlatStyle.System,
-                    Margin = new Padding(0, 0, 10, 0)
+                    Margin = P(0, 0, 10, 0)
                 };
                 btnYes.Click += (s, e) => { Answer = "yes"; DialogResult = DialogResult.OK; };
 
@@ -209,8 +218,8 @@ namespace Supervertaler.Trados.Controls
                     Text = string.IsNullOrEmpty(noLabel) ? "No" : noLabel,
                     AutoSize = true,
                     AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                    MinimumSize = new Size(120, 32),
-                    MaximumSize = new Size(ContentWidth, 0),
+                    MinimumSize = new Size(S(120), S(32)),
+                    MaximumSize = new Size(cw, 0),
                     FlatStyle = FlatStyle.System,
                     Margin = new Padding(0)
                 };

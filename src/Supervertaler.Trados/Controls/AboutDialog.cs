@@ -18,11 +18,15 @@ namespace Supervertaler.Trados.Controls
         public AboutDialog()
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling. Cheap fallback; for surfaces
-            // with their own UiScale-driven layout, set AutoScaleMode = None
-            // instead and let UiScale own scaling.
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Laid out in 96-DPI pixels and scaled to the screen by
+            // DialogScale.Apply at the end. AutoScaleMode.Dpi, which this set
+            // before, scaled nothing: at 250% every row overlapped the next and
+            // the shortcut list ran off the bottom (seen 2 Dec 2026). Text
+            // measured below is in screen pixels, so it is divided back to 96
+            // DPI first (At96), or the scaling would count it twice.
+            AutoScaleMode = AutoScaleMode.None;
+            float dpiFactor = Supervertaler.Trados.Core.DialogScale.Factor;
+            int At96(int screenPx) => (int)Math.Ceiling(screenPx / dpiFactor);
             var asm = Assembly.GetExecutingAssembly();
             var version = asm.GetName().Version;
             var versionStr = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
@@ -256,7 +260,7 @@ namespace Supervertaler.Trados.Controls
             // at 125%.
             var descX = 130;
             foreach (var (key, _) in shortcuts)
-                descX = Math.Max(descX, 4 + TextRenderer.MeasureText(key, keyFont).Width + 10);
+                descX = Math.Max(descX, 4 + At96(TextRenderer.MeasureText(key, keyFont).Width) + 10);
 
             foreach (var (key, desc) in shortcuts)
             {
@@ -347,7 +351,7 @@ namespace Supervertaler.Trados.Controls
                 // Position dynamically against the shield emoji's actual right edge.
                 // At 150% Windows scaling the AutoSize emoji label was wider than
                 // the fixed 30px gap, clipping the leading "S" of "Source".
-                Location = new Point(shieldLabel.Right + 6, y),
+                Location = new Point(shieldLabel.Left + At96(shieldLabel.Width) + 6, y),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8.5f),
                 LinkColor = Color.FromArgb(80, 120, 80),
@@ -395,6 +399,12 @@ namespace Supervertaler.Trados.Controls
             };
             Controls.Add(btnClose);
             CancelButton = btnClose;
+
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
+            // About 890 pixels tall at 100%: at 125% on a 1080p screen it no
+            // longer fits, so it scrolls rather than run off the screen.
+            AutoScroll = true;
+            Supervertaler.Trados.Core.DialogScale.FitToScreen(this);
         }
 
         private void AddLink(string text, string url, int x, ref int y, Action customAction = null, string tooltip = null)

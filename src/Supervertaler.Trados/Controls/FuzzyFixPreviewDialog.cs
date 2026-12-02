@@ -67,7 +67,13 @@ namespace Supervertaler.Trados.Controls
             _start = start;
             _token = _cts.Token;
             Icon =IconHelper.AppIcon;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Laid out in 96-DPI pixels and scaled by DialogScale.Apply at the
+            // end (AutoScaleMode.Dpi scaled nothing: at 250% the buttons were
+            // too small for their text). Font.Height is already in screen
+            // pixels, so it is divided back first (fontLine) or it would count
+            // twice.
+            AutoScaleMode = AutoScaleMode.None;
+            int fontLine = (int)Math.Ceiling(Font.Height / DialogScale.Factor);
             Text = _title + (string.IsNullOrWhiteSpace(segmentLabel) ? "" : " – " + segmentLabel);
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -90,7 +96,7 @@ namespace Supervertaler.Trados.Controls
 
             // Three lines, measured in the font: on a scaled display the text grows and a
             // height in fixed pixels cut the second line off (the keys to press).
-            int headerHeight = Font.Height * 3 + 4;
+            int headerHeight = fontLine * 3 + 4;
             _header = new Label { Location = new Point(margin, y), Size = new Size(width, headerHeight), Text = "Starting…" };
             Controls.Add(_header);
             y += headerHeight + 6;
@@ -113,7 +119,7 @@ namespace Supervertaler.Trados.Controls
             _note = new Label
             {
                 Location = new Point(margin, y),
-                Size = new Size(width, Font.Height + 4),
+                Size = new Size(width, fontLine + 4),
                 Text = note ?? "",
                 ForeColor = Removed,
                 Visible = !string.IsNullOrWhiteSpace(note)
@@ -121,7 +127,7 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(_note);
             // Not _note.Visible: before the window is shown that reads false whatever
             // was set, so the buttons were placed on top of the note and hidden by it.
-            if (!string.IsNullOrWhiteSpace(note)) y += Font.Height + 10;
+            if (!string.IsNullOrWhiteSpace(note)) y += fontLine + 10;
 
             _discard = new Button { Text = "Cancel", Size = new Size(110, 30), Location = new Point(margin + width - 110, y), DialogResult = DialogResult.Cancel };
             // Alt+W writes, Alt+D discards (Enter and Escape do the same).
@@ -133,6 +139,7 @@ namespace Supervertaler.Trados.Controls
 
             ClientSize = new Size(margin + width + margin, y);
             CancelButton = _discard;
+            DialogScale.Apply(this);
         }
 
         protected override void OnShown(EventArgs e)

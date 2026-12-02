@@ -85,9 +85,13 @@ namespace Supervertaler.Trados.Controls
         public WebSearchBrowserForm()
         {
             Text = "SuperSearch";
-            Size = new Size(1200, 850);
+            // Pixel sizes go through DialogScale.Pixels: the form has no
+            // AutoScaleDimensions, so nothing else scales them, and at 250% the
+            // bottom row cut its own button off (seen 2 Dec 2026).
+            Size = new Size(DialogScale.Pixels(1200), DialogScale.Pixels(850));
             StartPosition = FormStartPosition.CenterScreen;
-            MinimumSize = new Size(600, 400);
+            MinimumSize = new Size(DialogScale.Pixels(600), DialogScale.Pixels(400));
+            DialogScale.FitToScreen(this);
             try { Icon = IconHelper.AppIcon; } catch { /* icon is cosmetic */ }
 
             // Outlined and marked, in the Assistant panel's tab font: at the
@@ -104,7 +108,7 @@ namespace Supervertaler.Trados.Controls
             _tabs.SelectedIndexChanged += async (s, e) => await ActivateSelectedTabAsync();
             Controls.Add(_tabs);
 
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 28 };
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = Math.Max(DialogScale.Pixels(28), Font.Height + DialogScale.Pixels(12)) };
 
             _btnOpenInBrowser = new Button
             {
@@ -125,7 +129,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Dock = DockStyle.Fill,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Padding = new Padding(6, 0, 0, 0),
+                Padding = new Padding(DialogScale.Pixels(6), 0, 0, 0),
                 ForeColor = Color.FromArgb(110, 110, 110)
             };
             bottom.Controls.Add(_status);
@@ -489,16 +493,16 @@ namespace Supervertaler.Trados.Controls
             var banner = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 44,
+                Height = DialogScale.Pixels(44),
                 BackColor = Color.FromArgb(255, 243, 208),   // the non-translatable chip yellow
-                Padding = new Padding(10, 0, 10, 0)
+                Padding = new Padding(DialogScale.Pixels(10), 0, DialogScale.Pixels(10), 0)
             };
 
             var open = new Button
             {
                 Text = "Open in my browser",
                 Dock = DockStyle.Right,
-                Width = 160,
+                Width = DialogScale.Pixels(160),
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
                 BackColor = Color.White
@@ -514,7 +518,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "Dismiss",
                 Dock = DockStyle.Right,
-                Width = 80,
+                Width = DialogScale.Pixels(80),
                 FlatStyle = FlatStyle.Flat,
                 Cursor = Cursors.Hand,
                 BackColor = Color.White

@@ -96,6 +96,8 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(_bar);
             Controls.Add(_detail);
             Controls.Add(_cancel);
+            // The sizes above are 96-DPI pixels; at 250% the text outgrew them.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         /// <summary>Thread-safe: advance the bar and status line.</summary>

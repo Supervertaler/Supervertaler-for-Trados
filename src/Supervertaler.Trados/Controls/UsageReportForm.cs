@@ -88,6 +88,9 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(top);
 
             Load += (s, e) => Reload();
+            // The sizes above are 96-DPI pixels; at 250% the export buttons
+            // fell outside the window. Scale them once.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         private static Label MakeLabel(string text, int leftMargin) => new Label
