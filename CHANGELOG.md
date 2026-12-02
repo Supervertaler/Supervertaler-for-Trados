@@ -9,7 +9,7 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.211 / 19.20.211] – Unreleased
+## [18.20.211 / 19.20.211] – 2026-12-02
 
 ### Added
 - ★ **AI Assistant chat: a PDF goes to the AI as the PDF itself, or as its text only: your choice.** Until now the chat sent only the text it could pull out of a PDF, so the AI never saw its layout, tables, drawings or scanned pages, and a scanned PDF could not be attached at all. Now a PDF goes as the file itself, which Claude, OpenAI, Gemini and OpenRouter read page by page. Click the PDF under the box (its badge says **PDF ▾**) to choose **Send as text only** instead: much cheaper, and enough when only the words matter. Hover over it to see roughly what each way costs. A model that cannot read PDFs (Grok, Mistral, DeepSeek, Ollama, a custom server) gets the text; a scanned PDF has no text, so for those models the chat says it cannot be sent and why. The PDFs in one message can be 20 MB together.
