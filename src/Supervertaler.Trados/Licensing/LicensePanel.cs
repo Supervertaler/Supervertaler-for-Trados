@@ -23,6 +23,10 @@ namespace Supervertaler.Trados.Licensing
         private const int LeftPad = 16;
         private const int ContentWidth = 480;
 
+        /// <summary>A distance at 96 DPI, scaled to the screen.</summary>
+        private static int S(int at96) => Supervertaler.Trados.Core.DialogScale.Pixels(at96);
+        private static Padding P(int l, int t, int r, int b) => new Padding(S(l), S(t), S(r), S(b));
+
         private Label _lblStatus;
         private Panel _statusBanner;
         private Label _statusText;
@@ -58,7 +62,7 @@ namespace Supervertaler.Trados.Licensing
             // A control anchored to the right keeps the distance to the right
             // edge it had when it was added; built on the default 150 x 150 the
             // status banner kept a negative one and ran 346 px past the edge.
-            Size = new Size(2 * LeftPad + ContentWidth, 400);
+            Size = new Size(S(2 * LeftPad + ContentWidth), S(400));
             BuildUI();
             RefreshDisplay();
 
@@ -89,20 +93,21 @@ namespace Supervertaler.Trados.Licensing
 
         private void BuildUI()
         {
-            // Let WinForms scale this dialog by system DPI so it doesn't squish
-            // at >100% Windows display scaling. Cheap fallback; for surfaces
-            // with their own UiScale-driven layout, set AutoScaleMode = None
-            // instead and let UiScale own scaling.
-            AutoScaleMode = AutoScaleMode.Dpi;
+            // Every pixel number goes through S()/P(): AutoScaleMode.Dpi, which
+            // this set before, scaled nothing, so at 250% the panel kept its
+            // 480 px width - the plan wrapped onto three lines and Verify Now /
+            // Deactivate were cut off (212). Fonts are in points and scale
+            // by themselves.
+            AutoScaleMode = AutoScaleMode.None;
             var font = new Font("Segoe UI", 9f);
             var headingFont = new Font("Segoe UI", 9f, FontStyle.Bold);
             var smallFont = new Font("Segoe UI", 8.5f);
             var labelColor = Color.FromArgb(80, 80, 80);
             var valueColor = Color.FromArgb(40, 40, 40);
 
-            int y = 16;
-            int leftPad = LeftPad;
-            int contentWidth = ContentWidth;
+            int y = S(16);
+            int leftPad = S(LeftPad);
+            int contentWidth = S(ContentWidth);
 
             // ─── Status banner ──────────────────────────────────────
             _statusBanner = new Panel
@@ -110,7 +115,7 @@ namespace Supervertaler.Trados.Licensing
                 Location = new Point(leftPad, y),
                 // Taller so the bold "Licence active" text isn't clipped at the
                 // bottom under high DPI + Windows text scaling.
-                Size = new Size(contentWidth, 48),
+                Size = new Size(contentWidth, S(48)),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 BackColor = Color.FromArgb(230, 245, 230)
             };
@@ -122,7 +127,7 @@ namespace Supervertaler.Trados.Licensing
 
             _statusText = new Label
             {
-                Location = new Point(12, 8),
+                Location = new Point(S(12), S(8)),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(40, 120, 40),
@@ -130,7 +135,7 @@ namespace Supervertaler.Trados.Licensing
             };
             _statusBanner.Controls.Add(_statusText);
             Controls.Add(_statusBanner);
-            y += 50;
+            y += S(50);
 
             // ─── Activation panel (shown during trial / expired) ────
             _activationPanel = new Panel
@@ -163,7 +168,7 @@ namespace Supervertaler.Trados.Licensing
                 MaximumSize = new Size(contentWidth, 0),
                 Font = font,
                 ForeColor = Color.FromArgb(140, 100, 0),
-                Margin = new Padding(0, 0, 0, 12),
+                Margin = P(0, 0, 0, 12),
                 Visible = false
             };
 
@@ -173,14 +178,14 @@ namespace Supervertaler.Trados.Licensing
                 AutoSize = true,
                 Font = headingFont,
                 ForeColor = Color.FromArgb(50, 50, 50),
-                Margin = new Padding(0, 0, 0, 6)
+                Margin = P(0, 0, 0, 6)
             };
 
             _txtLicenseKey = new TextBox
             {
                 Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Font = new Font("Consolas", 9.5f),
-                Margin = new Padding(0, 0, 0, 8)
+                Margin = P(0, 0, 0, 8)
             };
             _txtLicenseKey.KeyDown += (s, e) =>
             {
@@ -196,9 +201,9 @@ namespace Supervertaler.Trados.Licensing
                 Text = "Activate",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12, 4, 12, 4),
+                Padding = P(12, 4, 12, 4),
                 Anchor = AnchorStyles.Left,
-                Margin = new Padding(0, 0, 16, 0),
+                Margin = P(0, 0, 16, 0),
                 FlatStyle = FlatStyle.System
             };
             _btnActivate.Click += async (s, e) => await ActivateAsync();
@@ -240,7 +245,7 @@ namespace Supervertaler.Trados.Licensing
             {
                 Text = TermsText,
                 MaximumSize = new Size(contentWidth, 0),
-                Margin = new Padding(0, 10, 0, 0),
+                Margin = P(0, 10, 0, 0),
                 AutoSize = true,
                 Font = font,
                 LinkColor = Color.FromArgb(40, 100, 180),
@@ -259,7 +264,7 @@ namespace Supervertaler.Trados.Licensing
             {
                 Text = "Cost shouldn’t be a barrier – if the price is a problem for you, get in touch and we’ll work something out.",
                 MaximumSize = new Size(contentWidth, 0),
-                Margin = new Padding(0, 14, 0, 0),
+                Margin = P(0, 14, 0, 0),
                 AutoSize = true,
                 Font = font,
                 LinkColor = Color.FromArgb(40, 100, 180),
@@ -311,12 +316,12 @@ namespace Supervertaler.Trados.Licensing
             Label LicLabel(string text, Font f) => new Label
             {
                 Text = text, AutoSize = true, Font = f, ForeColor = labelColor,
-                Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 14, 4)
+                Anchor = AnchorStyles.Left, Margin = P(0, 4, 14, 4)
             };
             Label LicValue(Font f, Color c) => new Label
             {
                 AutoSize = true, Font = f, ForeColor = c,
-                Anchor = AnchorStyles.Left, Margin = new Padding(0, 4, 0, 4)
+                Anchor = AnchorStyles.Left, Margin = P(0, 4, 0, 4)
             };
 
             _lblTierLabel = LicLabel("Plan:", headingFont);
@@ -344,8 +349,8 @@ namespace Supervertaler.Trados.Licensing
                 Text = "Verify Now",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12, 4, 12, 4),
-                Margin = new Padding(0, 10, 8, 0),
+                Padding = P(12, 4, 12, 4),
+                Margin = P(0, 10, 8, 0),
                 FlatStyle = FlatStyle.System
             };
             _btnRefresh.Click += async (s, e) => await RefreshAsync();
@@ -355,8 +360,8 @@ namespace Supervertaler.Trados.Licensing
                 Text = "Deactivate",
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12, 4, 12, 4),
-                Margin = new Padding(0, 10, 0, 0),
+                Padding = P(12, 4, 12, 4),
+                Margin = P(0, 10, 0, 0),
                 FlatStyle = FlatStyle.System
             };
             _btnDeactivate.Click += async (s, e) => await DeactivateAsync();
@@ -381,7 +386,7 @@ namespace Supervertaler.Trados.Licensing
                 Font = font,
                 LinkColor = Color.FromArgb(40, 100, 180),
                 ActiveLinkColor = Color.FromArgb(30, 80, 160),
-                Margin = new Padding(0, 12, 0, 0)
+                Margin = P(0, 12, 0, 0)
             };
             _lnkManage.LinkClicked += (s, e) =>
             {
