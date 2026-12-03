@@ -11,6 +11,9 @@
 
 ## [18.20.212 / 19.20.212] – Unreleased
 
+### Added
+- **The EverTM Matches pane has a "?" that opens its Help page**, next to Options, as in the other Supervertaler panes.
+
 ### Fixed
 - **The "Similar Term Found" dialogue now fits its text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) its lines overlapped and the buttons were cut off.
 - **The Term Entry Editor and five other dialogues now fit their fields at high display scaling.** At 250% the Term Entry Editor's labels sat under its fields and its check boxes fell off the bottom; it now scales with the text, and scrolls if it is taller than the screen. Also fixed: New Termbase, Save as Prompt, Bulk Add Non-Translatable Terms, AutoPrompt's context check, and the OK and Cancel buttons in Settings.

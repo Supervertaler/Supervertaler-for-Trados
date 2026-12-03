@@ -123,9 +123,26 @@ namespace Supervertaler.Trados.Controls
             _options.LinkClicked += (s, e) => { BuildOptionsMenu(); _optionsMenu.Show(_options, new Point(0, _options.Height)); };
             _undo = new LinkLabel { Dock = DockStyle.Right, AutoSize = true, TextAlign = ContentAlignment.MiddleRight, Padding = new Padding(0, 4, 10, 0), LinkColor = Color.FromArgb(30, 100, 180), Text = "Undo", Visible = false };
             _undo.LinkClicked += (s, e) => UndoRequested?.Invoke(this, EventArgs.Empty);
+            // 212: "?" opens the pane's Help page, as in the other Supervertaler panes. Added last, so it docks at
+            // the far right, after Options.
+            var help = new LinkLabel
+            {
+                Dock = DockStyle.Right,
+                AutoSize = true,
+                TextAlign = ContentAlignment.MiddleRight,
+                Padding = new Padding(8, 4, 0, 0),
+                Text = "?",
+                LinkColor = Color.FromArgb(30, 100, 180),
+                ActiveLinkColor = Color.FromArgb(30, 90, 158),
+                VisitedLinkColor = Color.FromArgb(30, 100, 180),
+                TabStop = false
+            };
+            help.LinkClicked += (s, e) => Core.HelpSystem.OpenHelp(Core.HelpSystem.Topics.EverTmMatches);
+            new ToolTip().SetToolTip(help, "Help on EverTM Matches");
             top.Controls.Add(_status);
             top.Controls.Add(_undo);
             top.Controls.Add(_options);
+            top.Controls.Add(help);
 
             _list = new EverTmMatchList { Dock = DockStyle.Fill };
             try { _list.Stacked = Settings.SettingsService.Current.EverTmPaneStacked; } catch { }
