@@ -20,6 +20,7 @@
 - **Fourteen more windows now fit their text and buttons at high display scaling.** TermPicker (popup and pane), the Termbase Editor's columns, About, EverTM, Removed translations, Studio customers, This project's translation memories, Project templates, SuperBench, Token Usage & Costs, the FuzzyFixer preview, the progress window, the survey question and SuperSearch's browser window. A window taller than the screen now scrolls instead of running off it.
 - **Text in Settings, the AI Assistant and Batch Translate is no longer oversized at high display scaling, and the TermLens toolbar buttons are no longer tiny.** Text was being enlarged twice at 125% and above (at 250%, Settings was barely usable), while the TermLens buttons kept their 100% size. The Licence tab no longer cuts off Verify Now and Deactivate. If you lowered **Settings → General → UI scale** to make the text smaller, set it back to 100%.
 - **The TermLens popup now highlights the words you have selected in the editor, as the TermLens panel does.** The match the arrow keys are on keeps its amber outline on top of the highlight.
+- **The Import/Export tab no longer has large empty areas.** With a single file open, it left a blank band where the file list for merged documents would be, and the log stopped short of the bottom of a tall pane. Everything now moves up, and the log fills the remaining space.
 
 ## [18.20.211 / 19.20.211] – 2026-12-02
 

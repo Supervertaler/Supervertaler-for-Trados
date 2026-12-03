@@ -67,6 +67,15 @@ namespace Supervertaler.Trados.Controls
         // State.
         private int _totalSegments;
 
+        // The multi-file block is hidden for single-file documents (the usual
+        // case). Everything laid out below it moves up by the block's height
+        // then, instead of leaving an empty gap where it would be.
+        private readonly List<Control> _belowFiles = new List<Control>();
+        private readonly List<int> _belowFilesTop = new List<int>();
+        private int _filesBlockHeight;
+        private int _contentHeight;
+        private int _minLogHeight;
+
         // ─── Public events ────────────────────────────────────────────
 
         /// <summary>Fired when the user clicks the Export button.
@@ -391,6 +400,7 @@ namespace Supervertaler.Trados.Controls
             // active document contains more than one file, we surface a
             // checklist + output-mode chooser. Single-file documents
             // hide all of this and behave like before.
+            int filesBlockTop = y;
             _lblFilesHeading = new Label
             {
                 Text = "Files to export:",
@@ -518,6 +528,8 @@ namespace Supervertaler.Trados.Controls
                     _rbSeparatePerFile.Location.Y);
             };
             y += UiScale.Pixels(28);
+            _filesBlockHeight = y - filesBlockTop;
+            int firstBelowFiles = Controls.Count;
 
             // ─── Segment count + action buttons ──────────────────────
             _lblSegmentCount = new Label
@@ -648,6 +660,7 @@ namespace Supervertaler.Trados.Controls
             // wide enough to fill the available horizontal space; the
             // height is fixed at 160 px so the panel below can scroll.
             int logH = UiScale.Pixels(160);
+            _minLogHeight = logH;
             _txtLog = new TextBox
             {
                 Location = new Point(leftMargin, y),
@@ -665,10 +678,13 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(_txtLog);
             y += logH + UiScale.Pixels(8);
 
-            // Tell WinForms how tall the virtual canvas needs to be so
-            // AutoScroll can decide when to show the scrollbar. Width = 0
-            // means "use the viewport width" (no horizontal scrolling).
-            AutoScrollMinSize = new Size(0, y);
+            for (int i = firstBelowFiles; i < Controls.Count; i++)
+            {
+                _belowFiles.Add(Controls[i]);
+                _belowFilesTop.Add(Controls[i].Top);
+            }
+            _contentHeight = y;
+            ApplyFilesBlockLayout(false);
 
             ResumeLayout(false);
 
@@ -687,6 +703,14 @@ namespace Supervertaler.Trados.Controls
 
             _lvHistory.Width = wAvail;
             _txtLog.Width = wAvail;
+
+            // The log takes whatever height is left below it, so a tall pane
+            // has no empty band at the bottom. It never shrinks below its
+            // minimum; a short pane scrolls instead (AutoScrollMinSize already
+            // counts the minimum height).
+            int logTop = _txtLog.Top - AutoScrollPosition.Y;     // layout position, scroll removed
+            int fill = ClientSize.Height - logTop - UiScale.Pixels(8);
+            _txtLog.Height = Math.Max(_minLogHeight, fill);
         }
 
         // ─── Public API ───────────────────────────────────────────────
@@ -812,7 +836,26 @@ namespace Supervertaler.Trados.Controls
                 _lblOutputMode.Visible = multi;
                 _rbCombineOne.Visible = multi;
                 _rbSeparatePerFile.Visible = multi;
+                ApplyFilesBlockLayout(multi);
             });
+        }
+
+        /// <summary>Places everything below the multi-file block: right under the
+        /// status checkboxes when the block is hidden, under the block when it is
+        /// shown. Also tells AutoScroll how tall the content is (width 0 = no
+        /// horizontal scrolling).</summary>
+        private void ApplyFilesBlockLayout(bool multi)
+        {
+            int shift = multi ? 0 : -_filesBlockHeight;
+            // Child positions are relative to the scrolled view, so add the
+            // current scroll offset (0 or negative) to the layout position.
+            int scroll = AutoScrollPosition.Y;
+            SuspendLayout();
+            for (int i = 0; i < _belowFiles.Count; i++)
+                _belowFiles[i].Top = _belowFilesTop[i] + shift + scroll;
+            AutoScrollMinSize = new Size(0, _contentHeight + shift);
+            ResumeLayout(false);
+            OnResize(this, EventArgs.Empty);   // the log's fill height depends on where it now starts
         }
 
         private void OnFileCheckChanged(object sender, EventArgs e)
