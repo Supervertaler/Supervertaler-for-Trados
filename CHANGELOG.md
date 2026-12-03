@@ -13,6 +13,7 @@
 
 ### Added
 - **The EverTM Matches pane has a "?" that opens its Help page**, next to Options, as in the other Supervertaler panes.
+- **EverTM's window opens from the EverTM Matches pane: Options > EverTM window (import, export, rebuild).** It is the same window as Studio's TM settings > EverTM > Settings..., where you import TMX files, Studio TMs and Workbench, export to TMX and rebuild the index.
 
 ### Fixed
 - **The "Similar Term Found" dialogue now fits its text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) its lines overlapped and the buttons were cut off.

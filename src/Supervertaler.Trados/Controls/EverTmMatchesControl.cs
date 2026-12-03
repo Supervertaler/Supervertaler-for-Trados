@@ -250,6 +250,25 @@ namespace Supervertaler.Trados.Controls
             _optionsMenu.Items.Add(new ToolStripSeparator());
             _optionsMenu.Items.Add(Item("Best match first", !_byDate, () => { _byDate = false; Redraw(); }));
             _optionsMenu.Items.Add(Item("Newest first", _byDate, () => { _byDate = true; Redraw(); }));
+            _optionsMenu.Items.Add(new ToolStripSeparator());
+            // 212: the window Studio opens from its TM settings (select EverTM > Settings...), where EverTM is
+            // imported into, exported from and rebuilt - three dialogs deep until now.
+            _optionsMenu.Items.Add(Item("EverTM window (import, export, rebuild)...", false, OpenEverTmWindow));
+        }
+
+        void OpenEverTmWindow()
+        {
+            try
+            {
+                var library = VaultLibrary.For(VaultLibrary.DefaultRootInUse);
+                using (var dlg = new SuperVaultDialog(library, adding: false)) dlg.ShowDialog(FindForm());
+                OptionsChanged?.Invoke(this, EventArgs.Empty);   // an import or removal may change what is shown
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(FindForm(), "EverTM's window could not be opened:\n\n" + ex.Message,
+                    "EverTM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         void SetStacked(bool stacked)
