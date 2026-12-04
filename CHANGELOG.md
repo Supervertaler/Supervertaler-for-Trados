@@ -15,6 +15,7 @@
 - ★ **Browse EverTM: a spreadsheet-like window to search, filter, sort, edit and delete its translation units.** Open it with **Browse...** in the EverTM window or **Options → Browse EverTM...** in the EverTM Matches pane. Filter by project, client, subject, document, user and dates, sort by clicking a column heading, and export what the list shows to TMX. It stays quick with millions of units.
 - **Export EverTM to TMX can now filter by project, client, subject, document, user and dates**, and counts what it will export before you start.
 - **The EverTM Matches pane has a "?" that opens its Help page**, next to Options, as in the other Supervertaler panes.
+- **EverTM's window opens from the EverTM Matches pane: Options > EverTM window (import, export, rebuild).** It is the same window as Studio's TM settings > EverTM > Settings..., where you import TMX files, Studio TMs and Workbench, export to TMX and rebuild the index.
 
 ### Fixed
 - **The "Similar Term Found" dialogue now fits its text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) its lines overlapped and the buttons were cut off.
