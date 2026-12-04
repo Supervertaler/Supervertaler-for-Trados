@@ -12,6 +12,8 @@
 ## [18.20.212 / 19.20.212] – Unreleased
 
 ### Added
+- ★ **Browse EverTM: a spreadsheet-like window to search, filter, sort, edit and delete its translation units.** Open it with **Browse...** in the EverTM window or **Options → Browse EverTM...** in the EverTM Matches pane. Filter by project, client, subject, document, user and dates, sort by clicking a column heading, and export what the list shows to TMX. It stays quick with millions of units.
+- **Export EverTM to TMX can now filter by project, client, subject, document, user and dates**, and counts what it will export before you start.
 - **The EverTM Matches pane has a "?" that opens its Help page**, next to Options, as in the other Supervertaler panes.
 
 ### Fixed

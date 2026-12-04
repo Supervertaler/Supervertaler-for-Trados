@@ -250,6 +250,13 @@ namespace Supervertaler.Trados.Controls
             _optionsMenu.Items.Add(new ToolStripSeparator());
             _optionsMenu.Items.Add(Item("Best match first", !_byDate, () => { _byDate = false; Redraw(); }));
             _optionsMenu.Items.Add(Item("Newest first", _byDate, () => { _byDate = true; Redraw(); }));
+            _optionsMenu.Items.Add(new ToolStripSeparator());
+            // 212: EverTM's contents as a grid, to search, filter, edit, delete and export (SuperVault/EverTmBrowserForm).
+            _optionsMenu.Items.Add(Item("Browse EverTM...", false, () =>
+            {
+                try { Supervertaler.Trados.SuperVault.EverTmBrowserForm.ShowFor(VaultLibrary.For(VaultLibrary.DefaultRootInUse), FindForm()); }
+                catch (Exception ex) { MessageBox.Show(FindForm(), "The EverTM browser could not be opened:\n\n" + ex.Message, "EverTM", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }));
         }
 
         void SetStacked(bool stacked)

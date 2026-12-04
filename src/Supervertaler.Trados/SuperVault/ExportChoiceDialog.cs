@@ -28,20 +28,24 @@ namespace Supervertaler.Trados.SuperVault
         readonly Button _none = new Button { Text = "Select none", AutoSize = true, Enabled = false };
         readonly Button _export = new Button { Text = "Export...", AutoSize = true, Enabled = false };
         readonly CancellationTokenSource _closing = new CancellationTokenSource();
+        readonly EverTmFilterPanel _filters;
+        readonly System.Windows.Forms.Timer _countSoon = new System.Windows.Forms.Timer { Interval = 400 };
+        CancellationTokenSource _counting;
         List<VaultHolding> _holdings = new List<VaultHolding>();
         bool _filling;
 
         public ExportChoiceDialog(string store)
         {
             _store = store;
+            _filters = new EverTmFilterPanel(store) { Dock = DockStyle.Bottom, Padding = new Padding(0, 4, 0, 0) };
             Text = "Export EverTM to TMX";
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             Font = new Font("Segoe UI", 9F);
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(600, 420);
-            MinimumSize = new Size(420, 300);
+            ClientSize = new Size(760, 560);
+            MinimumSize = new Size(560, 420);
 
             _info.Text = "Reading what EverTM holds...";
             _list.Columns.Add("From", 380);
@@ -61,6 +65,9 @@ namespace Supervertaler.Trados.SuperVault
             body.Controls.Add(_list);
             body.Controls.Add(pairRow);
             body.Controls.Add(picks);
+            // A control added later is docked first, nearer the bottom: so the caption, which goes above the filters, comes first.
+            body.Controls.Add(new Label { Text = "Only translation units whose fields contain this text, and from these dates (leave empty for all):", Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 2) });
+            body.Controls.Add(_filters);
             body.Controls.Add(_info);
             body.Controls.Add(bottom);
             Controls.Add(body);
@@ -71,7 +78,12 @@ namespace Supervertaler.Trados.SuperVault
             _export.Click += (s, e) => ChooseFile();
             Load += (s, e) => { FitInfo(); StartReading(); };
             Resize += (s, e) => FitInfo();
-            FormClosed += (s, e) => _closing.Cancel();
+            // Sizes above are 96-DPI pixels (the filter panel's too): scaled once, here.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
+            Supervertaler.Trados.Core.DialogScale.FitToScreen(this);
+            FormClosed += (s, e) => { _closing.Cancel(); try { _counting?.Cancel(); } catch { } _countSoon.Stop(); };
+            _filters.FilterChanged += (s, e) => { if (!_filling) { _countSoon.Stop(); _countSoon.Start(); } };
+            _countSoon.Tick += (s, e) => { _countSoon.Stop(); UpdateTotal(); };
         }
 
         /// <summary>The chosen base language pair ("en|nl"), or null for all.</summary>
@@ -84,6 +96,17 @@ namespace Supervertaler.Trados.SuperVault
             {
                 var items = _list.Items.Cast<ListViewItem>().ToList();
                 return items.All(i => i.Checked) ? null : items.Where(i => i.Checked).Select(i => (string)i.Tag).ToList();
+            }
+        }
+
+        /// <summary>Everything chosen: the pair, the origins and the filters below them.</summary>
+        public VaultFilter Filter
+        {
+            get
+            {
+                var f = new VaultFilter { Pair = Pair, Origins = Origins };
+                _filters.ApplyTo(f);
+                return f;
             }
         }
 
@@ -182,8 +205,27 @@ namespace Supervertaler.Trados.SuperVault
             var pair = Pair;
             var ticked = new HashSet<string>(_list.Items.Cast<ListViewItem>().Where(i => i.Checked).Select(i => (string)i.Tag), StringComparer.Ordinal);
             ChosenUnits = _holdings.Where(h => (pair == null || h.Pair == pair) && ticked.Contains(h.Origin)).Sum(h => h.Units);
-            _total.Text = VaultLibrary.Units(ChosenUnits) + " to export";
-            _export.Enabled = ChosenUnits > 0;
+            try { _counting?.Cancel(); } catch { }
+            if (_filters.IsEmpty || ChosenUnits == 0)
+            {
+                _total.Text = VaultLibrary.Units(ChosenUnits) + " to export";
+                _export.Enabled = ChosenUnits > 0;
+                return;
+            }
+            // With filters, only SQLite can say how many: one pass, in the background (a second at a million units).
+            var filter = Filter;
+            var cts = new CancellationTokenSource();
+            _counting = cts;
+            _total.Text = "Counting...";
+            _export.Enabled = false;
+            Task.Run(() => filter.Count(_store, cts.Token), cts.Token).ContinueWith(t =>
+            {
+                if (cts.IsCancellationRequested || IsDisposed) return;
+                if (t.IsFaulted) { _total.Text = "Could not count: " + t.Exception?.GetBaseException().Message; _export.Enabled = true; return; }
+                ChosenUnits = t.Result;
+                _total.Text = VaultLibrary.Units(ChosenUnits) + " to export";
+                _export.Enabled = ChosenUnits > 0;
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         void ChooseFile()
@@ -210,11 +252,13 @@ namespace Supervertaler.Trados.SuperVault
         internal void ChoosePair(string pair) { for (int i = 0; i < _pair.Items.Count; i++) if (((PairItem)_pair.Items[i]).Pair == pair) _pair.SelectedIndex = i; }
         internal bool ExportEnabled => _export.Enabled;
         internal int PairChoices => _pair.Items.Count;
+        internal EverTmFilterPanel Filters => _filters;
+        internal string TotalText => _total.Text;
         internal List<string> ListedOrigins => _list.Items.Cast<ListViewItem>().Select(i => (string)i.Tag).ToList();
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _closing.Dispose();
+            if (disposing) { _closing.Dispose(); _countSoon.Dispose(); }
             base.Dispose(disposing);
         }
     }

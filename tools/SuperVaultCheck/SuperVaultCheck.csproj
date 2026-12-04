@@ -41,6 +41,7 @@
     <Compile Include="StudioLikeScore.cs" />
     <Compile Include="StampChecks.cs" />
     <Compile Include="PaneChecks.cs" />
+    <Compile Include="BrowserChecks.cs" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <ProjectReference Include="..\..\src\Supervertaler.Trados\Supervertaler.Trados.csproj" AdditionalProperties="TradosStudioVersion=$(TradosStudioVersion)" />

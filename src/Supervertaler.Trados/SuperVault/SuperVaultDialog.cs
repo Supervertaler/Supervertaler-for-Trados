@@ -70,6 +70,7 @@ namespace Supervertaler.Trados.SuperVault
         readonly Button _importWorkbench = new Button { Text = "Import from Workbench", AutoSize = true };
         readonly Button _rebuild = new Button { Text = "Rebuild index", AutoSize = true };
         readonly Button _export = new Button { Text = "Export TMX...", AutoSize = true };
+        readonly Button _browse = new Button { Text = "Browse...", AutoSize = true };
         readonly Button _stop = new Button { Text = "Stop", AutoSize = true };
         readonly Button _removed = new Button { Text = "Removed translations...", AutoSize = true };
         readonly Timer _timer = new Timer { Interval = 1000 };
@@ -99,7 +100,7 @@ namespace Supervertaler.Trados.SuperVault
                        "in en-US projects.\n\n" +
                        "Fill it by importing your TMX files and Studio TMs. If you tick its Update box in the project's TM settings, every " +
                        "segment you confirm is added too.";
-            _imports.Controls.AddRange(new Control[] { _importTmx, _importTm, _importWorkbench, _rebuild, _export, _removed, _stop });
+            _imports.Controls.AddRange(new Control[] { _importTmx, _importTm, _importWorkbench, _rebuild, _browse, _export, _removed, _stop });
             var ok = new Button { Text = adding ? "Add" : "Close", DialogResult = DialogResult.OK, AutoSize = true };
             _buttons.Controls.Add(ok);
             if (adding) _buttons.Controls.Add(new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, AutoSize = true });
@@ -119,6 +120,8 @@ namespace Supervertaler.Trados.SuperVault
             _importWorkbench.Click += (s, e) => ChooseAndImportWorkbench();
             _rebuild.Click += (s, e) => Start(_library.StartBuild());
             _export.Click += (s, e) => ChooseAndExport();
+            // Modeless: the browser stays open beside Studio after this window closes.
+            _browse.Click += (s, e) => EverTmBrowserForm.ShowFor(_library, Owner ?? (IWin32Window)this);
             _stop.Click += (s, e) => _library.CancelBuild();
             _removed.Click += (s, e) => { using (var d = new RemovedTranslationsDialog(_library)) d.ShowDialog(this); };
             _timer.Tick += (s, e) => Refresh2();
@@ -205,14 +208,14 @@ namespace Supervertaler.Trados.SuperVault
         /// </summary>
         void ChooseAndExport()
         {
-            string path, pair;
-            System.Collections.Generic.List<string> origins;
+            string path;
+            VaultFilter filter;
             using (var choose = new ExportChoiceDialog(_library.StorePath))
             {
                 if (choose.ShowDialog(this) != DialogResult.OK || choose.FilePath == null) return;
-                path = choose.FilePath; pair = choose.Pair; origins = choose.Origins;
+                path = choose.FilePath; filter = choose.Filter;
             }
-            Start(_library.StartExport(path, pair, origins));
+            Start(_library.StartExport(path, filter));
         }
 
         void Start(bool started)
@@ -263,6 +266,7 @@ namespace Supervertaler.Trados.SuperVault
             _importWorkbench.Enabled = !s.Building;
             _rebuild.Enabled = !s.Building && _storeUnits > 0;
             _export.Enabled = !s.Building && _storeUnits > 0;
+            _browse.Enabled = _storeUnits > 0;
             _stop.Visible = s.Building;
         }
 
