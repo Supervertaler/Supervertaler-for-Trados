@@ -167,13 +167,45 @@ namespace Supervertaler.Trados.SuperVault
             else if (counts.Units == 0) _found.Text = "";
             else
             {
-                var f = CultureInfo.CurrentCulture;
-                counts.BySource.TryGetValue(_sourceLang, out var sourceFirst);
-                counts.BySource.TryGetValue(_targetLang, out var targetFirst);
-                _found.Text = "Stored with " + counts.Describe(_sourceLang, f) + " and " + counts.Describe(_targetLang, f) +
-                              "; " + sourceFirst.ToString("N0", f) + " with " + _sourceLang + " first, " + targetFirst.ToString("N0", f) + " with " + _targetLang + " first.";
+                _found.Text = Summary(counts, _sourceLang, _targetLang, CultureInfo.CurrentCulture);
             }
             ShowProblem();
+        }
+
+        /// <summary>
+        /// What the units hold, one fact per line:
+        ///   These 6,630 translation units are stored with:
+        ///   Dutch: nl-NL in all of them
+        ///   English: en-GB in 5,784, en-US in 846
+        ///   Direction: 2,105 Dutch &gt; English, 4,525 English &gt; Dutch
+        /// </summary>
+        internal static string Summary(VaultCodeCounts counts, string sourceLang, string targetLang, CultureInfo f)
+        {
+            string Codes(string lang)
+            {
+                var codes = counts.CodesOf(lang);
+                if (codes.Count == 1) return codes[0].Code + (counts.Units == 1 ? "" : " in all of them");
+                return string.Join(", ", codes.Select(c => c.Code + " in " + c.Units.ToString("N0", f)));
+            }
+            string s = LanguageName(sourceLang), t = LanguageName(targetLang);
+            counts.BySource.TryGetValue(sourceLang, out var sourceFirst);
+            counts.BySource.TryGetValue(targetLang, out var targetFirst);
+            var directions = new System.Collections.Generic.List<string>();
+            if (sourceFirst > 0) directions.Add(sourceFirst.ToString("N0", f) + " " + s + " > " + t);
+            if (targetFirst > 0) directions.Add(targetFirst.ToString("N0", f) + " " + t + " > " + s);
+            var nl = Environment.NewLine;
+            return (counts.Units == 1 ? "This translation unit is" : "These " + VaultLibrary.Units(counts.Units, f) + " are") + " stored with:" + nl +
+                   s + ": " + Codes(sourceLang) + nl +
+                   t + ": " + Codes(targetLang) + nl +
+                   "Direction: " + string.Join(", ", directions);
+        }
+
+        // "nl" -> "Dutch"; the code itself when Windows does not know it.
+        static string LanguageName(string lang)
+        {
+            try { var c = CultureInfo.GetCultureInfo(lang); if (!string.IsNullOrEmpty(c.EnglishName) && !c.EnglishName.StartsWith("Unknown", StringComparison.Ordinal)) return c.EnglishName; }
+            catch (CultureNotFoundException) { }
+            return lang;
         }
 
         void Fill(ComboBox box, VaultCodeCounts counts, string lang, bool propose)

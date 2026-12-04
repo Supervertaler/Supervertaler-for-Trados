@@ -128,7 +128,7 @@ static class BrowserChecks
                 d.StartPosition = FormStartPosition.Manual; d.Location = new Point(-10000, -10000);
                 d.Show();
                 var panel = Get<object>(d, "CodesPanel");
-                Wait(() => Get<string>(panel, "FoundText").StartsWith("Stored with"), 10);
+                Wait(() => Get<string>(panel, "FoundText").Contains(" stored with:"), 10);
                 var c = (VaultExportCodes)panel.GetType().GetProperty("Codes").GetValue(panel);
                 check(c != null && c.Source == "nl-NL" && c.Target == "en-GB", "Export these to TMX: one pair by default, as the list shows it (nl > en, no Swap): " + c?.Source + " > " + c?.Target);
                 Shot(d, "export-these");
@@ -220,8 +220,8 @@ static class BrowserChecks
             check(Get<string>(e, "TotalText") == "502 translation units to export", "filters cleared: the pair's count again: " + Get<string>(e, "TotalText"));
             // Language codes: as stored by default; one pair proposes a code with a country, from what the units carry.
             var codes = Get<object>(e, "CodesPanel");
-            Wait(() => Get<string>(codes, "FoundText").StartsWith("Stored with"), 10);
-            check(Get<string>(codes, "FoundText").StartsWith("Stored with en 501, en-GB 1 and nl 501, nl-NL 1; 501 with en first, 1 with nl first"),
+            Wait(() => Get<string>(codes, "FoundText").Contains(" stored with:"), 10);
+            check(Get<string>(codes, "FoundText") == string.Join(Environment.NewLine, "These 502 translation units are stored with:", "English: en in 501, en-GB in 1", "Dutch: nl in 501, nl-NL in 1", "Direction: 501 English > Dutch, 1 Dutch > English"),
                   "the export window says which codes and directions the units have: " + Get<string>(codes, "FoundText"));
             check(Get<VaultExportCodes>(e, "Codes") == null, "as stored by default (a backup)");
             codes.GetType().GetProperty("OnePair").SetValue(codes, true);
@@ -230,7 +230,7 @@ static class BrowserChecks
             codes.GetType().GetProperty("TargetCode", Any).SetValue(codes, "de-DE");
             check(!Get<bool>(e, "ExportEnabled") && Get<string>(codes, "FoundText").Contains("not the two languages"), "a code of another language: Export... is off, and it says why: " + Get<string>(codes, "FoundText"));
             codes.GetType().GetProperty("TargetCode", Any).SetValue(codes, "nl-BE");
-            check(Get<bool>(e, "ExportEnabled") && Get<string>(codes, "FoundText").StartsWith("Stored with"), "put right: on again");
+            check(Get<bool>(e, "ExportEnabled") && Get<string>(codes, "FoundText").Contains(" stored with:"), "put right: on again");
             var be = Path.Combine(scratch, "en-nl-be.tmx");
             VaultExport.Export(lib.StorePath, be, Get<VaultFilter>(e, "Filter"), null, CancellationToken.None, Get<VaultExportCodes>(e, "Codes"));
             var beDoc = new System.Xml.XmlDocument(); beDoc.Load(be);
