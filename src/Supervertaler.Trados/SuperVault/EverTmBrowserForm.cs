@@ -90,6 +90,11 @@ namespace Supervertaler.Trados.SuperVault
         readonly HashSet<long> _pending = new HashSet<long>();   // unit ids deleted or edited here, not yet applied
         CancellationTokenSource _run;
         int _generation;
+        readonly ToolTip _tips = new ToolTip();
+        // The search the list shows (not what is being typed), highlighted in the columns it was looked for in.
+        string _highlight;
+        VaultSearchIn _highlightIn;
+        static readonly Color HighlightColour = Color.FromArgb(255, 226, 120);
         bool _rerunWhenApplied, _keepPosition, _jobWatched;
         long _pairUnits;
         VaultSort _sort = new VaultSort { By = VaultSortBy.Changed, Descending = true };
@@ -193,6 +198,9 @@ namespace Supervertaler.Trados.SuperVault
             _stop.Click += (s, e) => _run?.Cancel();
             _grid.CellValueNeeded += OnCellValueNeeded;
             _grid.CellFormatting += OnCellFormatting;
+            _grid.CellPainting += OnCellPainting;
+            _tips.SetToolTip(_export, "Saves every translation unit in the list to a TMX file: all rows, not only the selected ones." + Environment.NewLine +
+                                      "The list's language pair, search and filters decide what goes in; its order does not.");
             _grid.ColumnHeaderMouseClick += (s, e) => SortBy(e.ColumnIndex);
             _grid.SelectionChanged += (s, e) => UpdateButtons();
             _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) EditSelected(); };
@@ -314,6 +322,8 @@ namespace Supervertaler.Trados.SuperVault
                     return;
                 }
                 long n = t.Result;
+                _highlight = filter.Search;
+                _highlightIn = filter.SearchIn;
                 _pending.Clear();
                 _cache.Clear();
                 int count = (int)Math.Min(n, int.MaxValue);
@@ -395,6 +405,70 @@ namespace Supervertaler.Trados.SuperVault
         {
             if (e.RowIndex < 0 || !_cache.TryGetValue(e.RowIndex, out var row)) return;
             if (row.Missing || _pending.Contains(row.UnitId)) e.CellStyle.ForeColor = Color.FromArgb(150, 150, 150);
+        }
+
+        /// <summary>
+        /// Source and target cells with the search term on a yellow background, wherever it occurs. Draws the text once
+        /// in the cell's own colour outside the matches and once in black inside them, from the same position, so the
+        /// letters line up whatever the font does; only the match rectangles are measured.
+        /// </summary>
+        void OnCellPainting(object sender, DataGridViewCellPaintingEventArgs e)
+        {
+            if (e.RowIndex < 0 || e.ColumnIndex < 0 || string.IsNullOrEmpty(_highlight)) return;
+            var name = Columns[e.ColumnIndex].Name;
+            if (!(name == "source" && _highlightIn != VaultSearchIn.Target) && !(name == "target" && _highlightIn != VaultSearchIn.Source)) return;
+            var text = e.FormattedValue as string;
+            var hits = Matches(text, _highlight);
+            if (hits.Count == 0) return;
+
+            e.Paint(e.ClipBounds, DataGridViewPaintParts.All & ~DataGridViewPaintParts.ContentForeground);
+            var g = e.Graphics;
+            var font = e.CellStyle.Font ?? _grid.Font;
+            const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
+                                          TextFormatFlags.EndEllipsis | TextFormatFlags.NoPadding |
+                                          TextFormatFlags.PreserveGraphicsClipping;   // without it the clip is ignored and the text drawn twice (bold)
+            var box = new Rectangle(e.CellBounds.X + 3, e.CellBounds.Y + 1, e.CellBounds.Width - 6, e.CellBounds.Height - 3);
+            int Width(string t) => TextRenderer.MeasureText(g, t, font, new Size(int.MaxValue, box.Height), flags & ~TextFormatFlags.EndEllipsis).Width;
+            // Past this point the text may be cut off by "...": no highlight there.
+            int visible = Width(text) <= box.Width ? box.Right : box.Right - Width("...");
+            var marks = new List<Rectangle>();
+            foreach (var (start, length) in hits)
+            {
+                int x = box.X + Width(text.Substring(0, start));
+                int right = Math.Min(box.X + Width(text.Substring(0, start + length)), visible);
+                if (right > x) marks.Add(new Rectangle(x, box.Y + 1, right - x, box.Height - 1));
+            }
+            bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
+            var colour = selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor;   // grey for pending rows: OnCellFormatting
+            var state = g.Save();
+            try
+            {
+                using (var outside = new Region(e.CellBounds))
+                {
+                    foreach (var m in marks) { using (var b = new SolidBrush(HighlightColour)) g.FillRectangle(b, m); outside.Exclude(m); }
+                    g.SetClip(outside, System.Drawing.Drawing2D.CombineMode.Replace);
+                    TextRenderer.DrawText(g, text, font, box, colour, flags);
+                }
+                foreach (var m in marks)
+                {
+                    g.SetClip(m);
+                    TextRenderer.DrawText(g, text, font, box, Color.Black, flags);
+                }
+            }
+            finally { g.Restore(state); }
+            e.Handled = true;
+        }
+
+        /// <summary>Where <paramref name="term"/> occurs in <paramref name="text"/>, ignoring case for A to Z only, as the search does (SQLite LIKE).</summary>
+        internal static List<(int Start, int Length)> Matches(string text, string term)
+        {
+            var found = new List<(int, int)>();
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(term)) return found;
+            string Fold(string t) { var c = t.ToCharArray(); for (int i = 0; i < c.Length; i++) if (c[i] >= 'A' && c[i] <= 'Z') c[i] = (char)(c[i] + 32); return new string(c); }
+            string hay = Fold(text), needle = Fold(term);
+            for (int i = hay.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = hay.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
+                found.Add((i, needle.Length));
+            return found;
         }
 
         /// <summary>
@@ -601,7 +675,7 @@ namespace Supervertaler.Trados.SuperVault
             {
                 if (_library != null) _library.RemovalsApplied -= OnRemovalsApplied;   // also when disposed without closing
                 try { _run?.Cancel(); _run?.Dispose(); } catch { }
-                _debounce.Dispose(); _poll.Dispose();
+                _debounce.Dispose(); _poll.Dispose(); _tips.Dispose();
                 var b = _browser;
                 _browser = null;
                 if (b != null) Task.Run(() => b.Dispose());

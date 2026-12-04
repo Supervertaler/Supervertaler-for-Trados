@@ -120,6 +120,13 @@ static class BrowserChecks
             Call(f, "RunNow"); Settle(f);
             check(Grid(f).RowCount == 1 && Cell(f, 0, 1) == "De pomp start.", "search 'pomp' (either side; the de-nl unit is another pair): " + Status(f));
             check(Status(f).StartsWith("1 of 503"), "the status says how many of how many: " + Status(f));
+            Shot(f, "browser-search");
+            var matches = (System.Collections.IList)FormType.GetMethod("Matches", Any).Invoke(null, new object[] { "Pomp, POMP en pompen; Ëpomp", "pomp" });
+            check(matches.Count == 4, "the search term is highlighted wherever it occurs, A to Z in any case: " + matches.Count + " of 4");
+            var accent = (System.Collections.IList)FormType.GetMethod("Matches", Any).Invoke(null, new object[] { "Émile", "émile" });
+            check(accent.Count == 0, "and, like the search, accented capitals are not folded");
+            var tip = ((ToolTip)FormType.GetField("_tips", Any).GetValue(f)).GetToolTip((Button)FormType.GetField("_export", Any).GetValue(f));
+            check(tip.Contains("not only the selected ones"), "Export these to TMX... says what it exports");
             Get<TextBox>(f, "SearchBox").Text = "";
             var filters = Get<object>(f, "Filters");
             Call(filters, "SetText", VaultFields.Client, "acm");
