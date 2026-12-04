@@ -63,7 +63,7 @@ namespace Supervertaler.Trados.SuperVault
                               CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         VaultBrowser _browser;
 
-        readonly ComboBox _pair = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, Enabled = false, Margin = new Padding(0, 3, 12, 3) };
+        readonly ComboBox _pair = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 280, Enabled = false, Margin = new Padding(0, 3, 12, 3) };
         readonly TextBox _search = new TextBox { Width = 240, Margin = new Padding(0, 3, 6, 3) };
         readonly ComboBox _searchIn = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130, Margin = new Padding(0, 3, 12, 3) };
         readonly Button _clear = new Button { Text = "Clear filters", AutoSize = true };
@@ -105,7 +105,8 @@ namespace Supervertaler.Trados.SuperVault
         {
             public string Pair, Source, Target;
             public long Units;
-            public override string ToString() => Source + " > " + Target + " (" + Units.ToString("N0", CultureInfo.CurrentCulture) + ")";
+            // "all variants": EverTM lumps nl, nl-NL and nl-BE together; the export says how to write them.
+            public override string ToString() => Source + " > " + Target + " (" + Units.ToString("N0", CultureInfo.CurrentCulture) + ", all variants)";
         }
 
         // The grid's columns, and what clicking each heading sorts by.
@@ -635,14 +636,16 @@ namespace Supervertaler.Trados.SuperVault
             var filter = b?.Filter;
             if (filter == null || b.Count == 0) return;
             var p = Pair;
-            var name = "EverTM " + (p == null ? "" : p.Source + "-" + p.Target + " ") + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".tmx";
+            if (p == null) return;
             string path;
-            using (var dlg = new SaveFileDialog { Filter = "TMX files (*.tmx)|*.tmx", FileName = name, Title = "Export " + VaultLibrary.Units(b.Count) + " to TMX", OverwritePrompt = true, AddExtension = true, DefaultExt = "tmx" })
+            VaultExportCodes codes;
+            using (var dlg = new ExportCodesDialog(_store, filter, p.Source, p.Target, b.Count))
             {
-                if (dlg.ShowDialog(this) != DialogResult.OK) return;
-                path = dlg.FileName;
+                if (dlg.ShowDialog(this) != DialogResult.OK || dlg.FilePath == null) return;
+                path = dlg.FilePath;
+                codes = dlg.Codes;
             }
-            if (!_library.StartExport(path, filter))
+            if (!_library.StartExport(path, filter, null, codes))
             {
                 MessageBox.Show(this, "EverTM is already busy importing, building or exporting. Wait for it to finish.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
@@ -663,6 +666,7 @@ namespace Supervertaler.Trados.SuperVault
         // ---- tests ----
         internal EverTmFilterPanel Filters => _filters;
         internal TextBox SearchBox => _search;
+        internal ComboBox PairBox => _pair;
         internal DataGridView Grid => _grid;
         internal string Status => _status.Text;
         internal void RunNow() => StartRun();

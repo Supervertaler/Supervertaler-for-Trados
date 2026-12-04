@@ -29,6 +29,7 @@ namespace Supervertaler.Trados.SuperVault
         readonly Button _export = new Button { Text = "Export...", AutoSize = true, Enabled = false };
         readonly CancellationTokenSource _closing = new CancellationTokenSource();
         readonly EverTmFilterPanel _filters;
+        readonly EverTmCodesPanel _codes = new EverTmCodesPanel(canSwap: true) { Dock = DockStyle.Bottom };
         readonly System.Windows.Forms.Timer _countSoon = new System.Windows.Forms.Timer { Interval = 400 };
         CancellationTokenSource _counting;
         List<VaultHolding> _holdings = new List<VaultHolding>();
@@ -44,8 +45,8 @@ namespace Supervertaler.Trados.SuperVault
             StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(760, 560);
-            MinimumSize = new Size(560, 420);
+            ClientSize = new Size(760, 650);
+            MinimumSize = new Size(560, 480);
 
             _info.Text = "Reading what EverTM holds...";
             _list.Columns.Add("From", 380);
@@ -68,6 +69,7 @@ namespace Supervertaler.Trados.SuperVault
             // A control added later is docked first, nearer the bottom: so the caption, which goes above the filters, comes first.
             body.Controls.Add(new Label { Text = "Only translation units whose fields contain this text, and from these dates (leave empty for all):", Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 2) });
             body.Controls.Add(_filters);
+            body.Controls.Add(_codes);
             body.Controls.Add(_info);
             body.Controls.Add(bottom);
             Controls.Add(body);
@@ -84,6 +86,7 @@ namespace Supervertaler.Trados.SuperVault
             FormClosed += (s, e) => { _closing.Cancel(); try { _counting?.Cancel(); } catch { } _countSoon.Stop(); };
             _filters.FilterChanged += (s, e) => { if (!_filling) { _countSoon.Stop(); _countSoon.Start(); } };
             _countSoon.Tick += (s, e) => { _countSoon.Stop(); UpdateTotal(); };
+            _codes.Changed += (s, e) => UpdateExportButton();
         }
 
         /// <summary>The chosen base language pair ("en|nl"), or null for all.</summary>
@@ -109,6 +112,9 @@ namespace Supervertaler.Trados.SuperVault
                 return f;
             }
         }
+
+        /// <summary>The language codes to write: null for each unit as stored (the default here, which suits a backup).</summary>
+        public VaultExportCodes Codes => _codes.Codes;
 
         /// <summary>Where to save (after Export...).</summary>
         public string FilePath { get; private set; }
@@ -155,8 +161,8 @@ namespace Supervertaler.Trados.SuperVault
             finally { _filling = false; }
             _info.Text = holdings.Count == 0
                 ? "EverTM is empty: there is nothing to export."
-                : "Choose what to export. Each translation unit is written in the direction and language variants it was first stored with, " +
-                  "with its dates, its fields and where it came from.";
+                : "Choose what to export, and below, how its language codes are written. Each translation unit keeps its dates, " +
+                  "its fields and where it came from.";
             FitInfo();
             FillOrigins();
         }
@@ -203,13 +209,16 @@ namespace Supervertaler.Trados.SuperVault
         void UpdateTotal()
         {
             var pair = Pair;
+            var langs = pair?.Split('|');
+            if (pair != _panelPair) { _panelPair = pair; _codes.SetPair(langs?[0], langs?[1]); }
             var ticked = new HashSet<string>(_list.Items.Cast<ListViewItem>().Where(i => i.Checked).Select(i => (string)i.Tag), StringComparer.Ordinal);
             ChosenUnits = _holdings.Where(h => (pair == null || h.Pair == pair) && ticked.Contains(h.Origin)).Sum(h => h.Units);
             try { _counting?.Cancel(); } catch { }
+            if (pair != null && ChosenUnits > 0) _codes.Read(_store, Filter); else _codes.Read(null, null);
             if (_filters.IsEmpty || ChosenUnits == 0)
             {
                 _total.Text = VaultLibrary.Units(ChosenUnits) + " to export";
-                _export.Enabled = ChosenUnits > 0;
+                UpdateExportButton();
                 return;
             }
             // With filters, only SQLite can say how many: one pass, in the background (a second at a million units).
@@ -217,19 +226,32 @@ namespace Supervertaler.Trados.SuperVault
             var cts = new CancellationTokenSource();
             _counting = cts;
             _total.Text = "Counting...";
+            _counted = false;
             _export.Enabled = false;
             Task.Run(() => filter.Count(_store, cts.Token), cts.Token).ContinueWith(t =>
             {
                 if (cts.IsCancellationRequested || IsDisposed) return;
-                if (t.IsFaulted) { _total.Text = "Could not count: " + t.Exception?.GetBaseException().Message; _export.Enabled = true; return; }
+                if (t.IsFaulted) { _total.Text = "Could not count: " + t.Exception?.GetBaseException().Message; _counted = true; UpdateExportButton(); return; }
                 ChosenUnits = t.Result;
                 _total.Text = VaultLibrary.Units(ChosenUnits) + " to export";
-                _export.Enabled = ChosenUnits > 0;
+                _counted = true;
+                UpdateExportButton();
             }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.FromCurrentSynchronizationContext());
+        }
+
+        bool _counted = true;
+
+        string _panelPair;
+
+        /// <summary>Export... once there is something to export and the language codes, if chosen, fit the pair.</summary>
+        void UpdateExportButton()
+        {
+            _export.Enabled = _counted && ChosenUnits > 0 && _codes.Problem == null && !_codes.Busy;
         }
 
         void ChooseFile()
         {
+            if (_codes.Problem != null || _codes.Busy) return;
             var pair = Pair;
             var name = "EverTM" + (pair == null ? "" : " " + pair.Replace('|', '-')) + " " + DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".tmx";
             using (var dlg = new SaveFileDialog { Filter = "TMX files (*.tmx)|*.tmx", FileName = name, Title = "Export EverTM to TMX", OverwritePrompt = true, AddExtension = true, DefaultExt = "tmx" })
@@ -254,6 +276,7 @@ namespace Supervertaler.Trados.SuperVault
         internal int PairChoices => _pair.Items.Count;
         internal EverTmFilterPanel Filters => _filters;
         internal string TotalText => _total.Text;
+        internal EverTmCodesPanel CodesPanel => _codes;
         internal List<string> ListedOrigins => _list.Items.Cast<ListViewItem>().Select(i => (string)i.Tag).ToList();
 
         protected override void Dispose(bool disposing)

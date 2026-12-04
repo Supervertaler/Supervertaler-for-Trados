@@ -20,6 +20,8 @@ static class BrowserChecks
 {
     const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     static readonly Type FormType = typeof(SuperVaultProvider).Assembly.GetType("Supervertaler.Trados.SuperVault.EverTmBrowserForm", true);
+    static readonly Type CodesDialogType = typeof(SuperVaultProvider).Assembly.GetType("Supervertaler.Trados.SuperVault.ExportCodesDialog", true);
+    static System.Xml.XmlNamespaceManager Ns(System.Xml.XmlDocument d) { var m = new System.Xml.XmlNamespaceManager(d.NameTable); m.AddNamespace("xml", "http://www.w3.org/XML/1998/namespace"); return m; }
     static readonly Type ExportType = typeof(SuperVaultProvider).Assembly.GetType("Supervertaler.Trados.SuperVault.ExportChoiceDialog", true);
 
     static T Get<T>(object o, string name) => (T)o.GetType().GetProperty(name, Any).GetValue(o);
@@ -120,6 +122,18 @@ static class BrowserChecks
             Call(f, "RunNow"); Settle(f);
             check(Grid(f).RowCount == 1 && Cell(f, 0, 1) == "De pomp start.", "search 'pomp' (either side; the de-nl unit is another pair): " + Status(f));
             check(Status(f).StartsWith("1 of 503"), "the status says how many of how many: " + Status(f));
+            check(Get<ComboBox>(f, "PairBox").Text.EndsWith(", all variants)"), "the pair says it lumps the variants together: " + Get<ComboBox>(f, "PairBox").Text);
+            using (var d = (Form)Activator.CreateInstance(CodesDialogType, Any, null, new object[] { lib.StorePath, new VaultFilter { Pair = "en|nl", SourceLang = "nl", Search = "pomp" }, "nl", "en", 1L }, null))
+            {
+                d.StartPosition = FormStartPosition.Manual; d.Location = new Point(-10000, -10000);
+                d.Show();
+                var panel = Get<object>(d, "CodesPanel");
+                Wait(() => Get<string>(panel, "FoundText").StartsWith("Stored with"), 10);
+                var c = (VaultExportCodes)panel.GetType().GetProperty("Codes").GetValue(panel);
+                check(c != null && c.Source == "nl-NL" && c.Target == "en-GB", "Export these to TMX: one pair by default, as the list shows it (nl > en, no Swap): " + c?.Source + " > " + c?.Target);
+                Shot(d, "export-these");
+                d.Close();
+            }
             Shot(f, "browser-search");
             var matches = (System.Collections.IList)FormType.GetMethod("Matches", Any).Invoke(null, new object[] { "Pomp, POMP en pompen; Ëpomp", "pomp" });
             check(matches.Count == 4, "the search term is highlighted wherever it occurs, A to Z in any case: " + matches.Count + " of 4");
@@ -204,6 +218,29 @@ static class BrowserChecks
             Call(Get<object>(e, "Filters"), "Clear");
             Wait(() => Get<string>(e, "TotalText") != "Counting..." && Get<string>(e, "TotalText") != "1 translation unit to export", 10);
             check(Get<string>(e, "TotalText") == "502 translation units to export", "filters cleared: the pair's count again: " + Get<string>(e, "TotalText"));
+            // Language codes: as stored by default; one pair proposes a code with a country, from what the units carry.
+            var codes = Get<object>(e, "CodesPanel");
+            Wait(() => Get<string>(codes, "FoundText").StartsWith("Stored with"), 10);
+            check(Get<string>(codes, "FoundText").StartsWith("Stored with en 501, en-GB 1 and nl 501, nl-NL 1; 501 with en first, 1 with nl first"),
+                  "the export window says which codes and directions the units have: " + Get<string>(codes, "FoundText"));
+            check(Get<VaultExportCodes>(e, "Codes") == null, "as stored by default (a backup)");
+            codes.GetType().GetProperty("OnePair").SetValue(codes, true);
+            var chosen = Get<VaultExportCodes>(e, "Codes");
+            check(chosen != null && chosen.Source == "en-GB" && chosen.Target == "nl-NL", "one pair proposes en-GB > nl-NL (commonest with a country; en is stored first more often): " + chosen?.Source + " > " + chosen?.Target);
+            codes.GetType().GetProperty("TargetCode", Any).SetValue(codes, "de-DE");
+            check(!Get<bool>(e, "ExportEnabled") && Get<string>(codes, "FoundText").Contains("not the two languages"), "a code of another language: Export... is off, and it says why: " + Get<string>(codes, "FoundText"));
+            codes.GetType().GetProperty("TargetCode", Any).SetValue(codes, "nl-BE");
+            check(Get<bool>(e, "ExportEnabled") && Get<string>(codes, "FoundText").StartsWith("Stored with"), "put right: on again");
+            var be = Path.Combine(scratch, "en-nl-be.tmx");
+            VaultExport.Export(lib.StorePath, be, Get<VaultFilter>(e, "Filter"), null, CancellationToken.None, Get<VaultExportCodes>(e, "Codes"));
+            var beDoc = new System.Xml.XmlDocument(); beDoc.Load(be);
+            check(beDoc.SelectNodes("//tu[@srclang='en-GB']").Count == 502 && beDoc.SelectNodes("//tuv[@xml:lang='nl-BE']", Ns(beDoc)).Count == 502 &&
+                  beDoc.SelectSingleNode("//tu[tuv[1]/seg='The valve closes.']") != null, "the file: all 502 en-GB > nl-BE, the unit stored nl > en turned round");
+            Call(codes, "SwapForTests");
+            check(Get<VaultExportCodes>(e, "Codes").Source == "nl-BE", "Swap puts Dutch first");
+            Call(e, "ChoosePair", (string)null);
+            check(!(bool)codes.GetType().GetProperty("OnePairPossible", Any).GetValue(codes) && Get<VaultExportCodes>(e, "Codes") == null, "all language pairs: only as stored");
+            Call(e, "ChoosePair", "en|nl");
             var cut = AllControls(e).Where(b => (b is Button || b is ComboBox || b is DateTimePicker) && b.Visible && !e.ClientRectangle.Contains(e.RectangleToClient(b.RectangleToScreen(b.ClientRectangle)))).Select(b => b.Text).ToList();
             check(cut.Count == 0, "export window: every button and box inside it" + (cut.Count > 0 ? "; cut off: " + string.Join(", ", cut) : ""));
             Shot(e, "export-filters");

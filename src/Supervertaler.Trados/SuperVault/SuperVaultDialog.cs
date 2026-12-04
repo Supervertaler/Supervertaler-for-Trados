@@ -210,12 +210,13 @@ namespace Supervertaler.Trados.SuperVault
         {
             string path;
             VaultFilter filter;
+            VaultExportCodes codes;
             using (var choose = new ExportChoiceDialog(_library.StorePath))
             {
                 if (choose.ShowDialog(this) != DialogResult.OK || choose.FilePath == null) return;
-                path = choose.FilePath; filter = choose.Filter;
+                path = choose.FilePath; filter = choose.Filter; codes = choose.Codes;
             }
-            Start(_library.StartExport(path, filter));
+            Start(_library.StartExport(path, filter, null, codes));
         }
 
         void Start(bool started)
