@@ -273,7 +273,9 @@ namespace Supervertaler.Trados.Controls
             // longer exist and promised a Process Inbox command that does not.
             var rawNoteHint = new Label
             {
-                Text = "Unchecked: a row in terminology.md - the AI reads it, straight away.  "
+                // Names no file: the line under the bank list does, and it is
+                // terminology.md or, in an approved bank, the project's own file.
+                Text = "Unchecked: a row in the file named above – the AI reads it, straight away.  "
                      + "Checked: a note in reference/, kept for you but never read into a prompt.",
                 Location = new Point(32, y + 20),
                 AutoSize = false,

@@ -10551,7 +10551,7 @@ namespace Supervertaler.Trados
                             projectLine = "**Project file.** None yet for this project. Quick Add and Add segments will " +
                                           "create `" + ctx.ProjectPath + "`.";
                         if (reportBankApproved)
-                            projectLine = (projectLine == null ? "" : projectLine + " ") +
+                            projectLine = (projectLine == null ? "" : projectLine + Environment.NewLine + Environment.NewLine) +
                                           "**Approved bank.** Its brief.md says `approved: true`, so Supervertaler does not " +
                                           "change its files: Quick Add and Add segments write to the project file, and " +
                                           "nothing else writes to the bank.";
