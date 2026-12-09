@@ -117,7 +117,17 @@ namespace Supervertaler.Trados.Core
         /// the write, or null when there is none. Reads a few files: call it when
         /// the bank is chosen, not on every keystroke.
         /// </summary>
-        public static BankFigures Measure(string bankDir, string briefText)
+        public static BankFigures Measure(string bankDir, string briefText) => Measure(bankDir, briefText, null, false);
+
+        /// <summary>
+        /// As above, with the project's own file (<c>projects/&lt;project&gt;.md</c>)
+        /// counted among the bank's own files, since it goes with the project's
+        /// translations. With <paramref name="intoProjectFile"/> the section goes
+        /// there rather than into brief.md (an approved bank), and
+        /// <paramref name="briefText"/> is that file's text: <see cref="BankFigures.Brief"/>
+        /// is then the project file's part.
+        /// </summary>
+        public static BankFigures Measure(string bankDir, string briefText, string projectName, bool intoProjectFile)
         {
             var f = new BankFigures
             {
@@ -127,15 +137,15 @@ namespace Supervertaler.Trados.Core
             KbContext ctx = null;
             try
             {
-                ctx = new MemoryBankReader(bankDir).LoadContext(null, null, null, null,
+                ctx = new MemoryBankReader(bankDir).LoadContext(projectName, null, null, null,
                     tokenBudget: 0, forTranslation: true);
             }
             catch { /* a bank that cannot be read counts as empty; the write will say why */ }
             if (ctx == null) return f;
 
-            f.Brief = Tokens(ctx.ClientProfileText);
+            f.Brief = Tokens(intoProjectFile ? ctx.ProjectText : ctx.ClientProfileText);
             f.Own = Tokens(Len(ctx.ClientProfileText) + Len(ctx.StyleGuideText)
-                + ctx.TerminologyArticles.Sum(Len) + ctx.ExtraArticles.Sum(Len));
+                + ctx.TerminologyArticles.Sum(Len) + ctx.ExtraArticles.Sum(Len) + Len(ctx.ProjectText));
             f.Shared = Tokens(Len(ctx.SharedBriefText) + Len(ctx.SharedStyleText)
                 + Len(ctx.SharedTerminologyText) + ctx.SharedExtraArticles.Sum(Len));
             return f;

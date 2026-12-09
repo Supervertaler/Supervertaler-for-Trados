@@ -77,6 +77,31 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         public string SelectedBank => BankOf(_cmbBank?.SelectedItem);
 
+        /// <summary>The open project, as Studio names it; null when none is known.</summary>
+        private readonly string _projectName;
+
+        /// <summary>
+        /// The project file the row goes into (<c>projects/&lt;project&gt;.md</c>)
+        /// when the chosen bank is approved (<c>approved: true</c> in its brief.md):
+        /// Supervertaler then never writes to the bank's own files. Null for any
+        /// other bank, which takes the row in its terminology.md as before.
+        /// </summary>
+        public string ProjectFile =>
+            SelectedBankIsApproved ? MemoryBanks.ProjectFilePath(_projectName) : null;
+
+        /// <summary>The chosen bank is marked approved. Read from its brief.md each
+        /// time the choice changes, never kept: a colleague may mark it meanwhile.</summary>
+        public bool SelectedBankIsApproved
+        {
+            get
+            {
+                var bank = SelectedBank;
+                if (string.IsNullOrEmpty(bank) || MemoryBanks.IsSharedName(bank)) return false;
+                try { return MemoryBanks.IsApproved(Settings.UserDataPath.GetMemoryBankDir(bank)); }
+                catch { return false; }
+            }
+        }
+
         /// <summary>The bank name behind a list entry made by <see cref="FillBankList"/>.</summary>
         internal static string BankOf(object item)
         {
@@ -106,8 +131,9 @@ namespace Supervertaler.Trados.Controls
         /// greyed-out checkbox; null when it may.</param>
         public SuperMemoryQuickAddDialog(string defaultTerm = "", string defaultCorrection = "",
             string activePromptName = null, string targetLanguage = null, string sourceLanguage = null,
-            string activeBankName = null, string promptNotWritable = null)
+            string activeBankName = null, string promptNotWritable = null, string projectName = null)
         {
+            _projectName = projectName;
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             // Scaled to the screen DPI by DialogScale.Apply at the end of the
             // constructor: AutoScaleMode.Dpi, which this set before, scaled nothing.
@@ -247,7 +273,9 @@ namespace Supervertaler.Trados.Controls
             // longer exist and promised a Process Inbox command that does not.
             var rawNoteHint = new Label
             {
-                Text = "Unchecked: a row in terminology.md - the AI reads it, straight away.  "
+                // Names no file: the line under the bank list does, and it is
+                // terminology.md or, in an approved bank, the project's own file.
+                Text = "Unchecked: a row in the file named above – the AI reads it, straight away.  "
                      + "Checked: a note in reference/, kept for you but never read into a prompt.",
                 Location = new Point(32, y + 20),
                 AutoSize = false,
@@ -338,7 +366,15 @@ namespace Supervertaler.Trados.Controls
             AcceptButton = btnOk;
             FormClosing += (s, e) =>
             {
-                if (DialogResult != DialogResult.OK || !string.IsNullOrEmpty(SelectedBank)) return;
+                if (DialogResult != DialogResult.OK) return;
+                if (!string.IsNullOrEmpty(SelectedBank))
+                {
+                    var refusal = ApprovedRefusal();
+                    if (refusal == null) return;
+                    e.Cancel = true;
+                    MessageBox.Show(this, refusal, "Supervertaler – SuperMemory", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
                 e.Cancel = true;
                 MessageBox.Show(this,
                     "Choose the memory bank to save to. No project bank is chosen, so none is picked for you.",
@@ -437,6 +473,24 @@ namespace Supervertaler.Trados.Controls
         internal static string SharedDestinationText(string target) =>
             "⚠ " + target + " in _shared: sent with every job, for every client";
 
+        /// <summary>
+        /// Why an approved bank cannot take this entry, or null when it can: a
+        /// background note would go into the bank itself, and without a project
+        /// there is no project file to go to.
+        /// </summary>
+        private string ApprovedRefusal()
+        {
+            if (!SelectedBankIsApproved) return null;
+            if (SaveAsRawNote)
+                return "Memory bank \"" + SelectedBank + "\" is marked approved, so Supervertaler does not write to it, "
+                    + "background notes included. Untick \"Save as background reference instead\" to add the term "
+                    + "to this project's own file, or choose another bank.";
+            if (ProjectFile == null)
+                return "Memory bank \"" + SelectedBank + "\" is marked approved, so terms go into the project's own file "
+                    + "in it – but no Trados project is open. Open a document of the project first.";
+            return null;
+        }
+
         private void UpdateDestinationLabel()
         {
             if (_lblDestination == null) return;
@@ -445,6 +499,20 @@ namespace Supervertaler.Trados.Controls
             if (string.IsNullOrEmpty(bank))
             {
                 _lblDestination.Text = "";
+                return;
+            }
+
+            if (SelectedBankIsApproved)
+            {
+                // The bank holds approved rules only: the row goes into this
+                // project's file in it, which no other project reads.
+                var file = ProjectFile;
+                _lblDestination.Text = SaveAsRawNote || file == null
+                    ? "⚠ " + bank + " is approved: Supervertaler does not write to it"
+                    : "→ " + file + "  in  " + bank + "  (this project only)";
+                _lblDestination.ForeColor = SaveAsRawNote || file == null
+                    ? Color.FromArgb(180, 120, 0)
+                    : Color.FromArgb(0, 90, 158);
                 return;
             }
 

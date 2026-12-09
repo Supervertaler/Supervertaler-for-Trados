@@ -3599,6 +3599,8 @@ namespace Supervertaler.Trados
             if (!Directory.Exists(vaultDir))
                 throw new InvalidOperationException(
                     $"Memory bank '{bankName}' does not exist yet (expected at {vaultDir}).");
+            var approved = ApprovedBankRefusal(bankName, "The tracked-changes harvest");
+            if (approved != null) throw new InvalidOperationException(approved);
 
             var inboxDir = Path.Combine(vaultDir, MemoryBankReader.ReferenceFolder);
             Directory.CreateDirectory(inboxDir);
@@ -8586,6 +8588,8 @@ namespace Supervertaler.Trados
 
                 var bankName = BankForWrite("This answer", (m, isError) => ShowSuperMemoryAnswer(m));
                 if (bankName == null) return;
+                var approved = ApprovedBankRefusal(bankName, "This answer");
+                if (approved != null) { ShowSuperMemoryAnswer(approved); return; }
                 var vaultDir = UserDataPath.GetMemoryBankDir(bankName);
 
                 if (!Directory.Exists(vaultDir))
@@ -9029,6 +9033,13 @@ namespace Supervertaler.Trados
         /// BeginInvoke).
         /// </summary>
         private static string KbBlockNow(Task<TranslationBankContext.Result> task)
+            => KbResultNow(task)?.Block;
+
+        /// <summary>
+        /// <see cref="KbBlockNow"/>, whole: for the prompt preview, which also says
+        /// when the bank could not be narrowed down for the document.
+        /// </summary>
+        private static TranslationBankContext.Result KbResultNow(Task<TranslationBankContext.Result> task)
         {
             if (!task.IsCompleted)
             {
@@ -9038,7 +9049,7 @@ namespace Supervertaler.Trados
                 catch { /* never faults; a block we cannot get is no block */ }
                 finally { Cursor.Current = previous; }
             }
-            return task.Status == TaskStatus.RanToCompletion ? task.Result?.Block : null;
+            return task.Status == TaskStatus.RanToCompletion ? task.Result : null;
         }
 
         /// <summary>
@@ -9216,6 +9227,7 @@ namespace Supervertaler.Trados
             if (!string.IsNullOrEmpty(ctx.StyleGuidePath)) sources.Add(ctx.StyleGuidePath);
             if (ctx.TerminologyPaths != null) sources.AddRange(ctx.TerminologyPaths);
             if (ctx.ExtraPaths != null) sources.AddRange(ctx.ExtraPaths);
+            if (!string.IsNullOrWhiteSpace(ctx.ProjectText) && ctx.ProjectPath != null) sources.Add(ctx.ProjectPath);
 
             // Say what did not fit. The default budget is deliberately small
             // (see above), so trimming is normal rather than exceptional — which
@@ -10508,6 +10520,7 @@ namespace Supervertaler.Trados
                     var ctx = EnsureKbReader()?.LoadContext(GetProjectName(), null,
                         GetDocumentSourceLanguage(), GetDocumentTargetLanguage(),
                         tokenBudget: 0, forTranslation: true);
+                    var reportBankApproved = !UserDataPath.IsSharedBankName(bankName) && MemoryBanks.IsApproved(bankDir);
                     sb.AppendLine();
                     if (ctx == null || !ctx.HasContent)
                     {
@@ -10589,6 +10602,28 @@ namespace Supervertaler.Trados
                         }
                     }
 
+                    // The project's own file in the bank, and whether the bank is approved.
+                    if (ctx != null || reportBankApproved)
+                    {
+                        string projectLine = null;
+                        if (ctx != null && !string.IsNullOrWhiteSpace(ctx.ProjectText))
+                            projectLine = "**Project file.** `" + ctx.ProjectPath + "` goes with this project's translations only, " +
+                                          "and wins over the rest of the bank where they disagree.";
+                        else if (ctx?.ProjectPath != null && reportBankApproved)
+                            projectLine = "**Project file.** None yet for this project. Quick Add and Add segments will " +
+                                          "create `" + ctx.ProjectPath + "`.";
+                        if (reportBankApproved)
+                            projectLine = (projectLine == null ? "" : projectLine + Environment.NewLine + Environment.NewLine) +
+                                          "**Approved bank.** Its brief.md says `approved: true`, so Supervertaler does not " +
+                                          "change its files: Quick Add and Add segments write to the project file, and " +
+                                          "nothing else writes to the bank.";
+                        if (projectLine != null)
+                        {
+                            sb.AppendLine();
+                            sb.AppendLine(projectLine);
+                        }
+                    }
+
                     if (ctx != null && ctx.AssistantOnlyPaths.Count > 0)
                     {
                         sb.AppendLine();
@@ -10634,6 +10669,8 @@ namespace Supervertaler.Trados
 
                 var bankName = BankForWrite("The tracked-changes harvest", (m, isError) => ShowSuperMemoryAnswer(m));
                 if (bankName == null) return;
+                var approved = ApprovedBankRefusal(bankName, "The tracked-changes harvest");
+                if (approved != null) { ShowSuperMemoryAnswer(approved); return; }
                 var result = BridgeGetTrackedChanges(new BridgeTrackedChangesQuery { Save = true, Limit = 1 });
 
                 if (result == null || !result.Available)
@@ -12250,6 +12287,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             // It used to write into a new bank called 'default' (27 Nov 2026).
             var bankName = BankForWrite("The image descriptions (figures.md)", FigureOutcome);
             if (bankName == null) return;
+            var approved = ApprovedBankRefusal(bankName, "figures.md");
+            if (approved != null) { FigureOutcome(approved, true); return; }
             if (UserDataPath.IsSharedBankName(bankName))
             {
                 FigureOutcome("The shared memory bank is read by every project, so descriptions of this project's images "
@@ -12678,6 +12717,25 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             => ChooseBankForWrite(_control.Value.FindForm(), what, report);
 
         /// <summary>
+        /// Why <paramref name="what"/> may not be written into <paramref name="bankName"/>,
+        /// or null when it may: a bank marked <c>approved: true</c> in its brief.md
+        /// holds only rules the client signed off, and Supervertaler writes nothing
+        /// into it. Quick Add and Add segments write to the project's own file in
+        /// it instead; these writers (chat answers, harvests, figures.md) have no
+        /// project form, so they are refused. Read each time, never kept.
+        /// </summary>
+        internal static string ApprovedBankRefusal(string bankName, string what)
+        {
+            if (string.IsNullOrEmpty(bankName) || UserDataPath.IsSharedBankName(bankName)) return null;
+            string dir;
+            try { dir = UserDataPath.GetMemoryBankDir(bankName); } catch { return null; }
+            if (!MemoryBanks.IsApproved(dir)) return null;
+            return what + " was not saved: memory bank “" + bankName + "” is marked approved (approved: true "
+                + "in its brief.md), so Supervertaler does not write to it. Quick Add and Add segments write to the "
+                + "project's own file in it instead.";
+        }
+
+        /// <summary>
         /// <see cref="BankForWrite"/> for writers outside this pane - the editor's
         /// Quick Add and Add segments - which work whether or not the Assistant
         /// pane has been opened. UI thread.
@@ -13035,6 +13093,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
             var bankName = BankForWrite("The figure inventory (figures.md)", (m, isError) => batchControl.AppendLog(m, isError));
             if (bankName == null) return;
+            var approved = ApprovedBankRefusal(bankName, "figures.md");
+            if (approved != null) { batchControl.AppendLog(approved, true); return; }
             if (UserDataPath.IsSharedBankName(bankName))
             {
                 batchControl.AppendLog("The shared memory bank is read by every project, so descriptions of this project's images "
@@ -13552,6 +13612,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 List<BatchSegment> segments;
                 // Translate: what the run would know about repeated passages, so the
                 // preview can show the earlier translations it would send.
+                // Set where the run's bank block is fetched (the API paths), for the header.
+                string bankProblem = null;
                 RestatedCheck previewKnown = null;
                 if (batchControl.CurrentMode == BatchMode.Proofread)
                 {
@@ -13633,8 +13695,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         // memory bank and the whole scope in one message - not what a
                         // run sends. The bank block is the run's (and is made here when
                         // the preview comes first; the run reuses it).
-                        var kbContext = KbBlockNow(KbContextForTranslation(
+                        var kbResult = KbResultNow(KbContextForTranslation(
                             GetProjectName(), sourceLang, targetLang));
+                        var kbContext = kbResult?.Block;
+                        bankProblem = kbResult?.SelectionProblem;
 
                         var proofSystemPrompt = ProofreadingPrompt.BuildSystemPrompt(
                             sourceLang, targetLang, termbaseTerms, customPromptContent,
@@ -13693,8 +13757,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         // The block the run will send. Made here when this preview
                         // comes first - for a large bank that is the one model call
                         // that picks what this document needs - and the run reuses it.
-                        var kbContext = KbBlockNow(KbContextForTranslation(
+                        var kbResult = KbResultNow(KbContextForTranslation(
                             GetProjectName(), sourceLang, targetLang));
+                        var kbContext = kbResult?.Block;
+                        bankProblem = kbResult?.SelectionProblem;
 
                         // Through the run's own functions, which also decide where the
                         // terms go (a one-segment scope carries them in the user message).
@@ -13780,13 +13846,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     }
                 }
 
-                ShowPromptPreview(batchControl, aiSettings, segments.Count, promptText);
+                ShowPromptPreview(batchControl, aiSettings, segments.Count, promptText, bankProblem);
             });
         }
 
         private void ShowPromptPreview(
             Controls.BatchTranslateControl batchControl, AiSettings aiSettings,
-            int segmentCount, string promptText)
+            int segmentCount, string promptText, string bankProblem = null)
         {
             var modeLabel = batchControl.CurrentMode == BatchMode.Translate ? "translation"
                 : batchControl.TargetOnly ? "proofreading, translation only" : "proofreading";
@@ -13814,14 +13880,14 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                   "and you are not in Clipboard Mode, language-specific checks, and the " +
                   "translation of the whole document), followed by the numbered segment list. " +
                   "Translation only: no source text and no termbase entries are sent. " +
-                  "No LLM call is made by this preview."
+                  "No translation is requested by this preview."
                 : "This is exactly what will be sent to the AI: the assembled system prompt " +
                   "(including the active custom prompt, termbase entries, the memory bank when " +
                   "SuperMemory is on and you are not in Clipboard Mode, language-specific " +
                   "checks, and the full bilingual document context for proofread), followed by " +
-                  "the numbered segment list. No LLM call is made by this preview.");
+                  "the numbered segment list. No translation is requested by this preview.");
 
-            using (var dlg = new Controls.PromptPreviewDialog(title, headerText, promptText))
+            using (var dlg = new Controls.PromptPreviewDialog(title, headerText, promptText, bankProblem))
             {
                 dlg.ShowDialog();
             }

@@ -118,8 +118,11 @@ namespace Supervertaler.Trados
                 "The term or note", ReportNoBank);
             if (activeBank == null) return;
 
+            string projectName = null;
+            try { projectName = TermLensEditorViewPart.GetCurrentProjectName(); } catch { }
+
             using (var dlg = new SuperMemoryQuickAddDialog(sourceTerm, targetTerm, activePromptName,
-                targetLang, sourceLang, activeBank, promptNotWritable))
+                targetLang, sourceLang, activeBank, promptNotWritable, projectName))
             {
                 if (dlg.ShowDialog() != DialogResult.OK)
                     return;
@@ -159,9 +162,20 @@ namespace Supervertaler.Trados
                     return;
                 var vaultPath = UserDataPath.GetMemoryBankDir(bankName);
 
+                // An approved bank takes the row in this project's own file
+                // (projects/<project>.md), never in its terminology.md. The dialog
+                // does not close with OK on an approved bank it cannot write to,
+                // and BankFileStore refuses such a write as well.
+                var projectFile = dlg.ProjectFile;
+                var file = projectFile ?? MemoryBankReader.TerminologyFile;
+
                 bool mdWritten;
                 BankFileResult row = null;
-                if (dlg.SaveAsRawNote)
+                if (dlg.SaveAsRawNote && dlg.SelectedBankIsApproved)
+                {
+                    mdWritten = false;   // a note never goes into an approved bank
+                }
+                else if (dlg.SaveAsRawNote)
                 {
                     mdWritten = WriteRawNote(vaultPath, dlg.Term, dlg.Correction, dlg.Notes);
                 }
@@ -172,7 +186,8 @@ namespace Supervertaler.Trados
                     // table, keep the file's line endings, and refuse a term that
                     // already has a row. _shared is allowed: the person picked it.
                     row = BankFileStore.ForUser().AppendTerminologyRow(
-                        bankName, dlg.Term, dlg.Correction, "client", dlg.Notes, allowShared: true);
+                        bankName, file, dlg.Term, dlg.Correction, projectFile != null ? "project" : "client",
+                        dlg.Notes, allowShared: true);
                     mdWritten = row.Ok;
                 }
 
@@ -195,8 +210,11 @@ namespace Supervertaler.Trados
                     if (dlg.SaveAsRawNote)
                         msg.AppendLine($"\u2713  Saved note to reference/ in memory bank \"{bankName}\".");
                     else
-                        msg.AppendLine($"\u2713  Added a row to terminology.md in memory bank \"{bankName}\""
+                        msg.AppendLine($"\u2713  Added a row to {file} in memory bank \"{bankName}\""
                             + (string.IsNullOrEmpty(row?.Section) ? "." : $", under \"{row.Section}\"."));
+                    if (projectFile != null)
+                        msg.AppendLine("   The bank is approved, so the row went into this project's own file. "
+                            + "It is sent with this project's jobs only, and wins over the bank.");
                     if (isShared)
                         msg.AppendLine("   This bank is loaded alongside every other one, so it applies to all your jobs.");
                 }
@@ -204,14 +222,14 @@ namespace Supervertaler.Trados
                 {
                     // A refusal by design, not a failure: the term already has a
                     // row. Show that row on its own and say where to change it.
-                    msg.AppendLine($"\u26A0  Not added: \"{dlg.Term}\" already has a row in terminology.md "
+                    msg.AppendLine($"\u26A0  Not added: \"{dlg.Term}\" already has a row in {file} "
                         + $"in memory bank \"{bankName}\""
                         + (string.IsNullOrEmpty(row.Section) ? ":" : $", under \"{row.Section}\":"));
                     msg.AppendLine();
                     msg.AppendLine("      " + row.Row);
                     msg.AppendLine();
                     msg.AppendLine("One row per decision. To change it, edit that row: Settings \u2192 Library \u2192 "
-                        + $"SuperMemory \u2192 {bankName} \u2192 terminology.md \u2192 Edit.");
+                        + $"SuperMemory \u2192 {bankName} \u2192 {file} \u2192 Edit.");
                 }
                 else
                 {

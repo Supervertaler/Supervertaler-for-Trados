@@ -125,9 +125,13 @@ namespace Supervertaler.Trados
 
             Languages(doc, out var sourceLabel, out var targetLabel);
 
+            // An approved bank takes the segments in this project's own file.
+            string projectName = null;
+            try { projectName = TermLensEditorViewPart.GetCurrentProjectName(); } catch { }
+
             using (var dlg = new SuperMemoryAddSegmentsDialog(segments, fileNote,
                 from.File, Math.Max(1, from.Value), to.File, Math.Max(1, to.Value),
-                sourceLabel, targetLabel, activeBank))
+                sourceLabel, targetLabel, activeBank, projectName))
             {
                 if (dlg.ShowDialog() != DialogResult.OK || dlg.Written == null) return;
                 Confirm(dlg, activeBank);
@@ -252,10 +256,11 @@ namespace Supervertaler.Trados
         {
             var r = dlg.Written;
             var bank = r.Bank;
+            var file = r.Path ?? dlg.TargetFile;
             var msg = new StringBuilder();
             msg.AppendLine("✓  Added " + dlg.WrittenSegments.ToString("N0", CultureInfo.InvariantCulture) + " segment"
                 + (dlg.WrittenSegments == 1 ? "" : "s") + " (about " + dlg.WrittenTokens.ToString("N0", CultureInfo.InvariantCulture)
-                + " tokens) to brief.md in memory bank “" + bank + "”, under “## "
+                + " tokens) to " + file + " in memory bank “" + bank + "”, under “## "
                 + ReferenceTranslations.Heading + "”.");
             if (dlg.ReplacedExisting)
                 msg.AppendLine("   They replace the reference translations that were there.");
@@ -263,17 +268,21 @@ namespace Supervertaler.Trados
 
             if (MemoryBanks.IsSharedName(bank))
                 msg.AppendLine("_shared is loaded with every memory bank, so they now go with every translation, for every client.");
+            else if (dlg.IntoProjectFile)
+                msg.AppendLine("The bank is approved, so they went into this project's own file: they go with this project's "
+                    + "translations only" + (string.Equals(bank, activeBank, StringComparison.OrdinalIgnoreCase)
+                        ? "." : ", once you switch to this bank on the SuperMemory bar."));
             else if (string.Equals(bank, activeBank, StringComparison.OrdinalIgnoreCase))
                 msg.AppendLine("They now go with every translation from this bank, until you add another range or delete the section.");
             else
                 msg.AppendLine("This is not the active memory bank: they go with translations once you switch to it on the SuperMemory bar.");
 
             msg.AppendLine();
-            msg.AppendLine("To read or edit them: Settings → Library → SuperMemory → " + bank + " → brief.md.");
+            msg.AppendLine("To read or edit them: Settings → Library → SuperMemory → " + bank + " → " + file + ".");
             if (!string.IsNullOrEmpty(r.Backup))
             {
                 msg.AppendLine();
-                msg.AppendLine("The previous brief.md is saved as:");
+                msg.AppendLine("The previous " + file + " is saved as:");
                 msg.AppendLine(r.Backup);
             }
 

@@ -52,7 +52,13 @@ namespace Supervertaler.Trados.Controls
         private readonly Button _btnAdd;
 
         // The bank as read when it was chosen: what the write is checked against.
+        // _file is brief.md, or - for a bank marked approved: true - the open
+        // project's own file in it (projects/<project>.md), since Supervertaler
+        // never writes to an approved bank's own files. _briefText and
+        // _briefVersion are that file's, whichever it is.
+        private readonly string _projectName;
         private string _bank;
+        private string _file = MemoryBankReader.BriefFile;
         private string _briefText;
         private string _briefVersion;
         private string _bankProblem;
@@ -74,8 +80,9 @@ namespace Supervertaler.Trados.Controls
         /// <param name="fromFile">Where the range starts: null in a one-file document.</param>
         public SuperMemoryAddSegmentsDialog(IList<ReferenceSegment> segments, string fileNote,
             string fromFile, int from, string toFile, int to,
-            string sourceLabel, string targetLabel, string activeBank)
+            string sourceLabel, string targetLabel, string activeBank, string projectName = null)
         {
+            _projectName = projectName;
             _segments = segments ?? new List<ReferenceSegment>();
             _sourceLabel = sourceLabel;
             _targetLabel = targetLabel;
@@ -247,6 +254,12 @@ namespace Supervertaler.Trados.Controls
 
         private bool IsShared => MemoryBanks.IsSharedName(_bank);
 
+        /// <summary>The segments go into the project's own file, not brief.md.</summary>
+        public bool IntoProjectFile => MemoryBanks.IsProjectFilePath(_file);
+
+        /// <summary>The file written to, bank-relative: brief.md or projects/&lt;project&gt;.md.</summary>
+        public string TargetFile => _file;
+
         private bool IsActive => !string.IsNullOrEmpty(_activeBank)
             && string.Equals(_bank, _activeBank, StringComparison.OrdinalIgnoreCase);
 
@@ -259,6 +272,7 @@ namespace Supervertaler.Trados.Controls
         private void LoadBank()
         {
             _bank = SuperMemoryQuickAddDialog.BankOf(_cmbBank.SelectedItem);
+            _file = MemoryBankReader.BriefFile;
             _briefText = null;
             _briefVersion = null;
             _bankProblem = null;
@@ -273,13 +287,23 @@ namespace Supervertaler.Trados.Controls
                 return;
             }
 
-            var read = BankFileStore.ForUser().Read(_bank, MemoryBankReader.BriefFile);
+            // Read on every change of bank, never kept: a colleague may mark it meanwhile.
+            var projectFile = !IsShared && MemoryBanks.IsApproved(dir) ? MemoryBanks.ProjectFilePath(_projectName) : null;
+            if (!IsShared && projectFile == null && MemoryBanks.IsApproved(dir))
+            {
+                _bankProblem = "“" + _bank + "” is marked approved, so the segments go into the project's own file in it "
+                    + "– but no Trados project is open. Open a document of the project first.";
+                return;
+            }
+            if (projectFile != null) _file = projectFile;
+
+            var read = BankFileStore.ForUser().Read(_bank, _file);
             if (read.Ok)
             {
                 _briefText = read.Content;
                 _briefVersion = read.Version;
             }
-            else if (!File.Exists(Path.Combine(dir, MemoryBankReader.BriefFile)))
+            else if (!File.Exists(Path.Combine(dir, _file.Replace('/', Path.DirectorySeparatorChar))))
             {
                 _briefVersion = BankFileStore.NewFile;   // created by the write
             }
@@ -289,7 +313,7 @@ namespace Supervertaler.Trados.Controls
                 return;
             }
 
-            _figures = ReferenceTranslations.Measure(dir, _briefText);
+            _figures = ReferenceTranslations.Measure(dir, _briefText, _projectName, intoProjectFile: projectFile != null);
         }
 
         // ── The range, and what it comes to ──────────────────────────
@@ -302,7 +326,8 @@ namespace Supervertaler.Trados.Controls
             var warnings = new List<string>();
 
             _lblDestination.Text = string.IsNullOrEmpty(_bank) ? ""
-                : "→ brief.md, under “## " + ReferenceTranslations.Heading + "”, in " + _bank;
+                : "→ " + _file + ", under “## " + ReferenceTranslations.Heading + "”, in " + _bank
+                  + (IntoProjectFile ? " (approved bank: this project only)" : "");
             _lblDestination.ForeColor = IsShared ? Amber : Blue;
 
             // Picking stops a little past the budget: a range that big is refused
@@ -341,10 +366,10 @@ namespace Supervertaler.Trados.Controls
 
                 var existing = ReferenceTranslations.ExistingSection(_briefText, out var sections);
                 if (sections > 1)
-                    problems.Add("brief.md has " + sections + " sections headed “## " + ReferenceTranslations.Heading
+                    problems.Add(_file + " has " + sections + " sections headed “## " + ReferenceTranslations.Heading
                         + "”, so it is not clear which to replace. Remove one in Obsidian or in Settings → Library first.");
                 else if (existing != null && _body != null)
-                    warnings.Add("Replaces the reference translations already in brief.md (about "
+                    warnings.Add("Replaces the reference translations already in " + _file + " (about "
                         + N(ReferenceTranslations.Tokens(existing)) + " tokens).");
 
                 // A section that only shrinks an already over-large bank is let through.
@@ -364,7 +389,7 @@ namespace Supervertaler.Trados.Controls
                         + "is narrowed down to what it needs, with one small AI request the first time it is translated.");
 
                 if (_figures.BriefAssistantOnly)
-                    warnings.Add("brief.md is marked audience: assistant, so translations leave it out: these segments would "
+                    warnings.Add(_file + " is marked audience: assistant, so translations leave it out: these segments would "
                         + "reach the AI Assistant chat but not Batch Translate or Alt+T.");
             }
 
@@ -431,13 +456,13 @@ namespace Supervertaler.Trados.Controls
             BankFileResult r;
             try
             {
-                r = BankFileStore.ForUser().ReplaceSection(_bank, MemoryBankReader.BriefFile,
+                r = BankFileStore.ForUser().ReplaceSection(_bank, _file,
                     ReferenceTranslations.Heading, _body, _briefVersion ?? BankFileStore.NewFile, allowShared: IsShared);
             }
             catch (Exception ex)
             {
                 r = null;
-                Fail("Could not write to brief.md in “" + _bank + "”: " + ex.Message);
+                Fail("Could not write to " + _file + " in “" + _bank + "”: " + ex.Message);
             }
             if (r == null) return;
 
@@ -458,7 +483,7 @@ namespace Supervertaler.Trados.Controls
                 // as it is now. Nothing was written over the other change.
                 LoadBank();
                 Recompute();
-                Fail("brief.md in “" + _bank + "” was changed by another program since this window opened – "
+                Fail(_file + " in “" + _bank + "” was changed by another program since this window opened – "
                     + "in Obsidian, say, or by a colleague – so nothing was written.\n\nThis window now shows the file as it "
                     + "is. Check it, then click Add again.");
                 return;
@@ -466,7 +491,7 @@ namespace Supervertaler.Trados.Controls
 
             LoadBank();
             Recompute();
-            Fail("Nothing was written to brief.md in “" + _bank + "”.\n\n" + r.Error);
+            Fail("Nothing was written to " + _file + " in “" + _bank + "”.\n\n" + r.Error);
         }
 
         private void Fail(string message) =>
