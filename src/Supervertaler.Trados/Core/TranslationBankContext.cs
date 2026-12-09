@@ -93,11 +93,25 @@ namespace Supervertaler.Trados.Core
         /// top-level <c>*.md</c> of the bank and of <c>_shared</c> - by name, size
         /// and time, so an edit, an addition, a removal or a rename all change it.
         /// <c>reference/</c> never reaches a prompt, so it is not looked at. A few
-        /// files, cheap enough to take on every translation.
+        /// files, cheap enough to take on every translation. With
+        /// <paramref name="projectName"/>, the project's own file in the bank too
+        /// (<c>projects/&lt;project&gt;.md</c>), so a Quick Add into it during a job
+        /// reaches the next request.
         /// </summary>
-        internal static string BankFingerprint(string bankDir)
+        internal static string BankFingerprint(string bankDir, string projectName = null)
         {
             var sb = new StringBuilder();
+            var projectFile = MemoryBanks.ProjectFilePath(projectName);
+            if (projectFile != null && bankDir != null)
+            {
+                sb.Append('>').Append(projectFile);
+                try
+                {
+                    var f = new FileInfo(Path.Combine(bankDir, projectFile.Replace('/', Path.DirectorySeparatorChar)));
+                    if (f.Exists) sb.Append(':').Append(f.Length).Append(':').Append(f.LastWriteTimeUtc.Ticks);
+                }
+                catch { sb.Append(":unlisted:").Append(Guid.NewGuid().ToString("N")); }
+            }
             foreach (var dir in new[] { bankDir, SharedDir(bankDir) })
             {
                 sb.Append('>').Append(dir);
@@ -173,7 +187,7 @@ namespace Supervertaler.Trados.Core
                 if (!UserDataPath.HasBankToRead(bankDir)) return none;
                 var reader = new MemoryBankReader(bankDir);
 
-                var key = string.Join("\n", bankDir, BankFingerprint(bankDir), sourceLang, targetLang, documentKey);
+                var key = string.Join("\n", bankDir, BankFingerprint(bankDir, projectName), sourceLang, targetLang, documentKey);
                 lock (_lastLock)
                 {
                     if (_last != null && string.Equals(key, _lastKey, StringComparison.Ordinal)) return _last;

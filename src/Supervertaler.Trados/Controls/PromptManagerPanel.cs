@@ -102,7 +102,7 @@ namespace Supervertaler.Trados.Controls
         // A distinct Tag TYPE, not a string: OnTreeAfterSelect treats any string
         // tag as a prompt folder, so a bank node tagged with a string would be
         // silently mistaken for one.
-        private enum BankNodeKind { Root, Bank, File, ReferenceFolder }
+        private enum BankNodeKind { Root, Bank, File, ReferenceFolder, ProjectsFolder }
 
         private class BankNode
         {
@@ -1392,6 +1392,40 @@ namespace Supervertaler.Trados.Controls
                 }
                 catch { }
 
+                // projects/ holds one file per project, each read only with its
+                // own project's jobs (MemoryBanks.ProjectsFolder).
+                try
+                {
+                    var projDir = Path.Combine(dir, MemoryBanks.ProjectsFolder);
+                    if (Directory.Exists(projDir))
+                    {
+                        var projNode = new TreeNode(MemoryBanks.ProjectsFolder + "/   (each with its own project only)")
+                        {
+                            Tag = new BankNode { Kind = BankNodeKind.ProjectsFolder, BankName = bank },
+                            ForeColor = Color.FromArgb(80, 80, 80)
+                        };
+                        bankNode.Nodes.Add(projNode);
+
+                        var projFiles = Directory.GetFiles(projDir, "*.md", SearchOption.TopDirectoryOnly);
+                        Array.Sort(projFiles, StringComparer.OrdinalIgnoreCase);
+                        foreach (var f in projFiles)
+                        {
+                            projNode.Nodes.Add(new TreeNode(Path.GetFileName(f))
+                            {
+                                Tag = new BankNode
+                                {
+                                    Kind = BankNodeKind.File,
+                                    BankName = bank,
+                                    FilePath = f,
+                                    ReadIntoPrompts = true
+                                },
+                                ForeColor = Color.FromArgb(30, 30, 30)
+                            });
+                        }
+                    }
+                }
+                catch { }
+
                 // reference/ is deliberately NOT read. Greyed, and labelled.
                 try
                 {
@@ -1716,6 +1750,14 @@ namespace Supervertaler.Trados.Controls
                 case BankNodeKind.Bank:
                     _lblBankFileName.Text = bn.BankName;
                     _lblBankFileNote.Text = "Memory bank. Select a file to read it.";
+                    _txtBankFile.Text = "";
+                    break;
+
+                case BankNodeKind.ProjectsFolder:
+                    _lblBankFileName.Text = MemoryBanks.ProjectsFolder + "/";
+                    _lblBankFileNote.Text =
+                        "One file per project in \"" + bn.BankName + "\". Each is sent only with its own "
+                        + "project's jobs, on top of the bank, and wins over the bank where they disagree.";
                     _txtBankFile.Text = "";
                     break;
 

@@ -354,7 +354,7 @@ try {
     $banks = Fresh
     $store = $storeT.GetMethod('ForAgent', $Any).Invoke($null, @())
     $write = $storeT.GetMethod('Write', $Any)
-    $append = $storeT.GetMethod('AppendTerminologyRow', $Any)
+    $append = @($storeT.GetMethods($Any) | Where-Object { $_.Name -eq 'AppendTerminologyRow' -and $_.GetParameters().Count -eq 6 })[0]
     $section = $storeT.GetMethod('ReplaceSection', $Any)
     $r = $write.Invoke($store, @('', 'notes.md', 'x', $null, $false))
     Check (-not $r.Ok -and $r.Error -like "Name the bank in 'bank'*") "E write_supermemory_file with no bank: refused, naming the fix ($($r.Error))"
@@ -462,7 +462,7 @@ try {
     $note = $actT.GetMethod('ShippedPromptNote', $Any)
     $append = $actT.GetMethod('AppendToPromptFile', $Any)
     $resolvePrompt = $actT.GetMethod('ResolveActivePromptPath', $Any)
-    $qctor = @($quickT.GetConstructors($Any) | Where-Object { $_.GetParameters().Count -eq 7 })[0]
+    $qctor = @($quickT.GetConstructors($Any) | Where-Object { $_.GetParameters().Count -eq 8 })[0]
     $chkF = $quickT.GetField('_chkAppendToPrompt', $Any)
 
     $banks = Fresh
@@ -482,7 +482,7 @@ try {
     [IO.File]::WriteAllText($own, "---${nl}type: prompt${nl}name: `"Acme patents`"${nl}default: false${nl}---${nl}${nl}$table")
 
     # Unchecked every time, for any prompt.
-    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Acme patents', 'English', 'Dutch', 'acme-legal', $null))
+    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Acme patents', 'English', 'Dutch', 'acme-legal', $null, $null))
     $chk = $chkF.GetValue($d)
     Check (-not $chk.Checked -and $chk.Enabled -and -not $d.AppendToPrompt) 'I your own prompt: the checkbox starts unchecked and can be ticked'
     $chk.Checked = $true
@@ -497,7 +497,7 @@ try {
     $why = $note.Invoke($null, @($resolved))
     Check ($why -like 'The Default Translation Prompt ships with Supervertaler and is replaced on update*') "I and is recognised as shipped: $why"
     Check ($null -eq $note.Invoke($null, @($own))) 'I your own prompt is not'
-    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Default Translation Prompt', 'English', 'Dutch', 'acme-legal', $why))
+    $d = $qctor.Invoke([object[]]@('alpha', 'beta', 'Default Translation Prompt', 'English', 'Dutch', 'acme-legal', $why, $null))
     $chk = $chkF.GetValue($d)
     $labels = @($d.Controls | Where-Object { $_ -is [System.Windows.Forms.Label] -and $_.Text -eq $why })
     Check (-not $chk.Checked -and -not $chk.Enabled -and $labels.Count -eq 1) 'I shipped prompt: checkbox unchecked, greyed out, the reason shown under it'
@@ -598,13 +598,13 @@ try {
     Check ($bankOf.Invoke($null, @($combo3.SelectedItem)) -eq '_shared') 'K and it still writes to _shared'
 
     UseSetting '_shared'
-    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', '_shared', $null))
+    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', '_shared', $null, $null))
     $lbl = $quickT.GetField('_lblDestination', $Any).GetValue($d)
     Check ($lbl.Text -like '*_shared*every job*every client*') "K the destination line says it goes with every job: $($lbl.Text)"
     $w = [System.Windows.Forms.TextRenderer]::MeasureText($lbl.Text, $lbl.Font).Width
     Check ($w -le $lbl.Width) "K and fits its one line ($w of $($lbl.Width) px)"
     $d.Dispose()
-    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', 'acme-legal', $null))
+    $d = $qctor.Invoke([object[]]@('stekker', 'plug', 'Acme patents', 'Dutch', 'English', 'acme-legal', $null, $null))
     $lbl = $quickT.GetField('_lblDestination', $Any).GetValue($d)
     Check ($lbl.Text -like '*in  acme-legal' -and $lbl.Text -notlike '*every job*') "K a client bank: the plain destination line: $($lbl.Text)"
     $d.Dispose()
