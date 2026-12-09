@@ -21,6 +21,8 @@
 #   D  The cached SuperMemory block notices a change to the project file (a
 #      Quick Add during a job), and tells two projects apart.
 #   E  Add segments' figures count the project file among the bank's own files.
+#   F  A bank selection that could not reach a model is not kept for the
+#      document, says why first in the log; a timeout and "no model" are kept.
 #
 # Each Studio build runs in its own process, in a temp data folder set
 # in-process; the parent checks the real banks are untouched afterwards.
@@ -267,6 +269,59 @@ try {
     $with = $measure.Invoke($null, @($acme, $null, $Project, $true))
     Check ($with.Own -gt $without.Own) "E the project file counts among the bank's own files: $($without.Own) -> $($with.Own)"
     Check ($with.Brief -gt 0 -and $with.Brief -lt $with.Own) "E and is the part the section replaces: $($with.Brief) of $($with.Own)"
+
+    # ---- F. A bank selection that could not ask a model -------------------------
+    # A bank over 8,000 tokens is narrowed per document by asking the model which
+    # parts it needs. With the server down (Ollama off, 2026-12-09) the whole bank
+    # went in AND that result was kept for the document until a bank file changed.
+    $banks = Fresh
+    MakeBank $banks 'acme' | Out-Null
+    $rule = ('Lorem ipsum dolor sit amet, consectetur adipiscing elit. ' * 60)
+    $style = "# Style${nl}${nl}" + ((1..12 | ForEach-Object { "## $_. Rule $_${nl}${nl}$rule${nl}${nl}" }) -join '')
+    [IO.File]::WriteAllText((Join-Path $banks '_shared\style.md'), $style)
+    $llmT = T 'Supervertaler.Core.LlmClient'
+    $forDoc = $ctxT.GetMethod('ForDocument', $Any)
+    $ai = [Activator]::CreateInstance($aiT)
+    $ai.IncludeSuperMemoryContext = $true
+    # Delegates of the plugin's own Func<LlmClient> type, made from script blocks.
+    $mkRefused = { param() [Activator]::CreateInstance($llmT, @('custom_openai', 'test-model', 'x', 'http://127.0.0.1:9', 1024, 0)) }
+    $funcT = [Func``1].MakeGenericType($llmT)
+    $refusedFn = $mkRefused -as $funcT
+    $t1 = $forDoc.Invoke($null, [object[]]@($ai, 'acme', $Project, 'Dutch', 'English', 'doc-F', 'F.docx',
+        [Func[string]] { 'Het toestel moet door een elektricien worden geinstalleerd.' }, $refusedFn))
+    $null = $t1.Wait(60000)
+    $r1 = $t1.Result
+    Check ($r1 -ne $null -and $r1.Block -ne $null) 'F the bank is still sent when the model cannot be asked'
+    Check ("$($r1.SelectionProblem)" -like '*could not be asked*all of them are sent, within a budget of*asked again next time*') "F and the result says why: $($r1.SelectionProblem)"
+    Check ("$($r1.Log[0])" -like 'SuperMemory: The AI could not be asked*') "F first in the Batch log: $($r1.Log[0])"
+    Check ("$($r1.SelectionProblem)" -notlike '*An error occurred while sending the request*') 'F with the underlying reason, not the bare HTTP wrapper'
+    $t2 = $forDoc.Invoke($null, [object[]]@($ai, 'acme', $Project, 'Dutch', 'English', 'doc-F', 'F.docx',
+        [Func[string]] { 'Het toestel moet door een elektricien worden geinstalleerd.' }, $refusedFn))
+    Check (-not [object]::ReferenceEquals($t1, $t2)) 'F it is not kept: the next preview or run asks again'
+    $null = $t2.Wait(60000)
+
+    # No model to ask at all (none set up): kept as before, and not reported as a failure.
+    $t3 = $forDoc.Invoke($null, [object[]]@($ai, 'acme', $Project, 'Dutch', 'English', 'doc-G', 'G.docx',
+        [Func[string]] { 'Iets anders.' }, $null))
+    $null = $t3.Wait(60000)
+    $t4 = $forDoc.Invoke($null, [object[]]@($ai, 'acme', $Project, 'Dutch', 'English', 'doc-G', 'G.docx',
+        [Func[string]] { 'Iets anders.' }, $null))
+    Check ([object]::ReferenceEquals($t3, $t4) -and $null -eq $t3.Result.SelectionProblem) 'F with no model to ask, the result is kept, with no problem reported'
+
+    # A timeout is kept: asking again would cost the same wait on every request.
+    $resT = $ctxT.GetNestedType('Result', $Any)
+    $note = $ctxT.GetMethod('NoteSelectionProblem', $Any)
+    $r = [Activator]::CreateInstance($resT)
+    $note.Invoke($null, @($r, [TimeoutException]::new('no answer within 90 seconds'))) | Out-Null
+    Check (-not $resT.GetField('AskAgain', $Any).GetValue($r) -and "$($r.SelectionProblem)" -like '*took too long*until a bank file changes*') "F a timeout is kept, and says so: $($r.SelectionProblem)"
+    $forget = $ctxT.GetMethod('ForgetIfAskAgain', $Any)
+    $lastF = $ctxT.GetField('_last', $Any)
+    $kept = $lastF.GetValue($null)
+    $r = [Activator]::CreateInstance($resT); $resT.GetField('AskAgain', $Any).SetValue($r, $true)
+    $fromResult = [Threading.Tasks.Task].GetMethod('FromResult').MakeGenericMethod($resT)
+    $stale = $fromResult.Invoke($null, @($r))
+    $forget.Invoke($null, @($stale)) | Out-Null
+    Check ([object]::ReferenceEquals($lastF.GetValue($null), $kept)) 'F a failed result never drops a newer one it is not'
 }
 catch {
     Check $false ("the run threw: " + $_.Exception.ToString())

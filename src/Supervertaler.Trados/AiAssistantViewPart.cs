@@ -8978,6 +8978,13 @@ namespace Supervertaler.Trados
         /// BeginInvoke).
         /// </summary>
         private static string KbBlockNow(Task<TranslationBankContext.Result> task)
+            => KbResultNow(task)?.Block;
+
+        /// <summary>
+        /// <see cref="KbBlockNow"/>, whole: for the prompt preview, which also says
+        /// when the bank could not be narrowed down for the document.
+        /// </summary>
+        private static TranslationBankContext.Result KbResultNow(Task<TranslationBankContext.Result> task)
         {
             if (!task.IsCompleted)
             {
@@ -8987,7 +8994,7 @@ namespace Supervertaler.Trados
                 catch { /* never faults; a block we cannot get is no block */ }
                 finally { Cursor.Current = previous; }
             }
-            return task.Status == TaskStatus.RanToCompletion ? task.Result?.Block : null;
+            return task.Status == TaskStatus.RanToCompletion ? task.Result : null;
         }
 
         /// <summary>
@@ -13550,6 +13557,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 List<BatchSegment> segments;
                 // Translate: what the run would know about repeated passages, so the
                 // preview can show the earlier translations it would send.
+                // Set where the run's bank block is fetched (the API paths), for the header.
+                string bankProblem = null;
                 RestatedCheck previewKnown = null;
                 if (batchControl.CurrentMode == BatchMode.Proofread)
                 {
@@ -13631,8 +13640,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         // memory bank and the whole scope in one message - not what a
                         // run sends. The bank block is the run's (and is made here when
                         // the preview comes first; the run reuses it).
-                        var kbContext = KbBlockNow(KbContextForTranslation(
+                        var kbResult = KbResultNow(KbContextForTranslation(
                             GetProjectName(), sourceLang, targetLang));
+                        var kbContext = kbResult?.Block;
+                        bankProblem = kbResult?.SelectionProblem;
 
                         var proofSystemPrompt = ProofreadingPrompt.BuildSystemPrompt(
                             sourceLang, targetLang, termbaseTerms, customPromptContent,
@@ -13691,8 +13702,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         // The block the run will send. Made here when this preview
                         // comes first - for a large bank that is the one model call
                         // that picks what this document needs - and the run reuses it.
-                        var kbContext = KbBlockNow(KbContextForTranslation(
+                        var kbResult = KbResultNow(KbContextForTranslation(
                             GetProjectName(), sourceLang, targetLang));
+                        var kbContext = kbResult?.Block;
+                        bankProblem = kbResult?.SelectionProblem;
 
                         // Through the run's own functions, which also decide where the
                         // terms go (a one-segment scope carries them in the user message).
@@ -13778,13 +13791,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     }
                 }
 
-                ShowPromptPreview(batchControl, aiSettings, segments.Count, promptText);
+                ShowPromptPreview(batchControl, aiSettings, segments.Count, promptText, bankProblem);
             });
         }
 
         private void ShowPromptPreview(
             Controls.BatchTranslateControl batchControl, AiSettings aiSettings,
-            int segmentCount, string promptText)
+            int segmentCount, string promptText, string bankProblem = null)
         {
             var modeLabel = batchControl.CurrentMode == BatchMode.Translate ? "translation"
                 : batchControl.TargetOnly ? "proofreading, translation only" : "proofreading";
@@ -13812,14 +13825,14 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                   "and you are not in Clipboard Mode, language-specific checks, and the " +
                   "translation of the whole document), followed by the numbered segment list. " +
                   "Translation only: no source text and no termbase entries are sent. " +
-                  "No LLM call is made by this preview."
+                  "No translation is requested by this preview."
                 : "This is exactly what will be sent to the AI: the assembled system prompt " +
                   "(including the active custom prompt, termbase entries, the memory bank when " +
                   "SuperMemory is on and you are not in Clipboard Mode, language-specific " +
                   "checks, and the full bilingual document context for proofread), followed by " +
-                  "the numbered segment list. No LLM call is made by this preview.");
+                  "the numbered segment list. No translation is requested by this preview.");
 
-            using (var dlg = new Controls.PromptPreviewDialog(title, headerText, promptText))
+            using (var dlg = new Controls.PromptPreviewDialog(title, headerText, promptText, bankProblem))
             {
                 dlg.ShowDialog();
             }

@@ -86,6 +86,20 @@ namespace Supervertaler.Trados.Core
 
             /// <summary>Lines for the Batch log, each complete in itself.</summary>
             public List<string> Log = new List<string>();
+
+            /// <summary>
+            /// Why the model could not be asked which parts of the bank the document
+            /// needs, so that all of them went in; null when it was asked, or when
+            /// the bank is small enough not to need asking. For the prompt preview.
+            /// </summary>
+            public string SelectionProblem;
+
+            /// <summary>
+            /// The question did not reach a model (server down, refused, an error
+            /// reply). Such a result is not kept for the document: the next caller
+            /// asks again. A timeout is kept - asking again costs the same wait.
+            /// </summary>
+            internal bool AskAgain;
         }
 
         /// <summary>
@@ -227,18 +241,24 @@ namespace Supervertaler.Trados.Core
 
                     task = Task.Run(() =>
                     {
+                        Exception chooserError = null;
                         try
                         {
-                            return Build(full, text, sourceLang, targetLang,
+                            var result = Build(full, text, sourceLang, targetLang,
                                 client == null
                                     ? null
                                     : (Func<ArticleSelectionRequest, IList<string>>)(request =>
-                                        ChooseArticles(client, request, chooserTimeout)),
+                                    {
+                                        try { return ChooseArticles(client, request, chooserTimeout); }
+                                        catch (Exception ex) { chooserError = ex; throw; }
+                                    }),
                                 chooserName,
                                 // A reader of its own: this runs on a pool thread.
                                 () => new MemoryBankReader(bankDir).LoadContext(projectName, null, sourceLang, targetLang,
                                     tokenBudget: TokenBudget, forTranslation: true),
                                 label, stem);
+                            if (chooserError != null) NoteSelectionProblem(result, chooserError);
+                            return result;
                         }
                         finally { client?.Dispose(); }
                     });
@@ -249,6 +269,9 @@ namespace Supervertaler.Trados.Core
                     _lastKey = key;
                     _last = task;
                 }
+                // Registered only now that _last holds the task: a refused connection
+                // fails in milliseconds, possibly before the assignment above.
+                task.ContinueWith(ForgetIfAskAgain, TaskContinuationOptions.ExecuteSynchronously);
                 return task;
             }
             catch (Exception ex)
@@ -258,6 +281,47 @@ namespace Supervertaler.Trados.Core
                 DiagnosticLog.WriteAlways("SuperMemory", "Could not prepare the bank for translation, so nothing from it is sent: " + ex.Message);
                 return none;   // the bank is optional - never block translation
             }
+        }
+
+        /// <summary>
+        /// Drops <paramref name="t"/> as the remembered block when its question never
+        /// reached a model, so the next caller - the preview, Alt+T, the next run -
+        /// asks again rather than sending the whole bank until a bank file changes
+        /// (it did, 2026-12-09: Ollama's server was down for one preview, and the
+        /// document kept the whole bank). Callers already holding it keep it.
+        /// </summary>
+        internal static void ForgetIfAskAgain(Task<Result> t)
+        {
+            if (t.Status != TaskStatus.RanToCompletion || t.Result?.AskAgain != true) return;
+            lock (_lastLock)
+            {
+                if (!ReferenceEquals(_last, t)) return;
+                _last = null;
+                _lastKey = null;
+            }
+        }
+
+        /// <summary>
+        /// Says, first in the log and in <see cref="Result.SelectionProblem"/>, that
+        /// the model could not be asked and so every part of the bank goes in. The
+        /// extract's own report says it too, but as one indented line among many,
+        /// under a first line that reads as a successful selection.
+        /// </summary>
+        internal static void NoteSelectionProblem(Result result, Exception error)
+        {
+            if (result == null || error == null) return;
+            var timedOut = error is TimeoutException;
+            result.AskAgain = !timedOut;
+            result.SelectionProblem = (timedOut
+                    ? "The AI took too long to say which parts of the memory bank this document needs ("
+                    : "The AI could not be asked which parts of the memory bank this document needs (")
+                // The innermost message: "An error occurred while sending the request"
+                // says nothing; the socket error under it says the server refused.
+                + error.GetBaseException().Message.Trim().TrimEnd('.') + "), so all of them are sent, within a budget of " + Tokens(TokenBudget) + ". "
+                + (timedOut
+                    ? "This stays so for this document until a bank file changes."
+                    : "It is asked again next time.");
+            result.Log.Insert(0, "SuperMemory: " + result.SelectionProblem);
         }
 
         /// <summary>

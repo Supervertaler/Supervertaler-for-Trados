@@ -40,13 +40,16 @@ namespace Supervertaler.Trados.Controls
         private Button _btnClose;
         private Label _lblHeader;
 
-        public PromptPreviewDialog(string title, string contentLabel, string content)
+        /// <param name="warning">Shown in amber under the header when given: something
+        /// that makes this prompt differ from what the translator would expect, such as
+        /// a memory bank that could not be narrowed down for the document.</param>
+        public PromptPreviewDialog(string title, string contentLabel, string content, string warning = null)
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
-            BuildUI(title, contentLabel, content);
+            BuildUI(title, contentLabel, content, warning);
         }
 
-        private void BuildUI(string title, string contentLabel, string content)
+        private void BuildUI(string title, string contentLabel, string content, string warning)
         {
             // Scaled to the screen DPI by DialogScale.Apply at the end of the
             // constructor: AutoScaleMode.Dpi, which this set before, scaled nothing.
@@ -144,6 +147,21 @@ namespace Supervertaler.Trados.Controls
             pnlButtons.Controls.Add(_btnClose);
 
             Controls.Add(_txt);
+            if (!string.IsNullOrWhiteSpace(warning))
+            {
+                // Between the text and the header, so it docks just below the header.
+                Controls.Add(new Label
+                {
+                    Dock = DockStyle.Top,
+                    Height = 48,
+                    Padding = new Padding(12, 6, 12, 6),
+                    Text = "⚠ " + warning,
+                    ForeColor = Color.FromArgb(138, 90, 0),
+                    BackColor = Color.FromArgb(255, 244, 214),
+                    AutoSize = false,
+                    TextAlign = ContentAlignment.MiddleLeft
+                });
+            }
             Controls.Add(_lblHeader);
             Controls.Add(pnlButtons);
             Supervertaler.Trados.Core.DialogScale.Apply(this);
