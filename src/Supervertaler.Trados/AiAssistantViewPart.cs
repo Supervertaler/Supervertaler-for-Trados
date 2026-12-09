@@ -1468,6 +1468,8 @@ namespace Supervertaler.Trados
                 var warnings = new List<string>();
                 var termbaseWarning = BridgeTermbaseWarning();
                 if (termbaseWarning != null) warnings.Add(termbaseWarning);
+                var notReadWarning = BridgeNotReadTermbaseWarning();
+                if (notReadWarning != null) warnings.Add(notReadWarning);
                 var bankWarning = BridgeMemoryBankWarning();   // #135
                 if (bankWarning != null) warnings.Add(bankWarning);
                 warnings.AddRange(UnsegmentedTextMonitor.BridgeWarnings());   // text outside segments
@@ -4229,6 +4231,29 @@ namespace Supervertaler.Trados
         /// exactly what the single old warning would have done, had it fired at all
         /// for the AI case. It didn't: it only ever tested Read (issue #58).
         /// </summary>
+        /// <summary>
+        /// Names the Trados project termbases the open document cannot use (no index
+        /// for one of its languages), or null. A termbase meant for this job and silently
+        /// unread looks exactly like one with no matching terms. Only when NONE of the
+        /// project's termbases is read: in a multilingual project an EN-IT termbase is
+        /// rightly unread on the Dutch documents, and saying so on every call is noise
+        /// (list_resources still lists it, with the reason).
+        /// </summary>
+        private static string BridgeNotReadTermbaseWarning()
+        {
+            try
+            {
+                var notRead = TermLensEditorViewPart.GetMultiTermNotRead();
+                if (notRead == null || notRead.Count == 0) return null;
+                if (TermLensEditorViewPart.GetMultiTermConfigs().Count > 0) return null;
+                return $"{notRead.Count} termbase(s) attached to this Trados project are not read for this " +
+                       "document: " + string.Join("; ", notRead.Select(c => $"'{c.TermbaseName}' – {c.NotReadReason}")) +
+                       ". Tell the user if one of them should apply here: a language held under another name is " +
+                       "mapped in Studio's Project Settings > Termbases > Language mapping.";
+            }
+            catch { return null; }
+        }
+
         private string BridgeTermbaseWarning()
         {
             int total, readEnabled, aiEnabled;
@@ -4447,6 +4472,36 @@ namespace Supervertaler.Trados
             {
                 System.Diagnostics.Debug.WriteLine(
                     $"[SupervertalerBridge] studio termbase listing threw: {ex.Message}");
+            }
+
+            // Attached termbases the open document cannot use (no index for one of
+            // its languages): listed with the reason rather than left out.
+            try
+            {
+                foreach (var config in TermLensEditorViewPart.GetMultiTermNotRead())
+                {
+                    if (config == null) continue;
+                    response.Termbases.Add(new BridgeTermbaseResource
+                    {
+                        Name = config.TermbaseName,
+                        Languages = $"{config.SourceIndexName ?? "?"} → {config.TargetIndexName ?? "?"}",
+                        Terms = 0,
+                        IsProjectTermbase = true,
+                        ReadEnabled = false,
+                        WriteEnabled = false,
+                        Kind = Core.TermbaseCatalog.KindOfFile(config.FilePath),
+                        Id = config.SyntheticId,
+                        File = config.FilePath,
+                        Status = config.NotReadReason +
+                                 " (if it does hold that language under another name, it is mapped in Studio's " +
+                                 "Project Settings > Termbases > Language mapping)"
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine(
+                    $"[SupervertalerBridge] not-read termbase listing threw: {ex.Message}");
             }
 
             // Derived from the list just built rather than re-queried, so the

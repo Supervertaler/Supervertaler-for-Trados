@@ -40,8 +40,27 @@ namespace Supervertaler.Trados.Core
         /// </summary>
         public static List<MultiTermTermbaseConfig> DetectTermbases(
             IStudioDocument activeDocument)
+            => DetectTermbases(activeDocument, null);
+
+        /// <summary>
+        /// As <see cref="DetectTermbases(IStudioDocument)"/>, and also adds to
+        /// <paramref name="notRead"/> (when given) every attached termbase that cannot be
+        /// read for the open document, with <see cref="MultiTermTermbaseConfig.NotReadReason"/>
+        /// saying why, so the settings grid and list_resources can show it instead of
+        /// leaving it out.
+        ///
+        /// <para>Index names come from Studio's project-wide language mapping first. Where
+        /// that maps no index to the document's source or target language, each termbase is
+        /// asked for an index of its own in that language. Before this, one unmapped
+        /// language dropped EVERY termbase: a project whose default termbase was EN-IT had
+        /// Dutch unmapped, and its EN-NL termbase, which has Dutch, was never read either,
+        /// with no row in the settings to say so (2026-12-09).</para>
+        /// </summary>
+        public static List<MultiTermTermbaseConfig> DetectTermbases(
+            IStudioDocument activeDocument, List<MultiTermTermbaseConfig> notRead)
         {
             var result = new List<MultiTermTermbaseConfig>();
+            var skipped = new List<MultiTermTermbaseConfig>();
             string configured = null;
             Exception threw = null;
             if (activeDocument == null)
@@ -114,13 +133,16 @@ namespace Supervertaler.Trados.Core
                 if (targetIndexName == null)
                     targetIndexName = FindIndexByPrefix(langIndexMap, targetLocale);
 
+                // A language the project mapping leaves out is looked up in each
+                // termbase itself, below. Recorded for the one log line.
                 if (string.IsNullOrEmpty(sourceIndexName) || string.IsNullOrEmpty(targetIndexName))
                 {
-                    DiagnosticLog.LogIfChanged("MultiTerm",
-                        $"DetectTermbases: {configured}; could not map project locales to termbase index names " +
-                        $"(source '{sourceLocale}'→'{sourceIndexName}', target '{targetLocale}'→'{targetIndexName}'). " +
-                        $"Available indexes: [{string.Join(", ", langIndexMap.Keys)}] → [{string.Join(", ", langIndexMap.Values)}]. → 0 termbases.");
-                    return result;
+                    configured += $"; project mapping has no index for " +
+                        (string.IsNullOrEmpty(sourceIndexName) ? $"source '{sourceLocale}'" : "") +
+                        (string.IsNullOrEmpty(sourceIndexName) && string.IsNullOrEmpty(targetIndexName) ? " or " : "") +
+                        (string.IsNullOrEmpty(targetIndexName) ? $"target '{targetLocale}'" : "") +
+                        $" (mapped: [{string.Join(", ", langIndexMap.Keys)}] → [{string.Join(", ", langIndexMap.Values)}]), " +
+                        "so each termbase's own indexes were asked";
                 }
 
                 // Enumerate each termbase in the project configuration
@@ -184,16 +206,38 @@ namespace Supervertaler.Trados.Core
                         // in Trados doesn't lose the ticks).
                         long syntheticId = MakeStableSyntheticId(filePath);
 
-                        result.Add(new MultiTermTermbaseConfig
+                        // The project mapping wins; a language it leaves out comes
+                        // from this termbase's own indexes.
+                        string srcIndex = sourceIndexName;
+                        string tgtIndex = targetIndexName;
+                        if (string.IsNullOrEmpty(srcIndex) || string.IsNullOrEmpty(tgtIndex))
+                        {
+                            var own = GetOwnIndexes(filePath);
+                            if (string.IsNullOrEmpty(srcIndex)) srcIndex = FindOwnIndex(own, sourceLocale);
+                            if (string.IsNullOrEmpty(tgtIndex)) tgtIndex = FindOwnIndex(own, targetLocale);
+                        }
+
+                        var config = new MultiTermTermbaseConfig
                         {
                             FilePath = filePath,
                             TermbaseName = name,
-                            SourceIndexName = sourceIndexName,
-                            TargetIndexName = targetIndexName,
+                            SourceIndexName = srcIndex,
+                            TargetIndexName = tgtIndex,
                             SyntheticId = syntheticId,
                             TradosEnabled = tb.Enabled,
                             SettingsXml = settingsXml
-                        });
+                        };
+
+                        if (string.IsNullOrEmpty(srcIndex) || string.IsNullOrEmpty(tgtIndex))
+                        {
+                            config.NotReadReason = NotReadReasonFor(
+                                string.IsNullOrEmpty(srcIndex) ? sourceLocale : null,
+                                string.IsNullOrEmpty(tgtIndex) ? targetLocale : null);
+                            skipped.Add(config);
+                            continue;
+                        }
+
+                        result.Add(config);
                     }
                     catch { }
                 }
@@ -208,8 +252,102 @@ namespace Supervertaler.Trados.Core
                 + (threw != null ? "threw " + threw + "; " : "")
                 + (configured != null ? configured + "; " : "")
                 + $"returning {result.Count} usable .sdltb/.ttb termbase(s)"
-                + (result.Count > 0 ? " — " + string.Join(", ", result.ConvertAll(c => c.TermbaseName)) : "."));
+                + (result.Count > 0 ? " — " + string.Join(", ", result.ConvertAll(c => c.TermbaseName)) : ".")
+                + (skipped.Count > 0 ? $" Not read: {string.Join(", ", skipped.ConvertAll(c => c.TermbaseName + " (" + c.NotReadReason + ")"))}." : ""));
+            notRead?.AddRange(skipped);
             return result;
+        }
+
+        /// <summary>What the user is told about a termbase with no index for a language
+        /// of the open document. Null locale = that side was found.</summary>
+        internal static string NotReadReasonFor(string missingSourceLocale, string missingTargetLocale)
+        {
+            var missing = new List<string>();
+            if (!string.IsNullOrEmpty(missingSourceLocale)) missing.Add(LanguageDisplayName(missingSourceLocale));
+            if (!string.IsNullOrEmpty(missingTargetLocale)) missing.Add(LanguageDisplayName(missingTargetLocale));
+            return $"Not read for this document: it has no {string.Join(" or ", missing)} index";
+        }
+
+        /// <summary>"Dutch" for "nl-NL": a termbase index is per language, not per country.</summary>
+        private static string LanguageDisplayName(string locale)
+        {
+            try { return new System.Globalization.CultureInfo(locale.Split('-')[0]).EnglishName; }
+            catch { return locale; }
+        }
+
+        // ── Each termbase's own language indexes ────────────────────────────
+        //
+        // Read only when the project mapping leaves a language out, and cached by
+        // file path + last write time: detection runs every 2 s from TermLens's
+        // config poll, and opening an .sdltb through OleDb each time would be far
+        // too slow. Bounded by the number of termbase files a user attaches. A file
+        // that cannot be opened is cached as having no indexes until it changes.
+        private static readonly object _ownIndexLock = new object();
+        private static readonly Dictionary<string, (DateTime Stamp, List<(string Name, string Locale)> Indexes)> _ownIndexes =
+            new Dictionary<string, (DateTime, List<(string, string)>)>(StringComparer.OrdinalIgnoreCase);
+
+        private static List<(string Name, string Locale)> GetOwnIndexes(string filePath)
+        {
+            DateTime stamp;
+            try { stamp = File.GetLastWriteTimeUtc(filePath); }
+            catch { return new List<(string, string)>(); }
+
+            lock (_ownIndexLock)
+            {
+                if (_ownIndexes.TryGetValue(filePath, out var cached) && cached.Stamp == stamp)
+                    return cached.Indexes;
+            }
+
+            // Opened outside the lock: a slow OleDb open must not hold up another thread
+            // asking about a different file. Two threads may both read the same file once;
+            // the result is the same, so the later write is harmless.
+            var indexes = new List<(string Name, string Locale)>();
+            try
+            {
+                using (var reader = TermbaseReaderFactory.Create(filePath))
+                {
+                    if (reader.Open())
+                    {
+                        if (reader is MultiTermReader mt) indexes = mt.GetLanguageIndexes();
+                        else if (reader is TtbReader ttb) indexes = ttb.GetLanguageIndexes();
+                    }
+                    else
+                        DiagnosticLog.Log("MultiTerm", $"GetOwnIndexes: '{Path.GetFileName(filePath)}' could not be opened: {reader.LastError}");
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Log("MultiTerm", $"GetOwnIndexes: '{Path.GetFileName(filePath)}' threw: {ex.Message}");
+            }
+
+            lock (_ownIndexLock) _ownIndexes[filePath] = (stamp, indexes);
+            return indexes;
+        }
+
+        /// <summary>
+        /// The index in <paramref name="indexes"/> for <paramref name="locale"/> (a culture
+        /// name such as "nl-NL"), or null. Tries, in order: the same locale ("NL-NL"); the
+        /// bare language ("NL"); any index of that language ("NL-BE"); an index named after
+        /// the language ("Dutch"). Termbase locales are stored in any case ("EN", "EN-GB").
+        /// </summary>
+        internal static string FindOwnIndex(IList<(string Name, string Locale)> indexes, string locale)
+        {
+            if (indexes == null || indexes.Count == 0 || string.IsNullOrEmpty(locale)) return null;
+            string lang = locale.Split('-')[0];
+
+            foreach (var ix in indexes)
+                if (string.Equals(ix.Locale, locale, StringComparison.OrdinalIgnoreCase)) return ix.Name;
+            foreach (var ix in indexes)
+                if (string.Equals(ix.Locale, lang, StringComparison.OrdinalIgnoreCase)) return ix.Name;
+            foreach (var ix in indexes)
+                if ((ix.Locale ?? "").Split('-')[0].Equals(lang, StringComparison.OrdinalIgnoreCase)) return ix.Name;
+
+            string languageName = null;
+            try { languageName = new System.Globalization.CultureInfo(lang).EnglishName; } catch { }
+            if (!string.IsNullOrEmpty(languageName))
+                foreach (var ix in indexes)
+                    if (string.Equals(ix.Name, languageName, StringComparison.OrdinalIgnoreCase)) return ix.Name;
+            return null;
         }
 
         /// <summary>

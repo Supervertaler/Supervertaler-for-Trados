@@ -1652,7 +1652,9 @@ namespace Supervertaler.Trados.Settings
                 {
                     bool isRead = !disabledMtIds.Contains(info.SyntheticId);
                     bool isAiMt = enabledAiMt.Contains(info.SyntheticId);
-                    var langText = !string.IsNullOrEmpty(info.SourceIndexName)
+                    bool notRead = info.LoadMode == MultiTermLoadMode.NotRead;
+                    var langText = notRead ? "Not read (hover for why)"
+                        : !string.IsNullOrEmpty(info.SourceIndexName)
                         && !string.IsNullOrEmpty(info.TargetIndexName)
                         ? $"{info.SourceIndexName} \u2192 {info.TargetIndexName}"
                         : info.LoadMode == MultiTermLoadMode.Failed ? "Failed to load" : "";
@@ -1681,6 +1683,16 @@ namespace Supervertaler.Trados.Settings
                     row.Cells["colCS"].ReadOnly = true;
                     row.DefaultCellStyle.BackColor = Color.FromArgb(232, 245, 233);
                     row.DefaultCellStyle.SelectionBackColor = Color.FromArgb(200, 230, 201);
+                    if (notRead)
+                    {
+                        // Attached in Studio but unusable for this document (no index
+                        // for one of its languages): greyed, with the reason, so it is
+                        // never simply missing from the list.
+                        row.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                        foreach (DataGridViewCell cell in row.Cells)
+                            cell.ToolTipText = info.Status + ". If it does hold that language under another " +
+                                "name, map it in Studio's Project Settings > Termbases > Language mapping.";
+                    }
                 }
             }
 

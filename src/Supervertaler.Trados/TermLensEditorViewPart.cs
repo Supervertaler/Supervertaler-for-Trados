@@ -76,6 +76,10 @@ namespace Supervertaler.Trados
 
         // MultiTerm integration
         private List<MultiTermTermbaseConfig> _multiTermConfigs;
+        /// <summary>Attached termbases the open document cannot use (no index for one of
+        /// its languages), each with its NotReadReason. Never loaded; listed so the user
+        /// sees why. Set with <see cref="_multiTermConfigs"/>.</summary>
+        private List<MultiTermTermbaseConfig> _multiTermNotRead;
         private List<MultiTermTermbaseInfo> _multiTermInfos;
         private List<TerminologyProviderFallback> _fallbackProviders;
         private Dictionary<string, DateTime> _multiTermFileTimestamps;
@@ -481,12 +485,15 @@ namespace Supervertaler.Trados
                 UiThread.Invoke(() => _control.Value.ClearMultiTermEntries());
                 DisposeFallbackProviders();
                 _multiTermConfigs = null;
+                _multiTermNotRead = null;
                 _multiTermInfos = null;
                 _multiTermFileTimestamps = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
 
                 if (_activeDocument == null) return;
 
-                _multiTermConfigs = MultiTermProjectDetector.DetectTermbases(_activeDocument);
+                var notRead = new List<MultiTermTermbaseConfig>();
+                _multiTermConfigs = MultiTermProjectDetector.DetectTermbases(_activeDocument, notRead);
+                _multiTermNotRead = notRead;
 
                 if (_multiTermConfigs.Count == 0)
                 {
@@ -1142,7 +1149,24 @@ namespace Supervertaler.Trados
                     return result;
                 }
 
-                var configs = MultiTermProjectDetector.DetectTermbases(doc);
+                var notRead = new List<MultiTermTermbaseConfig>();
+                var configs = MultiTermProjectDetector.DetectTermbases(doc, notRead);
+                // Termbases the document cannot use still get a row, saying why:
+                // leaving them out made a termbase attached in Studio simply absent.
+                foreach (var config in notRead)
+                {
+                    if (!seenIds.Add(config.SyntheticId)) continue;
+                    result.Add(new MultiTermTermbaseInfo
+                    {
+                        SyntheticId = config.SyntheticId,
+                        FilePath = config.FilePath,
+                        Name = config.TermbaseName,
+                        SourceIndexName = config.SourceIndexName,
+                        TargetIndexName = config.TargetIndexName,
+                        LoadMode = MultiTermLoadMode.NotRead,
+                        Status = config.NotReadReason
+                    });
+                }
                 foreach (var config in configs)
                 {
                     // Already represented by the live snapshot – keep that row (its
@@ -1205,6 +1229,17 @@ namespace Supervertaler.Trados
         public static List<MultiTermTermbaseConfig> GetMultiTermConfigs()
         {
             return _currentInstance?._multiTermConfigs ?? new List<MultiTermTermbaseConfig>();
+        }
+
+        /// <summary>
+        /// Termbases attached to the open document's project that it cannot use, each
+        /// with <see cref="MultiTermTermbaseConfig.NotReadReason"/>. Not in
+        /// <see cref="GetMultiTermConfigs"/> and never loaded; for list_resources and
+        /// get_active_project to name. Empty until a document is open.
+        /// </summary>
+        public static List<MultiTermTermbaseConfig> GetMultiTermNotRead()
+        {
+            return _currentInstance?._multiTermNotRead ?? new List<MultiTermTermbaseConfig>();
         }
 
         private void OnLicenseStateChanged(object sender, EventArgs e)
@@ -3187,8 +3222,13 @@ namespace Supervertaler.Trados
         {
             try
             {
-                var current = MultiTermProjectDetector.DetectTermbases(_activeDocument);
+                var currentNotRead = new List<MultiTermTermbaseConfig>();
+                var current = MultiTermProjectDetector.DetectTermbases(_activeDocument, currentNotRead);
                 var loaded = _multiTermConfigs;
+
+                // A termbase that became readable or unreadable (the user changed
+                // Studio's language mapping) is a change even at the same count.
+                if (currentNotRead.Count != (_multiTermNotRead?.Count ?? 0)) return true;
 
                 // Both null/empty → no change
                 var currentCount = current?.Count ?? 0;
@@ -3202,6 +3242,9 @@ namespace Supervertaler.Trados
                 for (int i = 0; i < currentCount; i++)
                 {
                     if (!string.Equals(current[i].FilePath, loaded[i].FilePath, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (!string.Equals(current[i].SourceIndexName, loaded[i].SourceIndexName, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(current[i].TargetIndexName, loaded[i].TargetIndexName, StringComparison.OrdinalIgnoreCase))
                         return true;
                 }
 
