@@ -1358,6 +1358,11 @@ namespace Supervertaler.Trados.Settings
         // ones after _termbases.Count.
         private static bool IsDatabaseRow(DataGridViewRow row) => row.Tag is TermbaseInfo;
 
+        // A Trados termbase the open document cannot use (no index for one of its
+        // languages). Its Read and AI boxes are locked; bulk ticks pass it by.
+        private static bool IsNotReadRow(DataGridViewRow row)
+            => row.Tag is MultiTermTermbaseInfo mt && mt.LoadMode == MultiTermLoadMode.NotRead;
+
         private void OnColumnHeaderMouseClick(object sender, DataGridViewCellMouseEventArgs e)
         {
             var col = _dgvTermbases.Columns[e.ColumnIndex];
@@ -1388,6 +1393,7 @@ namespace Supervertaler.Trados.Settings
                 foreach (var row in TermbaseGridFilter.BulkTargets(_dgvTermbases))
                 {
                     if (skipMultiTerm && !IsDatabaseRow(row)) continue;
+                    if (IsNotReadRow(row)) continue;
                     if (!(row.Cells[col.Name].Value as bool? ?? false))
                     {
                         allChecked = false;
@@ -1399,6 +1405,7 @@ namespace Supervertaler.Trados.Settings
                 foreach (var row in TermbaseGridFilter.BulkTargets(_dgvTermbases))
                 {
                     if (skipMultiTerm && !IsDatabaseRow(row)) continue;
+                    if (IsNotReadRow(row)) continue;
 
                     // Skip non-matching termbases when bulk-ticking Write –
                     // each one needs explicit per-termbase confirmation, not a
@@ -1650,9 +1657,12 @@ namespace Supervertaler.Trados.Settings
 
                 foreach (var info in _multiTermInfos)
                 {
-                    bool isRead = !disabledMtIds.Contains(info.SyntheticId);
-                    bool isAiMt = enabledAiMt.Contains(info.SyntheticId);
                     bool notRead = info.LoadMode == MultiTermLoadMode.NotRead;
+                    // A termbase the open document cannot use shows unticked: a tick
+                    // would claim it is read. Its stored ticks are kept as they are
+                    // (see SaveSettings) - they apply to documents in its languages.
+                    bool isRead = !notRead && !disabledMtIds.Contains(info.SyntheticId);
+                    bool isAiMt = !notRead && enabledAiMt.Contains(info.SyntheticId);
                     var langText = notRead ? "Not read (hover for why)"
                         : !string.IsNullOrEmpty(info.SourceIndexName)
                         && !string.IsNullOrEmpty(info.TargetIndexName)
@@ -1689,6 +1699,8 @@ namespace Supervertaler.Trados.Settings
                         // for one of its languages): greyed, with the reason, so it is
                         // never simply missing from the list.
                         row.DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                        row.Cells["colRead"].ReadOnly = true;
+                        row.Cells["colAi"].ReadOnly = true;
                         foreach (DataGridViewCell cell in row.Cells)
                             cell.ToolTipText = info.Status + ". If it does hold that language under another " +
                                 "name, map it in Studio's Project Settings > Termbases > Language mapping.";
@@ -2503,7 +2515,11 @@ namespace Supervertaler.Trados.Settings
 
             var dbPath = _txtTermbasePath.Text;
 
-            // Iterate by Tag so the mapping survives column sorts
+            // Iterate by Tag so the mapping survives column sorts. A not-read row's
+            // boxes are shown unticked and locked, so its stored ticks are carried
+            // over from before rather than read from the grid.
+            var wasDisabledMt = new HashSet<long>(_settings.DisabledMultiTermIds ?? new List<long>());
+            var wasAiMt = new HashSet<long>(_settings.AiSettings?.EnabledAiMultiTermIds ?? new List<long>());
             _settings.DisabledMultiTermIds = new List<long>();
             var disabledAiIds = new List<long>();        // .db termbases unticked for AI (opt-out)
             var enabledAiMtIds = new List<long>();       // MultiTerm termbases ticked for AI (opt-in)
@@ -2528,6 +2544,11 @@ namespace Supervertaler.Trados.Settings
 
                     var aiChecked = row.Cells["colAi"].Value as bool? ?? false;
                     if (!aiChecked) disabledAiIds.Add(tb.Id);
+                }
+                else if (row.Tag is MultiTermTermbaseInfo nrInfo && nrInfo.LoadMode == MultiTermLoadMode.NotRead)
+                {
+                    if (wasDisabledMt.Contains(nrInfo.SyntheticId)) _settings.DisabledMultiTermIds.Add(nrInfo.SyntheticId);
+                    if (wasAiMt.Contains(nrInfo.SyntheticId)) enabledAiMtIds.Add(nrInfo.SyntheticId);
                 }
                 else if (row.Tag is MultiTermTermbaseInfo mtInfo)
                 {
