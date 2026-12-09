@@ -39,6 +39,7 @@ namespace Supervertaler.Trados.Controls
         private Button _btnCopy;
         private Button _btnClose;
         private Label _lblHeader;
+        private Label _lblWarning;
 
         /// <param name="warning">Shown in amber under the header when given: something
         /// that makes this prompt differ from what the translator would expect, such as
@@ -67,10 +68,10 @@ namespace Supervertaler.Trados.Controls
             _lblHeader = new Label
             {
                 Dock = DockStyle.Top,
-                // Three lines: the banner now carries which request this is out of
-                // how many, and that the document context is repeated in each. That
-                // used to be a footnote 90,000 characters below, where it was read
-                // by nobody.
+                // As tall as its text at the window's width (FitToText): it carries
+                // which request this is out of how many, and that used to be a
+                // footnote 90,000 characters below, where it was read by nobody. A
+                // fixed three lines cut its last sentence off.
                 Height = 64,
                 Padding = new Padding(12, 10, 12, 0),
                 Text = contentLabel ?? "This is exactly what will be sent to the AI for this batch.",
@@ -150,7 +151,7 @@ namespace Supervertaler.Trados.Controls
             if (!string.IsNullOrWhiteSpace(warning))
             {
                 // Between the text and the header, so it docks just below the header.
-                Controls.Add(new Label
+                _lblWarning = new Label
                 {
                     Dock = DockStyle.Top,
                     Height = 48,
@@ -160,14 +161,38 @@ namespace Supervertaler.Trados.Controls
                     BackColor = Color.FromArgb(255, 244, 214),
                     AutoSize = false,
                     TextAlign = ContentAlignment.MiddleLeft
-                });
+                };
+                Controls.Add(_lblWarning);
             }
             Controls.Add(_lblHeader);
             Controls.Add(pnlButtons);
             Supervertaler.Trados.Core.DialogScale.Apply(this);
 
+            Load += (s, e) => FitLabels();
+            Resize += (s, e) => FitLabels();
+
             AcceptButton = _btnClose;
             CancelButton = _btnClose;
+        }
+
+        private void FitLabels()
+        {
+            FitToText(_lblHeader);
+            FitToText(_lblWarning);
+        }
+
+        /// <summary>
+        /// Makes a top-docked label exactly as tall as its wrapped text at its
+        /// current width. Measured after DialogScale, so the font and padding are
+        /// the scaled ones.
+        /// </summary>
+        private static void FitToText(Label label)
+        {
+            if (label == null || label.Width <= 0) return;
+            // The label's own measure: same renderer and wrapping as its painting,
+            // padding included (TextRenderer.MeasureText came out a line short).
+            var height = label.GetPreferredSize(new Size(Math.Max(50, label.Width), 0)).Height + 4;
+            if (label.Height != height) label.Height = height;
         }
     }
 }
