@@ -9,7 +9,7 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.212 / 19.20.212] – Unreleased
+## [18.20.212 / 19.20.212] – 2026-12-10
 
 ### Added
 - ★ **Browse EverTM: a spreadsheet-like window to search, filter, sort, edit and delete its translation units.** Open it with **Browse...** in the EverTM window or **Options → Browse EverTM...** in the EverTM Matches pane. Filter by project, client, subject, document, user and dates, sort by clicking a column heading, and export what the list shows to TMX. It stays quick with millions of units.
