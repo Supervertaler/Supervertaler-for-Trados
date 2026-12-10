@@ -596,11 +596,11 @@ namespace Supervertaler.Trados.Controls
                 "and TM data to generate a domain-specific translation prompt using AI.\r\n\r\n" +
                 "The result appears in the AI Assistant chat, where you can refine it.\r\n" +
                 "Right-click any assistant message \u2192 \u201cSave as Prompt\u2026\u201d to save it.\r\n\r\n" +
-                "Always uses the AI provider configured in AI Settings \u2013 Clipboard Mode\r\n" +
-                "does not apply to AutoPrompt, only to the actual Translate / Proofread\r\n" +
-                "passes. Useful pattern: keep Clipboard Mode ticked, click AutoPrompt to\r\n" +
-                "generate the prompt via your paid API, then run the bulk Translate via\r\n" +
-                "clipboard against a free web-tier model.");
+                "With Clipboard Mode ticked, AutoPrompt uses no API: it copies the request,\r\n" +
+                "you paste it into a chat window (claude.ai, Gemini, ChatGPT), copy the\r\n" +
+                "reply and click \u201cPaste prompt from Clipboard\u201d. The prompt is checked,\r\n" +
+                "saved and made the active prompt. To generate it through the API\r\n" +
+                "instead, untick Clipboard Mode before clicking AutoPrompt.");
             Controls.Add(_lnkGeneratePrompt);
             y += Px(28);
 
@@ -1080,6 +1080,19 @@ namespace Supervertaler.Trados.Controls
         {
             if (_btnPasteFromClipboard != null)
                 _btnPasteFromClipboard.Enabled = enabled;
+        }
+
+        /// <summary>
+        /// The paste button says what it is waiting for: an AutoPrompt reply
+        /// (a prompt to save) or a batch reply (translations to write). One
+        /// button; the last copy decides.
+        /// </summary>
+        public void SetPasteWaitsForPrompt(bool prompt)
+        {
+            if (_btnPasteFromClipboard == null) return;
+            _btnPasteFromClipboard.Text = prompt
+                ? "📋  Paste prompt from Clipboard"
+                : "📋  Paste from Clipboard";
         }
 
         // ─── Event Handlers ──────────────────────────────────────

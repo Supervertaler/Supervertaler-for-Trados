@@ -34,7 +34,9 @@ namespace Supervertaler.Trados.Controls
         /// <summary>The optional free-text briefing the user typed (may be empty).</summary>
         public string ContextHint => (_hintBox.Text ?? "").Trim();
 
-        public AutoPromptContextDialog(string detectedDomain, string description)
+        /// <param name="clipboardMode">Clipboard Mode: no AI has read the document (the domain
+        /// is the keyword guess) and the button copies the request instead of sending it.</param>
+        public AutoPromptContextDialog(string detectedDomain, string description, bool clipboardMode = false)
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             Text = "AutoPrompt – confirm context";
@@ -47,16 +49,19 @@ namespace Supervertaler.Trados.Controls
 
             var intro = new Label
             {
-                Text = "Supervertaler had the AI read the document and detect the context below. " +
-                       "Confirm it, or correct it and add a short briefing so the generated prompt " +
-                       "matches your document.",
+                Text = clipboardMode
+                    ? "Clipboard Mode: the context below is guessed from the document’s wording, " +
+                      "not read by an AI. Confirm or correct it, then copy the request."
+                    : "Supervertaler had the AI read the document and detect the context below. " +
+                      "Confirm it, or correct it and add a short briefing so the generated prompt " +
+                      "matches your document.",
                 Location = new Point(14, 12),
                 Size = new Size(452, 44),
                 AutoSize = false,
             };
 
             var detected = string.IsNullOrEmpty(detectedDomain) ? "general" : detectedDomain;
-            var summaryText = "Detected context: " + Capitalize(detected)
+            var summaryText = (clipboardMode ? "Guessed context: " : "Detected context: ") + Capitalize(detected)
                 + (string.IsNullOrEmpty(description) ? "" : "  –  " + description);
             var summary = new Label
             {
@@ -94,9 +99,9 @@ namespace Supervertaler.Trados.Controls
 
             var btnGenerate = new Button
             {
-                Text = "Generate",
-                Location = new Point(298, 220),
-                Size = new Size(82, 26),
+                Text = clipboardMode ? "Copy request" : "Generate",
+                Location = clipboardMode ? new Point(270, 220) : new Point(298, 220),
+                Size = clipboardMode ? new Size(110, 26) : new Size(82, 26),
                 DialogResult = DialogResult.OK,
                 FlatStyle = FlatStyle.System,
             };

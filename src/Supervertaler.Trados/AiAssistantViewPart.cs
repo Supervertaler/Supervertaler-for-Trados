@@ -73,6 +73,11 @@ namespace Supervertaler.Trados
         // Clipboard Mode state
         private List<BatchSegment> _clipboardSegments;
 
+        // True while the clipboard request waiting for its reply is an AutoPrompt
+        // request rather than a batch one: Paste from Clipboard then saves a prompt.
+        // The last copy decides; a failed paste leaves it waiting.
+        private bool _clipboardAutoPromptPending;
+
         // Prompt library
         private PromptLibrary _promptLibrary;
 
@@ -7689,13 +7694,29 @@ namespace Supervertaler.Trados
                     return;
                 }
 
+                // Clipboard Mode (Batch Operations tick box): no API call at all. The
+                // request goes to the clipboard and the reply comes back through
+                // Paste from Clipboard, so no key is needed, the AI context check is
+                // replaced by the keyword domain, and the gloss register is left out.
+                var batchCtl = _control.Value.BatchTranslateControl;
+                var clipboard = batchCtl.IsClipboardMode;
+                if (clipboard && _clipboardPasteInProgress)
+                {
+                    batchCtl.AppendLog("A clipboard paste is still running – wait for it to finish, then run AutoPrompt again.", true);
+                    return;
+                }
+
                 // Resolve provider/API key
                 var provider = aiSettings.SelectedProvider ?? LlmModels.ProviderOpenAi;
                 string apiKey, keyProblem = null;
                 string baseUrl = null;
                 string model = aiSettings.GetModelFor(AiTask.PromptWriting);
 
-                if (provider == LlmModels.ProviderOllama)
+                if (clipboard)
+                {
+                    apiKey = null;
+                }
+                else if (provider == LlmModels.ProviderOllama)
                 {
                     apiKey = "ollama";
                     baseUrl = aiSettings.OllamaEndpoint ?? "http://localhost:11434";
@@ -7720,7 +7741,7 @@ namespace Supervertaler.Trados
                 // are Light tasks. A custom profile has one model, set above.
                 string lightModel = provider == LlmModels.ProviderCustomOpenAi ? model : aiSettings.GetModelFor(AiTask.Light);
 
-                if (string.IsNullOrEmpty(apiKey))
+                if (!clipboard && string.IsNullOrEmpty(apiKey))
                 {
                     AddErrorMessage(keyProblem);
                     return;
@@ -7852,7 +7873,7 @@ namespace Supervertaler.Trados
                 string contextDescription = "";
                 try
                 {
-                    var sample = DocumentContextClassifier.BuildSample(sourceSegments);
+                    var sample = clipboard ? null : DocumentContextClassifier.BuildSample(sourceSegments);
                     if (!string.IsNullOrEmpty(sample))
                     {
                         string classifyResp = null;
@@ -7886,7 +7907,7 @@ namespace Supervertaler.Trados
 
                 // Confirm-context dialog: let the user override the domain / add a briefing.
                 string userContextHint = "";
-                using (var ctxDlg = new Controls.AutoPromptContextDialog(detectedDomain, contextDescription))
+                using (var ctxDlg = new Controls.AutoPromptContextDialog(detectedDomain, contextDescription, clipboard))
                 {
                     if (ctxDlg.ShowDialog(_control.Value.FindForm()) != DialogResult.OK)
                         return;
@@ -7927,7 +7948,8 @@ namespace Supervertaler.Trados
                 string glossRegister = null;
                 try
                 {
-                    if (GlossRegisterEnabled)
+                    // Not in Clipboard Mode: the register is built from API calls.
+                    if (GlossRegisterEnabled && !clipboard)
                         glossRegister = await BuildGlossRegisterAsync(sourceSegments, sourceLang, aiSettings);
                 }
                 catch (Exception ex)
@@ -7966,8 +7988,10 @@ namespace Supervertaler.Trados
                 // anything is put in the chat or sent. Nothing below the threshold.
                 // The meta-prompt is the whole request (no system prompt, history or
                 // tools go with it), so its size is the size.
-                var sizeWarn = Core.AutoPromptSizeCheck.For(
-                    analysis.SegmentCount, analysis.WordCount, metaPrompt, provider, model);
+                var sizeWarn = clipboard
+                    ? Core.AutoPromptSizeCheck.ForClipboard(analysis.SegmentCount, analysis.WordCount, metaPrompt)
+                    : Core.AutoPromptSizeCheck.For(
+                        analysis.SegmentCount, analysis.WordCount, metaPrompt, provider, model);
                 if (sizeWarn != null)
                 {
                     var choiceSize = MessageBox.Show(
@@ -7989,6 +8013,32 @@ namespace Supervertaler.Trados
                 _lastAutoPromptGlossaryDerived = termbaseTerms.Count == 0;
                 _lastAutoPromptTerms = termbaseTerms;   // #124
                 _lastAutoPromptDomain = ctx.DetectedDomain;
+
+                if (clipboard)
+                {
+                    // Phase 6, Clipboard Mode: the same request, on the clipboard.
+                    // The waiting state is set only after SetText succeeded, so a
+                    // locked clipboard leaves the earlier request (if any) as it was.
+                    System.Windows.Forms.Clipboard.SetText(metaPrompt);
+                    _clipboardSegments = null;          // a new copy replaces whatever was waiting
+                    _clipboardAutoPromptPending = true;
+                    batchCtl.SetPasteWaitsForPrompt(true);
+                    batchCtl.EnablePasteButton(true);
+                    if (GlossRegisterEnabled)
+                        batchCtl.AppendLog("Clipboard Mode: AutoPrompt’s gloss register was left out (it needs the API).");
+                    batchCtl.AppendLog(Core.AutoPromptClipboard.CopiedLine(metaPrompt));
+                    BridgeLog.Write($"[AutoPrompt] Request copied to the clipboard ({metaPrompt.Length} chars, domain {ctx.DetectedDomain}).");
+                    return;
+                }
+
+                // An API run replaces a clipboard request still waiting: the checks
+                // above now describe this run, not that one.
+                if (_clipboardAutoPromptPending)
+                {
+                    _clipboardAutoPromptPending = false;
+                    batchCtl.SetPasteWaitsForPrompt(false);
+                    batchCtl.EnablePasteButton(_clipboardSegments != null && _clipboardSegments.Count > 0);
+                }
 
                 // Phase 6: Send via chat (switches to AI Assistant panel)
                 // Use 32768 tokens for prompt generation – comprehensive prompts with
@@ -8473,102 +8523,159 @@ namespace Supervertaler.Trados
                             string.Join(" | ", check.Failures));
                         return;
                     }
-
-                    // #124: the glossary is put back to the termbase it was built
-                    // from. Measured on a real 279-term run: one row dropped, one
-                    // invented, and two targets rewritten into variants - "to grind"
-                    // became "grinding / ground" - in a table the same prompt had
-                    // just declared MANDATORY and LOCKED, three paragraphs under its
-                    // own rule against exactly that. About 1% of rows, silently. The
-                    // instruction is already there in capitals; what was missing was
-                    // a check, and we supplied the rows, so we can put them back.
-                    var fix = GlossaryRepair.Apply(content, _lastAutoPromptTerms);
-                    content = fix.Prompt;
-                    if (fix.Changed || fix.TableNotFound)
-                    {
-                        BridgeLog.Write("[AutoPrompt] Glossary repair: " + fix.Summary());
-                        Core.DiagnosticLog.WriteAlways("Glossary", fix.Summary());
-                        AddNoticeMessage(fix.Summary());
-                    }
                 }
 
-                // Default name = project name, with version number if it already exists
-                var defaultName = GetProjectName() ?? "Custom Translation Prompt";
-                var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var allPrompts = _promptLibrary?.GetAllPrompts();
-                if (allPrompts != null)
-                    foreach (var p in allPrompts)
-                        existingNames.Add(p.Name);
-
-                if (existingNames.Contains(defaultName))
-                {
-                    int version = 2;
-                    while (existingNames.Contains(defaultName + " v" + version))
-                        version++;
-                    defaultName = defaultName + " v" + version;
-                }
-
-                // Ask user for a name
-                using (var dlg = new SavePromptDialog(defaultName))
-                {
-                    if (dlg.ShowDialog(_control.Value.FindForm()) != DialogResult.OK)
-                        return;
-
-                    var name = dlg.PromptName;
-                    if (string.IsNullOrWhiteSpace(name))
-                        return;
-
-                    // Provenance lives here, in YAML frontmatter, not in the prompt body:
-                    // PromptLibrary parses `description` into a field shown in the library
-                    // panel and the QuickLauncher tooltip, so it reaches the translator
-                    // without ever being sent to the translating AI.
-                    var template = new PromptTemplate
-                    {
-                        Name = name,
-                        Category = "Translate",
-                        Content = content,
-                        Description = _lastAutoPromptGlossaryDerived
-                            ? "Generated by AutoPrompt – glossary derived from the document " +
-                              "(no termbase was enabled for AI)"
-                            : "Generated by AutoPrompt",
-                        // Frontmatter `drafted_by` (core 057d9a2): a machine-drafted prompt is
-                        // distinguishable from a hand-written one wherever the library is read.
-                        DraftedBy = "autoprompt"
-                    };
-
-                    _promptLibrary.SavePrompt(template);
-
-                    // An AutoPrompt prompt is made for this project, so its next
-                    // Batch Translate should use it: it becomes the translate
-                    // prompt at once, as picking it in the Prompt list does.
-                    // Proofread's prompt is left alone, and so is the choice when a
-                    // chat message is saved by hand (that may be anything).
-                    string stored = null;
-                    if (extracted != null) stored = StoreBatchPromptChoice(false, template.RelativePath);
-                    PopulateBatchPromptDropdown();
-
-                    // Confirmation in chat
-                    var proofreadShown = _control.Value.BatchTranslateControl.CurrentMode == BatchMode.Proofread;
-                    var confirmMsg = ChatPrompt.Notice(extracted == null
-                        ? $"Prompt saved as **\"{name}\"** in the Translate category. " +
-                          "You can select it from the Prompt dropdown on the Batch Operations tab."
-                        : stored == null
-                        ? $"Prompt saved as **\"{name}\"** in the Translate category, and Batch Translate now uses it " +
-                          "(Batch Operations tab, **Prompt**). To go back, pick another prompt there." +
-                          (proofreadShown ? " Switch the tab to **Translate** to see it: Proofread keeps its own prompt." : "")
-                        : $"Prompt saved as **\"{name}\"** in the Translate category, but it could not be made the " +
-                          "active prompt (" + stored + "). Pick it from the **Prompt** list on the Batch Operations tab.");
-                    _chatHistory.Add(confirmMsg);
-                    _control.Value.AddMessage(confirmMsg);
-                    SaveChatHistory();
-                }
+                SavePromptToLibrary(content, extracted != null);
             });
+        }
+
+        /// <summary>
+        /// Saves a prompt that has passed its checks: Save as Prompt in the chat,
+        /// and Paste prompt from Clipboard in Clipboard Mode. An AutoPrompt prompt
+        /// (<paramref name="autoPrompt"/>) has its glossary put back to the
+        /// termbase first and becomes the active Translate prompt. Returns false
+        /// when the translator cancelled the name dialog, so nothing was saved.
+        /// UI thread.
+        /// </summary>
+        private bool SavePromptToLibrary(string content, bool autoPrompt)
+        {
+            var extracted = autoPrompt ? content : null;
+            if (autoPrompt)
+            {
+                // #124: the glossary is put back to the termbase it was built
+                // from. Measured on a real 279-term run: one row dropped, one
+                // invented, and two targets rewritten into variants - "to grind"
+                // became "grinding / ground" - in a table the same prompt had
+                // just declared MANDATORY and LOCKED, three paragraphs under its
+                // own rule against exactly that. About 1% of rows, silently. The
+                // instruction is already there in capitals; what was missing was
+                // a check, and we supplied the rows, so we can put them back.
+                var fix = GlossaryRepair.Apply(content, _lastAutoPromptTerms);
+                content = fix.Prompt;
+                if (fix.Changed || fix.TableNotFound)
+                {
+                    BridgeLog.Write("[AutoPrompt] Glossary repair: " + fix.Summary());
+                    Core.DiagnosticLog.WriteAlways("Glossary", fix.Summary());
+                    AddNoticeMessage(fix.Summary());
+                }
+            }
+
+            // Default name = project name, with version number if it already exists
+            var defaultName = GetProjectName() ?? "Custom Translation Prompt";
+            var existingNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var allPrompts = _promptLibrary?.GetAllPrompts();
+            if (allPrompts != null)
+                foreach (var p in allPrompts)
+                    existingNames.Add(p.Name);
+
+            if (existingNames.Contains(defaultName))
+            {
+                int version = 2;
+                while (existingNames.Contains(defaultName + " v" + version))
+                    version++;
+                defaultName = defaultName + " v" + version;
+            }
+
+            // Ask user for a name
+            using (var dlg = new SavePromptDialog(defaultName))
+            {
+                if (dlg.ShowDialog(_control.Value.FindForm()) != DialogResult.OK)
+                    return false;
+
+                var name = dlg.PromptName;
+                if (string.IsNullOrWhiteSpace(name))
+                    return false;
+
+                // Provenance lives here, in YAML frontmatter, not in the prompt body:
+                // PromptLibrary parses `description` into a field shown in the library
+                // panel and the QuickLauncher tooltip, so it reaches the translator
+                // without ever being sent to the translating AI.
+                var template = new PromptTemplate
+                {
+                    Name = name,
+                    Category = "Translate",
+                    Content = content,
+                    Description = _lastAutoPromptGlossaryDerived
+                        ? "Generated by AutoPrompt – glossary derived from the document " +
+                          "(no termbase was enabled for AI)"
+                        : "Generated by AutoPrompt",
+                    // Frontmatter `drafted_by` (core 057d9a2): a machine-drafted prompt is
+                    // distinguishable from a hand-written one wherever the library is read.
+                    DraftedBy = "autoprompt"
+                };
+
+                _promptLibrary.SavePrompt(template);
+
+                // An AutoPrompt prompt is made for this project, so its next
+                // Batch Translate should use it: it becomes the translate
+                // prompt at once, as picking it in the Prompt list does.
+                // Proofread's prompt is left alone, and so is the choice when a
+                // chat message is saved by hand (that may be anything).
+                string stored = null;
+                if (extracted != null) stored = StoreBatchPromptChoice(false, template.RelativePath);
+                PopulateBatchPromptDropdown();
+
+                // Confirmation in chat
+                var proofreadShown = _control.Value.BatchTranslateControl.CurrentMode == BatchMode.Proofread;
+                var confirmMsg = ChatPrompt.Notice(extracted == null
+                    ? $"Prompt saved as **\"{name}\"** in the Translate category. " +
+                      "You can select it from the Prompt dropdown on the Batch Operations tab."
+                    : stored == null
+                    ? $"Prompt saved as **\"{name}\"** in the Translate category, and Batch Translate now uses it " +
+                      "(Batch Operations tab, **Prompt**). To go back, pick another prompt there." +
+                      (proofreadShown ? " Switch the tab to **Translate** to see it: Proofread keeps its own prompt." : "")
+                    : $"Prompt saved as **\"{name}\"** in the Translate category, but it could not be made the " +
+                      "active prompt (" + stored + "). Pick it from the **Prompt** list on the Batch Operations tab.");
+                _chatHistory.Add(confirmMsg);
+                _control.Value.AddMessage(confirmMsg);
+                SaveChatHistory();
+                return true;
+            }
         }
 
         /// <summary>
         /// #112: a generated prompt is refused, never written partially and never
         /// written with a warning. The user gets one dialog naming what failed.
         /// </summary>
+        /// <summary>
+        /// Paste from Clipboard after an AutoPrompt request was copied. The reply
+        /// goes through the checks Save as Prompt runs on an API reply
+        /// (Core.AutoPromptClipboard.Check); a reply that fails any of them is
+        /// refused whole and the request stays waiting, so the translator can copy
+        /// the reply again and paste. Only a saved prompt ends the wait.
+        /// </summary>
+        private void PasteAutoPromptReply(Controls.BatchTranslateControl batchControl)
+        {
+            string text;
+            try { text = System.Windows.Forms.Clipboard.GetText(); }
+            catch (Exception ex)
+            {
+                batchControl.AppendLog("Could not read the clipboard (" + ex.Message + ") – try again.", true);
+                return;
+            }
+
+            var result = Core.AutoPromptClipboard.Check(text, _lastAutoPromptDomain);
+            if (result.Verdict != Core.AutoPromptClipboard.Verdict.Ok)
+            {
+                batchControl.AppendLog(result.LogLine, true);
+                BridgeLog.Write("[AutoPrompt] Clipboard reply refused: " + result.Verdict);
+                if (result.Headline != null)
+                    ShowPromptRefused(result.Headline, result.Detail);
+                return;
+            }
+
+            if (!SavePromptToLibrary(result.Prompt, autoPrompt: true))
+            {
+                batchControl.AppendLog("The prompt was not saved. Click “Paste prompt from Clipboard” again to save it.");
+                return;
+            }
+
+            _clipboardAutoPromptPending = false;
+            batchControl.SetPasteWaitsForPrompt(false);
+            batchControl.EnablePasteButton(false);
+            batchControl.AppendLog("AutoPrompt prompt saved (details in the AI Assistant chat).");
+        }
+
         private void ShowPromptRefused(string headline, string detail)
         {
             System.Windows.Forms.MessageBox.Show(
@@ -12170,6 +12277,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
             // Kept for Paste from Clipboard, which maps the reply's numbers back onto them.
             _clipboardSegments = segments;
+            _clipboardAutoPromptPending = false;   // a batch copy replaces a waiting AutoPrompt request
+            batchControl.SetPasteWaitsForPrompt(false);
             batchControl.EnablePasteButton(true);
 
             batchControl.AppendLog(
@@ -13963,6 +14072,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             SafeInvoke(() =>
             {
                 var batchControl = _control.Value.BatchTranslateControl;
+
+                // The last copy was an AutoPrompt request: the reply is a prompt.
+                if (_clipboardAutoPromptPending)
+                {
+                    PasteAutoPromptReply(batchControl);
+                    return;
+                }
 
                 if (_clipboardSegments == null || _clipboardSegments.Count == 0)
                 {
