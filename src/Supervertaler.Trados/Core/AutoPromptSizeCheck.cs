@@ -59,6 +59,25 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
+        /// The question for Clipboard Mode, where the request goes to a chat window
+        /// and costs no API money: the size, and what a chat window may do with it.
+        /// Null below the threshold.
+        /// </summary>
+        public static string ForClipboard(int segments, int words, string metaPrompt)
+        {
+            int inputTokens = TokenEstimator.EstimateTokens(metaPrompt ?? "");
+            if (!Asks(inputTokens)) return null;
+            long shownTokens = ((long)inputTokens + 500) / 1000 * 1000;
+            return $"This document has {Math.Max(0, segments):N0} segments ({Math.Max(0, words):N0} words). " +
+                   "AutoPrompt reads all of it: with its instructions, your terms and the reference material, " +
+                   $"the request comes to about {shownTokens:N0} tokens.\n\n" +
+                   "Not every chat window takes a request this long, and a long request makes a long reply, " +
+                   "which a chat window may stop part-way through. If that happens, the paste is refused " +
+                   "and nothing is saved.\n\n" +
+                   "Copy the request anyway?";
+        }
+
+        /// <summary>
         /// The same, from the numbers. <paramref name="cost"/> is null when the
         /// model's price is not known; <paramref name="isLocal"/> is a model on
         /// the translator's own computer, which costs nothing whatever the list says.

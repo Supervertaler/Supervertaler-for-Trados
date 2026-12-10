@@ -11,6 +11,9 @@
 
 ## [18.20.213 / 19.20.213] – Unreleased
 
+### Added
+- ★ **AutoPrompt now works in Clipboard Mode, with no API key and no API cost.** With **Clipboard Mode** ticked on the Batch Operations tab, AutoPrompt copies its request; paste it into a chat window such as claude.ai, copy the reply and click **Paste prompt from Clipboard**. The prompt gets the same checks as before, and an incomplete reply is refused with nothing saved.
+
 ## [18.20.212 / 19.20.212] – 2026-12-10
 
 ### Added
