@@ -11,6 +11,9 @@
 
 ## [18.20.213 / 19.20.213] – Unreleased
 
+### Fixed
+- **FigureLens now fills in "What the document says" when the captions open with "Fig. 1", "Fig. 2" and so on.** Every row of figures.md showed "–" for such captions. The captions are now also read from the source segments, so they come through even when the original document cannot be found, and figures.md says so plainly when the text describes none of the figures.
+
 ## [18.20.212 / 19.20.212] – 2026-12-10
 
 ### Added

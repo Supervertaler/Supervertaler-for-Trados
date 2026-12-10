@@ -12301,6 +12301,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             // that are only absences from the part we looked at.
             var textSigns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var rawSourceText = "";
+            // What the source segments say each figure shows. The text being
+            // translated is always here, whether or not the original .docx can
+            // be found or read (10 Dec 2026: every row said "–").
+            var segmentFigures = SegmentFigureDescriptions();
             if (_activeDocument != null)
             {
                 var sources = new List<string>();
@@ -12339,6 +12343,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     sets.Add(set);
                     figureCount += set.Images.Count;
                     if (set.Images.Count > 0) withImages.Add(f);
+                    DiagnosticLog.Log("Images", "FigureLens: " + Path.GetFileName(f) + ": " + set.Images.Count + " image(s), text describes "
+                        + set.FigureDescriptions.Count + " figure(s)");
                 }
                 catch { }
             }
@@ -12350,7 +12356,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             Supervertaler.Core.FolderFigurePlan plan = null;
             if (figureCount == 0)
             {
-                plan = Supervertaler.Core.FolderFigures.Plan(folder, Supervertaler.Core.FolderFigures.MergeDescriptions(sets));
+                plan = Supervertaler.Core.FolderFigures.Plan(folder, Supervertaler.Core.FolderFigures.MergeDescriptions(sets, segmentFigures));
                 if (!plan.FolderExists)
                 {
                     FigureOutcome("The images folder no longer exists: " + folder + ". Choose it again in FigureLens.", true);
@@ -12370,6 +12376,14 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 }
             }
             var requests = plan != null ? plan.Files.Count : figureCount;
+            DiagnosticLog.Log("Images", "FigureLens describe: " + docxFiles.Count + " original document(s), source segments describe "
+                + segmentFigures.Count + " figure(s)"
+                + (plan != null ? ", folder holds " + plan.Files.Count + " image file(s), text describes " + plan.TextFigures.Count + " figure(s)" : ""));
+            if (plan != null && plan.TextDescribesNoFigure)
+            {
+                DiagnosticLog.Log("Images", "FigureLens describe: " + Supervertaler.Core.FolderFigures.NoTextNote);
+                batchControl.AppendLog(Supervertaler.Core.FolderFigures.NoTextNote);
+            }
             var providerName = _settings?.AiSettings?.SelectedProvider ?? "the AI provider";
 
             // Ask when there is something to lose - figures.md is the file the
@@ -12449,11 +12463,21 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                                 var set = Supervertaler.Core.DocxImageExtractor.Extract(f, false, target);
                                 if (set.Images.Count == 0) continue;
+                                // A run whose text describes none of its labelled images
+                                // says so in figures.md and the log, not with a column of dashes.
+                                var noText = Supervertaler.Core.DocxImageExtractor.AddDescriptions(set, segmentFigures) == 0
+                                    && set.Images.Any(i => !string.IsNullOrEmpty(i.Label));
+                                if (noText)
+                                {
+                                    DiagnosticLog.Log("Images", "FigureLens describe: " + Path.GetFileName(f) + ": " + Supervertaler.Core.FolderFigures.NoTextNote);
+                                    SafeInvoke(() => batchControl.AppendLog(Path.GetFileName(f) + ": " + Supervertaler.Core.FolderFigures.NoTextNote));
+                                }
 
                                 var doc = new Supervertaler.Core.FiguresFile.FigureDocument
                                 {
                                     Name = Path.GetFileName(f),
                                     Set = set,
+                                    Intro = noText ? "**" + Supervertaler.Core.FolderFigures.NoTextNote + "**" : null,
                                 };
                                 documents.Add(doc);
 
@@ -12863,7 +12887,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 // The folder, and how its files match the figures the text describes:
                 // what step 2 works from when the documents hold no images. A capped
                 // directory listing, no file is opened (ReferenceImages.Scan).
-                var textFigures = Supervertaler.Core.FolderFigures.MergeDescriptions(sets);
+                var textFigures = Supervertaler.Core.FolderFigures.MergeDescriptions(sets, SegmentFigureDescriptions());
                 st.TextFigures = textFigures.Count;
                 if (!string.IsNullOrEmpty(st.Folder))
                 {
@@ -12931,6 +12955,41 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         /// documents being translated.
         /// </summary>
         private List<string> FindProjectDocx(string anchorPath) => ProjectSourceDocx();
+
+        /// <summary>
+        /// What the active document's source segments say each figure shows
+        /// ("Fig. 1 weergeeft ...", "Figuren 6-11 tonen ..."). Never null. A
+        /// placeholder tag is kept as <see cref="Supervertaler.Core.FigureCaptions.TagMark"/>,
+        /// so Word's tagged non-breaking hyphen in "6-11" is read as a range and
+        /// not as figure 611. Only the active document, as for the sign check.
+        /// Scale: one pass over the segments, a regex per segment; a few ms at
+        /// 10,000 segments.
+        /// </summary>
+        private SortedDictionary<int, List<string>> SegmentFigureDescriptions()
+        {
+            var texts = new List<string>();
+            try
+            {
+                if (_activeDocument != null)
+                    foreach (var pair in _activeDocument.SegmentPairs)
+                    {
+                        var seg = pair?.Source;
+                        if (seg == null) continue;
+                        var sb = new System.Text.StringBuilder();
+                        foreach (var item in seg.AllSubItems)
+                        {
+                            if (item is IText t) sb.Append(t.Properties.Text);
+                            else if (item is IPlaceholderTag) sb.Append(Supervertaler.Core.FigureCaptions.TagMark);
+                        }
+                        if (sb.Length > 0) texts.Add(sb.ToString());
+                    }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Log("Images", "FigureLens: reading the source segments failed: " + ex.Message);
+            }
+            return Supervertaler.Core.FigureCaptions.Collect(texts);
+        }
 
         private List<string> ProjectSourceDocx()
         {
@@ -13140,7 +13199,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 // or there are none): one row per figure the TEXT describes, with
                 // the file from the chosen folder whose name gives that figure.
                 // Needs no image files at all.
-                var textFigures = Supervertaler.Core.FolderFigures.MergeDescriptions(documents.Select(d => d.Value));
+                var textFigures = Supervertaler.Core.FolderFigures.MergeDescriptions(documents.Select(d => d.Value), SegmentFigureDescriptions());
                 List<Supervertaler.Core.ReferenceImage> files = null;
                 try
                 {
