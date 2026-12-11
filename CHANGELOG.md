@@ -13,6 +13,7 @@
 
 ### Added
 - ★ **AutoPrompt now works in Clipboard Mode, with no API key and no API cost.** With **Clipboard Mode** ticked on the Batch Operations tab, AutoPrompt copies its request; paste it into a chat window such as claude.ai, copy the reply and click **Paste prompt from Clipboard**. The prompt gets the same checks as before, and an incomplete reply is refused with nothing saved.
+- **The EverTM browser now has EverTM... and Removed translations... buttons.** EverTM... opens EverTM's window (import, export, rebuild) over the browser; its Browse... button takes you back. What you restore under Removed translations comes back into the list by itself.
 
 ### Fixed
 - **The "Signed Copy Available" and "Update Available" dialogues now fit their text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) the window stayed tiny, its text was cut off after one line and the buttons could not be seen.

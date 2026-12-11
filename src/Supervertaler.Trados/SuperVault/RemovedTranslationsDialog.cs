@@ -110,8 +110,12 @@ namespace Supervertaler.Trados.SuperVault
                 _list.Items.Remove(item);
             }
             _total -= chosen.Count;
+            RestoredCount += chosen.Count;
             _note.Text = (chosen.Count == 1 ? "Restored: it" : "Restored " + chosen.Count + ": they") + " will be offered again in a moment.";
         }
+
+        /// <summary>How many were restored while the window was open (the browser searches again if any were).</summary>
+        public int RestoredCount { get; private set; }
 
         /// <summary>Tests (tools/SuperVaultCheck): the list, and Restore on every row.</summary>
         public ListView List => _list;
