@@ -206,7 +206,7 @@ static class BrowserChecks
             // 213: the browser's own way to Removed translations and to the EverTM window. Both open modally over it
             // (off screen, centred on the browser); a timer acts in them and closes them, and gives up after 15 s.
             check(((Button)FormType.GetField("_removed", Any).GetValue(f)).Visible && ((Button)FormType.GetField("_settings", Any).GetValue(f)).Visible,
-                  "the browser has Removed translations... and EverTM...");
+                  "the browser has Removed translations... and EverTM Settings...");
             var tips = (ToolTip)FormType.GetField("_tips", Any).GetValue(f);
             check(tips.GetToolTip((Button)FormType.GetField("_settings", Any).GetValue(f)).Contains("rebuild the index") &&
                   tips.GetToolTip((Button)FormType.GetField("_removed", Any).GetValue(f)).Contains("Restore"),
@@ -230,7 +230,7 @@ static class BrowserChecks
                 // Close() on a modal dialog sets its result; the modal loop hides it once this returns.
                 if (d.DialogResult == DialogResult.None) throw new Exception("its Browse... did not close it");
             });
-            check(evertmSeen == "ok", "EverTM... opens the EverTM window over the browser, and its Browse... goes back to the browser: " + evertmSeen);
+            check(evertmSeen == "ok", "EverTM Settings... opens EverTM Settings over the browser, and its Browse... goes back to the browser: " + evertmSeen);
             check(f.Visible && !f.IsDisposed, "the browser is still open");
 
             // Delete refuses more than MaxDelete rows (each is its own removal).

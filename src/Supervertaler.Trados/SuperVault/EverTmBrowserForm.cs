@@ -84,7 +84,7 @@ namespace Supervertaler.Trados.SuperVault
         readonly Button _undo = new Button { Text = "Undo", AutoSize = true, Visible = false };
         readonly Button _export = new Button { Text = "Export these to TMX...", AutoSize = true, Enabled = false };
         // The way to the EverTM window (import, export, rebuild, stamping) and to what Delete removed (213).
-        readonly Button _settings = new Button { Text = "EverTM...", AutoSize = true };
+        readonly Button _settings = new Button { Text = "EverTM Settings...", AutoSize = true };
         readonly Button _removed = new Button { Text = "Removed translations...", AutoSize = true };
         readonly System.Windows.Forms.Timer _debounce = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer _poll = new System.Windows.Forms.Timer { Interval = 1000 };
@@ -205,7 +205,7 @@ namespace Supervertaler.Trados.SuperVault
             _grid.CellPainting += OnCellPainting;
             _tips.SetToolTip(_export, "Saves every translation unit in the list to a TMX file: all rows, not only the selected ones." + Environment.NewLine +
                                       "The list's language pair, search and filters decide what goes in; its order does not.");
-            _tips.SetToolTip(_settings, "Opens EverTM's window: import TMX files, Studio TMs or Workbench, export to TMX, rebuild the index," + Environment.NewLine +
+            _tips.SetToolTip(_settings, "Opens EverTM Settings: import TMX files, Studio TMs or Workbench, export to TMX, rebuild the index," + Environment.NewLine +
                                         "and choose what is stamped on segments you confirm.");
             _tips.SetToolTip(_removed, "Translations you deleted from EverTM, here or in EverTM Matches. Select one and click Restore" + Environment.NewLine +
                                        "to bring it back exactly as it was. Your Studio TMs are never affected.");

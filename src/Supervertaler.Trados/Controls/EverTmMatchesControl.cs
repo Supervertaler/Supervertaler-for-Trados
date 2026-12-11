@@ -281,7 +281,7 @@ namespace Supervertaler.Trados.Controls
             _optionsMenu.Items.Add(new ToolStripSeparator());
             // 212: the window Studio opens from its TM settings (select EverTM > Settings...), where EverTM is
             // imported into, exported from and rebuilt - three dialogs deep until now.
-            _optionsMenu.Items.Add(Item("EverTM window (import, export, rebuild)...", false, OpenEverTmWindow));
+            _optionsMenu.Items.Add(Item("EverTM Settings (import, export, rebuild)...", false, OpenEverTmWindow));
             // 212: EverTM's contents as a grid, to search, filter, edit, delete and export (SuperVault/EverTmBrowserForm).
             _optionsMenu.Items.Add(Item("Browse EverTM...", false, () =>
             {
@@ -300,7 +300,7 @@ namespace Supervertaler.Trados.Controls
             }
             catch (Exception ex)
             {
-                MessageBox.Show(FindForm(), "EverTM's window could not be opened:\n\n" + ex.Message,
+                MessageBox.Show(FindForm(), "EverTM Settings could not be opened:\n\n" + ex.Message,
                     "EverTM", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }

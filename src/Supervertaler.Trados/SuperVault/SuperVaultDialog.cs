@@ -82,7 +82,7 @@ namespace Supervertaler.Trados.SuperVault
         public SuperVaultDialog(VaultLibrary library, bool adding)
         {
             _library = library;
-            Text = adding ? "Add EverTM" : "EverTM";
+            Text = adding ? "Add EverTM" : "EverTM Settings";   // Michael, 11 Dec 2026: "EverTM Settings"
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             Font = new Font("Segoe UI", 9F);
             FormBorderStyle = FormBorderStyle.FixedDialog;
