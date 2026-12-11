@@ -15,6 +15,7 @@
 - ★ **AutoPrompt now works in Clipboard Mode, with no API key and no API cost.** With **Clipboard Mode** ticked on the Batch Operations tab, AutoPrompt copies its request; paste it into a chat window such as claude.ai, copy the reply and click **Paste prompt from Clipboard**. The prompt gets the same checks as before, and an incomplete reply is refused with nothing saved.
 
 ### Fixed
+- **The "Signed Copy Available" and "Update Available" dialogues now fit their text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) the window stayed tiny, its text was cut off after one line and the buttons could not be seen.
 - **FigureLens now fills in "What the document says" when the captions open with "Fig. 1", "Fig. 2" and so on.** Every row of figures.md showed "–" for such captions. The captions are now also read from the source segments, so they come through even when the original document cannot be found, and figures.md says so plainly when the text describes none of the figures.
 
 ## [18.20.212 / 19.20.212] – 2026-12-10

@@ -5361,53 +5361,19 @@ namespace Supervertaler.Trados
             var install = UpdateChecker.RunningInstall();
             bool canOneClick = !string.IsNullOrEmpty(pluginDownloadUrl) && install != null;
 
-            using (var form = new Form())
+            var unpackedPath = install != null ? System.IO.Path.GetDirectoryName(install.UnpackedDir) : null;
+            using (var form = new UpdateDialog(newVersion, currentVersion, signedCopy,
+                canOneClick, showFolderLink: unpackedPath != null))
             {
-                form.Text = signedCopy ? "Signed Copy Available" : "Update Available";
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.StartPosition = FormStartPosition.CenterScreen;
-                form.MaximizeBox = false;
-                form.MinimizeBox = false;
-                form.Size = new System.Drawing.Size(440, 260);
-                form.Font = new System.Drawing.Font("Segoe UI", 9f);
+                var lblStatus = form.StatusLabel;
+                var lnkFolder = form.FolderLink;
+                var lnkNotes = form.NotesLink;
+                var btnInstall = form.InstallButton;
+                var btnSkip = form.SkipButton;
+                var btnLater = form.LaterButton;
 
-                var lbl = new Label
-                {
-                    Text = signedCopy
-                        ? $"RWS has now published the signed copy of your version.\n\n" +
-                          $"Version:   v{newVersion}\n" +
-                          $"Your copy came before RWS approval and is not signed."
-                        : $"A new version of Supervertaler for Trados is available.\n\n" +
-                          $"Latest version:   v{newVersion}\n" +
-                          $"Your version:      v{currentVersion}",
-                    Location = new System.Drawing.Point(16, 16),
-                    Size = new System.Drawing.Size(400, 80),
-                    AutoSize = false
-                };
-
-                // Status label – used to show download progress / success
-                var lblStatus = new Label
-                {
-                    Text = "",
-                    Location = new System.Drawing.Point(16, 96),
-                    Size = new System.Drawing.Size(400, 18),
-                    ForeColor = System.Drawing.SystemColors.GrayText,
-                    AutoSize = false,
-                    Visible = false
-                };
-
-                // Link to open the Unpacked plugins folder – fallback for
-                // Mac/Parallels users or if automatic install fails. The folder
-                // this copy runs from, so the right Studio and install scope.
-                var unpackedPath = install != null ? System.IO.Path.GetDirectoryName(install.UnpackedDir) : null;
-                var lnkFolder = new LinkLabel
-                {
-                    Text = "Open Plugins folder (manual install)",
-                    Location = new System.Drawing.Point(16, 118),
-                    Size = new System.Drawing.Size(400, 18),
-                    AutoSize = false,
-                    Visible = unpackedPath != null
-                };
+                // Opens the Unpacked plugins folder this copy runs from, so the
+                // right Studio and install scope.
                 lnkFolder.LinkClicked += (s, ev) =>
                 {
                     try
@@ -5424,48 +5390,10 @@ namespace Supervertaler.Trados
                 // Everything released since the installed version, not just the
                 // offered release: releaseUrl (its GitHub page) is kept for the
                 // Download fallbacks below, since it explains where to install.
-                var lnkNotes = new LinkLabel
-                {
-                    Text = "What's new since your version?",
-                    Location = new System.Drawing.Point(16, 140),
-                    Size = new System.Drawing.Size(400, 18),
-                    AutoSize = false,
-                    Visible = !signedCopy   // the same version: nothing is new
-                };
                 lnkNotes.LinkClicked += (s, ev) =>
                 {
                     try { System.Diagnostics.Process.Start(UpdateChecker.ChangelogUrl(currentVersion)); }
                     catch { }
-                };
-
-                var btnInstall = new Button
-                {
-                    Text = canOneClick ? "Install Update" : "Download",
-                    DialogResult = DialogResult.None, // handled manually for one-click
-                    Location = new System.Drawing.Point(16, 172),
-                    Width = 120,
-                    Height = 30,
-                    FlatStyle = FlatStyle.System
-                };
-
-                var btnSkip = new Button
-                {
-                    Text = "Not Now",
-                    DialogResult = DialogResult.Ignore,
-                    Location = new System.Drawing.Point(144, 172),
-                    Width = 130,
-                    Height = 30,
-                    FlatStyle = FlatStyle.System
-                };
-
-                var btnLater = new Button
-                {
-                    Text = "Remind Me Later",
-                    DialogResult = DialogResult.Cancel,
-                    Location = new System.Drawing.Point(282, 172),
-                    Width = 130,
-                    Height = 30,
-                    FlatStyle = FlatStyle.System
                 };
 
                 btnInstall.Click += async (s, ev) =>
@@ -5641,10 +5569,6 @@ namespace Supervertaler.Trados
                         try { if (System.IO.File.Exists(downloadPath)) System.IO.File.Delete(downloadPath); } catch { }
                     }
                 };
-
-                form.Controls.AddRange(new Control[] { lbl, lblStatus, lnkFolder, lnkNotes, btnInstall, btnSkip, btnLater });
-                form.AcceptButton = btnInstall;
-                form.CancelButton = btnLater;
 
                 var result = Core.StartupNotices.ShowOwned(form, owner);
 
