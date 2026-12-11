@@ -121,7 +121,8 @@ namespace Supervertaler.Trados.SuperVault
             _rebuild.Click += (s, e) => Start(_library.StartBuild());
             _export.Click += (s, e) => ChooseAndExport();
             // Modeless: the browser stays open beside Studio after this window closes.
-            _browse.Click += (s, e) => EverTmBrowserForm.ShowFor(_library, Owner ?? (IWin32Window)this);
+            // Opened from the browser's EverTM... button: the browser is right behind it, so just go back to it.
+            _browse.Click += (s, e) => { if (Owner is EverTmBrowserForm) Close(); else EverTmBrowserForm.ShowFor(_library, Owner ?? (IWin32Window)this); };
             _stop.Click += (s, e) => _library.CancelBuild();
             _removed.Click += (s, e) => { using (var d = new RemovedTranslationsDialog(_library)) d.ShowDialog(this); };
             _timer.Tick += (s, e) => Refresh2();

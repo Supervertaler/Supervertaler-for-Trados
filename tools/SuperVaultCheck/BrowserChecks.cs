@@ -50,6 +50,38 @@ static class BrowserChecks
         return sw.ElapsedMilliseconds;
     }
 
+    /// <summary>
+    /// Calls the browser's <paramref name="method"/>, which shows a dialog modally; once a form of type
+    /// <paramref name="dialogType"/> is open, runs <paramref name="act"/> in it. "ok", or what went wrong.
+    /// A dialog still open after 15 s is closed so the check cannot hang.
+    /// </summary>
+    static string ModalThen(Form browser, string method, string dialogType, Action<Form> act)
+    {
+        string result = "the dialog never opened";
+        var sw = Stopwatch.StartNew();
+        var t = new System.Windows.Forms.Timer { Interval = 50 };
+        t.Tick += (s, e) =>
+        {
+            var d = Application.OpenForms.Cast<Form>().FirstOrDefault(x => x.GetType().Name == dialogType && x.Visible);
+            if (d == null) { if (sw.Elapsed.TotalSeconds > 15) t.Stop(); return; }
+            t.Stop();
+            if (d.Owner != browser) result = "owned by " + (d.Owner?.Name ?? "nothing");
+            else if (d.Left > -2000) result = "on screen at " + d.Location;
+            else
+            {
+                try { act(d); result = "ok"; }
+                catch (Exception ex) { result = (ex.InnerException ?? ex).Message; }
+            }
+            if (!d.IsDisposed && d.Visible) d.Close();
+        };
+        var hook = FormType.GetField("BeforeDialogForTests", Any);
+        hook.SetValue(browser, (Action<Form>)(d => { d.StartPosition = FormStartPosition.Manual; d.Location = new Point(-10000, -10000); d.ShowInTaskbar = false; }));
+        t.Start();
+        try { Call(browser, method); }
+        finally { t.Stop(); t.Dispose(); hook.SetValue(browser, null); }
+        return result;
+    }
+
     static void Wait(Func<bool> done, int seconds = 30)
     {
         var sw = Stopwatch.StartNew();
@@ -170,6 +202,32 @@ static class BrowserChecks
             check(Grid(f).RowCount == 0, "once applied, the list is searched again and the pump is gone: " + Status(f));
             check(lib.Removed(0, out _).Count == 1, "listed under Removed translations");
             check(lib.Lookup(VaultMarkup.Parse("The pump starts."), "en", "nl", 70, 5).Count == 0, "the index no longer offers it");
+
+            // 213: the browser's own way to Removed translations and to the EverTM window. Both open modally over it
+            // (off screen, centred on the browser); a timer acts in them and closes them, and gives up after 15 s.
+            check(((Button)FormType.GetField("_removed", Any).GetValue(f)).Visible && ((Button)FormType.GetField("_settings", Any).GetValue(f)).Visible,
+                  "the browser has Removed translations... and EverTM...");
+            string removedSeen = ModalThen(f, "ShowRemoved", "RemovedTranslationsDialog", d =>
+            {
+                d.GetType().GetMethod("RestoreForTests").Invoke(d, null);
+                d.Close();
+            });
+            check(removedSeen == "ok", "Removed translations... opens over the browser; Restore there: " + removedSeen);
+            Wait(() => lib.RemovalsWaiting() == 0 && Grid(f).RowCount == 1 && !Status(f).StartsWith("Searching"));
+            check(Grid(f).RowCount == 1 && Cell(f, 0, 0) == "The pump starts.", "and once applied the browser searches again: the pump is back (" + Grid(f).RowCount + " rows)");
+            // Deleted again: the export checks below count on 502.
+            Grid(f).ClearSelection();
+            if (Grid(f).RowCount == 1) { Grid(f).Rows[0].Selected = true; Call(f, "DeleteForTests"); }
+            Wait(() => lib.RemovalsWaiting() == 0 && Grid(f).RowCount == 0 && !Status(f).StartsWith("Searching"));
+            check(Grid(f).RowCount == 0, "deleted again");
+            string evertmSeen = ModalThen(f, "ShowEverTmWindow", "SuperVaultDialog", d =>
+            {
+                ((Button)d.GetType().GetField("_browse", Any).GetValue(d)).PerformClick();
+                // Close() on a modal dialog sets its result; the modal loop hides it once this returns.
+                if (d.DialogResult == DialogResult.None) throw new Exception("its Browse... did not close it");
+            });
+            check(evertmSeen == "ok", "EverTM... opens the EverTM window over the browser, and its Browse... goes back to the browser: " + evertmSeen);
+            check(f.Visible && !f.IsDisposed, "the browser is still open");
 
             // Delete refuses more than MaxDelete rows (each is its own removal).
             Get<TextBox>(f, "SearchBox").Text = "";

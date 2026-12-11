@@ -83,6 +83,9 @@ namespace Supervertaler.Trados.SuperVault
         readonly Button _delete = new Button { Text = "Delete", AutoSize = true, Enabled = false };
         readonly Button _undo = new Button { Text = "Undo", AutoSize = true, Visible = false };
         readonly Button _export = new Button { Text = "Export these to TMX...", AutoSize = true, Enabled = false };
+        // The way to the EverTM window (import, export, rebuild, stamping) and to what Delete removed (213).
+        readonly Button _settings = new Button { Text = "EverTM...", AutoSize = true };
+        readonly Button _removed = new Button { Text = "Removed translations...", AutoSize = true };
         readonly System.Windows.Forms.Timer _debounce = new System.Windows.Forms.Timer { Interval = 400 };
         readonly System.Windows.Forms.Timer _poll = new System.Windows.Forms.Timer { Interval = 1000 };
 
@@ -137,7 +140,7 @@ namespace Supervertaler.Trados.SuperVault
             StartPosition = FormStartPosition.CenterScreen;
             ShowInTaskbar = true;   // a window of its own, kept open beside Studio
             ClientSize = new Size(1100, 640);
-            MinimumSize = new Size(700, 420);
+            MinimumSize = new Size(900, 420);   // room for the bottom row's buttons side by side
             KeyPreview = true;
 
             _searchIn.Items.AddRange(new object[] { "source and target", "source", "target" });
@@ -167,7 +170,7 @@ namespace Supervertaler.Trados.SuperVault
             left.Controls.AddRange(new Control[] { _edit, _delete, _undo });
             var close = new Button { Text = "Close", AutoSize = true, DialogResult = DialogResult.Cancel };
             var right = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = new Padding(0) };
-            right.Controls.AddRange(new Control[] { close, _export, _stop });
+            right.Controls.AddRange(new Control[] { close, _export, _removed, _settings, _stop });
             var buttons = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2, Margin = new Padding(0, 6, 0, 0) };
             buttons.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -210,6 +213,8 @@ namespace Supervertaler.Trados.SuperVault
             _delete.Click += (s, e) => DeleteSelected();
             _undo.Click += (s, e) => Undo();
             _export.Click += (s, e) => ExportShown();
+            _settings.Click += (s, e) => ShowEverTmWindow();
+            _removed.Click += (s, e) => ShowRemoved();
             _poll.Tick += (s, e) => ShowJob();
             KeyDown += (s, e) => { if (e.KeyCode == Keys.F1) { e.Handled = true; HelpSystem.OpenHelp(HelpSystem.Topics.SuperVault); } };
             Load += (s, e) => Start();
@@ -627,6 +632,34 @@ namespace Supervertaler.Trados.SuperVault
             }, null);
         }
 
+        // ---- the other EverTM windows ----
+
+        /// <summary>The EverTM window, on top of this one. Its Browse... button just closes it again.</summary>
+        void ShowEverTmWindow()
+        {
+            if (_library == null) return;
+            using (var dlg = new SuperVaultDialog(_library, adding: false))
+            {
+                BeforeDialogForTests?.Invoke(dlg);
+                dlg.ShowDialog(this);
+            }
+        }
+
+        /// <summary>Removed translations; what is restored there comes back into the list once EverTM has applied it.</summary>
+        void ShowRemoved()
+        {
+            if (_library == null) return;
+            // Set before it opens: a restore can be applied (and RemovalsApplied heard) while the dialog is still open.
+            bool before = _rerunWhenApplied;
+            _rerunWhenApplied = true;
+            using (var dlg = new RemovedTranslationsDialog(_library))
+            {
+                BeforeDialogForTests?.Invoke(dlg);
+                dlg.ShowDialog(this);
+                if (dlg.RestoredCount == 0) _rerunWhenApplied = before;
+            }
+        }
+
         // ---- export ----
 
         /// <summary>Exports what the list shows (its filter and search, not its order) in the background, as the EverTM window's Export TMX... does.</summary>
@@ -672,6 +705,8 @@ namespace Supervertaler.Trados.SuperVault
         internal void RunNow() => StartRun();
         internal void SortForTests(int column) => SortBy(column);
         internal void DeleteForTests() => DeleteSelected();
+        /// <summary>Tests: run on each dialog this window opens, just before it opens (to put it off screen: Windows pulls a dialog centred on an off-screen window back onto the screen).</summary>
+        internal Action<Form> BeforeDialogForTests;
 
         protected override void Dispose(bool disposing)
         {
