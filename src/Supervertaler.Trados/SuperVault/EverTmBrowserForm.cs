@@ -205,6 +205,10 @@ namespace Supervertaler.Trados.SuperVault
             _grid.CellPainting += OnCellPainting;
             _tips.SetToolTip(_export, "Saves every translation unit in the list to a TMX file: all rows, not only the selected ones." + Environment.NewLine +
                                       "The list's language pair, search and filters decide what goes in; its order does not.");
+            _tips.SetToolTip(_settings, "Opens EverTM's window: import TMX files, Studio TMs or Workbench, export to TMX, rebuild the index," + Environment.NewLine +
+                                        "and choose what is stamped on segments you confirm.");
+            _tips.SetToolTip(_removed, "Translations you deleted from EverTM, here or in EverTM Matches. Select one and click Restore" + Environment.NewLine +
+                                       "to bring it back exactly as it was. Your Studio TMs are never affected.");
             _grid.ColumnHeaderMouseClick += (s, e) => SortBy(e.ColumnIndex);
             _grid.SelectionChanged += (s, e) => UpdateButtons();
             _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) EditSelected(); };

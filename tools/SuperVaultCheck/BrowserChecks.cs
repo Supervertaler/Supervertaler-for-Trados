@@ -207,6 +207,10 @@ static class BrowserChecks
             // (off screen, centred on the browser); a timer acts in them and closes them, and gives up after 15 s.
             check(((Button)FormType.GetField("_removed", Any).GetValue(f)).Visible && ((Button)FormType.GetField("_settings", Any).GetValue(f)).Visible,
                   "the browser has Removed translations... and EverTM...");
+            var tips = (ToolTip)FormType.GetField("_tips", Any).GetValue(f);
+            check(tips.GetToolTip((Button)FormType.GetField("_settings", Any).GetValue(f)).Contains("rebuild the index") &&
+                  tips.GetToolTip((Button)FormType.GetField("_removed", Any).GetValue(f)).Contains("Restore"),
+                  "and each says what it opens");
             string removedSeen = ModalThen(f, "ShowRemoved", "RemovedTranslationsDialog", d =>
             {
                 d.GetType().GetMethod("RestoreForTests").Invoke(d, null);
