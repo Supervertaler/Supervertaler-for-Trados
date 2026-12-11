@@ -89,6 +89,15 @@ namespace Supervertaler.Trados.Controls
         bool _olderLoading;
         VaultMatch _detailsOf;     // the older translation whose details are shown; null: the selected match's
         Panel _licenseOverlay;
+        // The details' fold (213): a one-line strip that folds the details away (▾) and back (▸). Folded, it sits under
+        // the matches with a summary of the selected match, and hovering over it shows the details in a pop-up.
+        readonly Button _detailsBar;
+        readonly Timer _hoverTimer = new Timer { Interval = 100 };
+        int _hoverTicks;
+        EverTmDetailsPopup _popup;
+        bool _folded;
+        /// <summary>Unfolded only to show a match's older translations: folded again when they close.</summary>
+        bool _unfoldedForOlder;
         EverTmPaneResult _result;
         bool _byDate;
         string _note;   // a message about the last action ("inserted without formatting"), until the next result
@@ -185,13 +194,32 @@ namespace Supervertaler.Trados.Controls
             _split.Panel1.Controls.Add(_list);
             _split.Panel2.Controls.Add(_detailSplit);
 
+            _detailsBar = new Button
+            {
+                Dock = DockStyle.Top, Height = Font.Height + 8, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleLeft,
+                AutoEllipsis = true, UseMnemonic = false, BackColor = Color.FromArgb(246, 246, 246), ForeColor = Color.FromArgb(70, 70, 70),
+                Padding = new Padding(2, 0, 2, 0), Cursor = Cursors.Hand, TabStop = true,
+            };
+            _detailsBar.FlatAppearance.BorderSize = 0;
+            _detailsBar.FlatAppearance.MouseOverBackColor = Color.FromArgb(236, 240, 246);
+            _detailsBar.FlatAppearance.MouseDownBackColor = Color.FromArgb(226, 232, 242);
+            _detailsBar.Click += (s, e) => SetFolded(!_folded);
+            _detailsBar.MouseEnter += (s, e) => { if (_folded) { _hoverTicks = 0; _hoverTimer.Start(); } };
+            _hoverTimer.Tick += (s, e) => HoverTick();
+            _split.Panel2.Controls.Add(_detailsBar);
+
             Controls.Add(_split);
             Controls.Add(top);
             Load += (s, e) =>
             {
                 try { _split.SplitterDistance = Math.Max(60, (int)(Height * 0.62)); } catch { }
                 try { _detailSplit.SplitterDistance = Math.Max(40, _detailSplit.Height / 2); } catch { }
+                bool folded = false;
+                try { folded = Settings.SettingsService.Current.EverTmPaneDetailsFolded; } catch { }
+                ApplyFold(folded);
             };
+            VisibleChanged += (s, e) => { if (!Visible) HidePopup(); };
+            UpdateBar();
 
             ShowStatus("Open a document to see EverTM's matches.");
         }
@@ -314,6 +342,7 @@ namespace Supervertaler.Trados.Controls
             _list.SetRows(new List<VaultMatch>(), null);
             ClearOlder();
             _details.Clear();
+            UpdateBar();
             ShowStatus(message);
         }
 
@@ -432,6 +461,7 @@ namespace Supervertaler.Trados.Controls
             if (m == null || _result == null || (m.Candidate?.Older ?? 0) <= 0 || OlderHidden) return;
             if (ReferenceEquals(m, _olderFor)) { ClearOlder(); ShowDetails(); return; }
             ClearOlder();
+            if (_folded) { ApplyFold(false); _unfoldedForOlder = true; }   // the list needs the room; folded again when closed
             _olderFor = m;
             _olderTotal = m.Candidate.Older;
             _detailSplit.Panel2Collapsed = false;
@@ -450,6 +480,7 @@ namespace Supervertaler.Trados.Controls
             _older.SetRows(new List<VaultMatch>(), null);
             _olderMore.Visible = false;
             _detailSplit.Panel2Collapsed = true;
+            if (_unfoldedForOlder) { _unfoldedForOlder = false; ApplyFold(true); }
         }
 
         void AskOlder(int page)
@@ -478,7 +509,12 @@ namespace Supervertaler.Trados.Controls
             if (page == 0) _older.SetRows(items ?? new List<VaultMatch>(), _result);
             else _older.AddRows(items);
             _olderPages = page + 1;
-            if (total == 0 && page == 0) { _detailSplit.Panel2Collapsed = true; return; }
+            if (total == 0 && page == 0)
+            {
+                _detailSplit.Panel2Collapsed = true;
+                if (_unfoldedForOlder) { _unfoldedForOlder = false; ApplyFold(true); }
+                return;
+            }
             OlderTitle();
         }
 
@@ -502,38 +538,51 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         void ShowDetails()
         {
+            RenderDetails(_details);
+            UpdateBar();
+            if (_popup != null && _popup.Visible)
+            {
+                if (_list.Selected == null || _result == null) HidePopup();
+                else PlacePopup();
+            }
+        }
+
+        /// <summary>The details of the selected match (or older translation) into <paramref name="box"/>: the pane's
+        /// details area, or the pop-up shown while they are folded away.</summary>
+        void RenderDetails(RichTextBox box)
+        {
             var m = _detailsOf ?? _list.Selected;
-            _details.Clear();
+            box.Clear();
             if (m == null || _result == null) return;
             var c = m.Candidate ?? new VaultCandidate();
             var bold = new Font(Font, FontStyle.Bold);
             var hidden = new HashSet<string>(Settings.SettingsService.Current.EverTmPaneHiddenDetails ?? new List<string>(), StringComparer.Ordinal);
             void Put(string text, Font font, Color fore, Color back)
             {
-                _details.SelectionStart = _details.TextLength;
-                _details.SelectionLength = 0;
-                _details.SelectionFont = font;
-                _details.SelectionColor = fore;
-                _details.SelectionBackColor = back;
-                _details.SelectedText = text;
+                box.SelectionStart = box.TextLength;
+                box.SelectionLength = 0;
+                box.SelectionFont = font;
+                box.SelectionColor = fore;
+                box.SelectionBackColor = back;
+                box.SelectedText = text;
             }
             void Line(string label, string value, int indent = 12)
             {
                 if (hidden.Contains(label)) return;   // switched off in Options > Details shown
-                _details.SelectionStart = _details.TextLength;
-                _details.SelectionIndent = indent;
+                box.SelectionStart = box.TextLength;
+                box.SelectionIndent = indent;
                 Put(label + "  ", bold, Color.FromArgb(90, 90, 90), Color.White);
                 Put(value + "\n", Font, Color.Black, Color.White);
             }
             void Heading(string text)
             {
-                _details.SelectionStart = _details.TextLength;
-                _details.SelectionIndent = 0;
+                box.SelectionStart = box.TextLength;
+                box.SelectionIndent = 0;
                 Put(text + "\n", bold, Color.FromArgb(60, 60, 60), Color.White);
             }
 
             var tm = _detailsOf != null ? null : _result.StudioOf(m);
-            _details.SelectionIndent = 0;
+            box.SelectionIndent = 0;
             Put(_detailsOf != null
                 ? "Older translation " + (_older.SelectedIndex + 1) + " of match " + (_list.SelectedIndex + 1) + "\n"
                 : "Match " + (_list.SelectedIndex + 1) + ", " + m.Score + "%" + (c.Exact ? " (exact)" : "") + "\n", bold, Color.Black, Color.White);
@@ -575,9 +624,143 @@ namespace Supervertaler.Trados.Controls
                 Line("Formatting", "this match's tags can't be placed with confidence: it is inserted without formatting", 0);
             if (m.Diff != null && m.Diff.Edits == null)
                 Line("Differences", "too long to compare word by word", 0);
-            _details.SelectionStart = 0;
-            _details.ScrollToCaret();
+            box.SelectionStart = 0;
+            box.ScrollToCaret();
             bold.Dispose();
+        }
+
+        // ---- the details' fold (213) ----
+
+        /// <summary>Folds the details away (or back), and remembers it in Supervertaler's settings.</summary>
+        void SetFolded(bool folded)
+        {
+            _unfoldedForOlder = false;
+            if (folded) ClearOlder();   // the older translations live in the details area
+            ApplyFold(folded);
+            try { Settings.SettingsService.Update(x => x.EverTmPaneDetailsFolded = folded); } catch { }
+        }
+
+        /// <summary>
+        /// Folded: the details area is collapsed and the strip moves under the matches, at the pane's bottom edge.
+        /// Unfolded: the strip heads the details area again. The splitter keeps its place for when they come back.
+        /// </summary>
+        void ApplyFold(bool folded)
+        {
+            _folded = folded;
+            HidePopup();
+            SuspendLayout();
+            try
+            {
+                if (folded)
+                {
+                    _split.Panel2.Controls.Remove(_detailsBar);
+                    _detailsBar.Dock = DockStyle.Bottom;
+                    Controls.Add(_detailsBar);
+                    _split.Panel2Collapsed = true;
+                }
+                else
+                {
+                    Controls.Remove(_detailsBar);
+                    _detailsBar.Dock = DockStyle.Top;
+                    _split.Panel2Collapsed = false;
+                    _split.Panel2.Controls.Add(_detailsBar);
+                }
+            }
+            finally { ResumeLayout(true); }
+            UpdateBar();
+            _licenseOverlay?.BringToFront();
+        }
+
+        /// <summary>The strip's text: "▾ Details" when they are shown; folded, "▸" and the selected match in one line.</summary>
+        void UpdateBar()
+        {
+            string text = _folded ? "\u25B8  " + (BarSummary() ?? "Details") : "\u25BE  Details";
+            if (_detailsBar.Text != text) _detailsBar.Text = text;
+            // Folded, no tooltip: hovering opens the details pop-up, and a tooltip would show on top of it.
+            string tip = _folded ? "" : "Fold the details away, to give the matches more room";
+            if (_barTip == null) _barTip = new ToolTip();
+            if (_barTip.GetToolTip(_detailsBar) != tip) _barTip.SetToolTip(_detailsBar, tip);
+        }
+        ToolTip _barTip;
+
+        /// <summary>"Match 1 · 100% exact · confirmed in Studio project Acme (PROJ-001) · 10 Dec 2026", or null for none.</summary>
+        string BarSummary()
+        {
+            var m = _list.Selected;
+            if (m == null || _result == null) return null;
+            var c = m.Candidate ?? new VaultCandidate();
+            var parts = new List<string> { "Match " + (_list.SelectedIndex + 1), m.Score + "%" + (c.Exact ? " exact" : "") };
+            var tm = _result.StudioOf(m);
+            if (tm != null) parts.Add(tm.Name);
+            else
+            {
+                var from = (c.Fields ?? new List<(string Field, string Value)>())
+                    .Where(f => f.Field == VaultFields.Source && !string.IsNullOrWhiteSpace(f.Value)).Select(f => CameFrom(f.Value)).FirstOrDefault();
+                if (from != null) parts.Add(from);
+            }
+            var when = c.Changed ?? c.Created ?? c.Added;
+            if (when != null) parts.Add(EverTmSummary.FormatDate(when.Value));
+            return string.Join(" · ", parts);
+        }
+
+        /// <summary>
+        /// While the mouse is on the folded strip: after about 0.4 s the pop-up opens; it closes as soon as the mouse is
+        /// on neither the strip nor the pop-up. Checked on a timer rather than on MouseLeave, which a window that never
+        /// takes focus doesn't reliably get.
+        /// </summary>
+        void HoverTick()
+        {
+            if (!_folded || IsDisposed || !Visible) { _hoverTimer.Stop(); HidePopup(); return; }
+            var p = Cursor.Position;
+            bool onBar = _detailsBar.RectangleToScreen(_detailsBar.ClientRectangle).Contains(p);
+            bool onPopup = _popup != null && _popup.Visible && _popup.Bounds.Contains(p);
+            if (_popup != null && _popup.Visible)
+            {
+                if (!onBar && !onPopup) { _hoverTimer.Stop(); HidePopup(); }
+                return;
+            }
+            if (!onBar) { _hoverTimer.Stop(); return; }
+            if (++_hoverTicks >= 4 && _list.Selected != null && _result != null) ShowPopup();
+        }
+
+        void ShowPopup()
+        {
+            if (_popup == null || _popup.IsDisposed) _popup = new EverTmDetailsPopup(Font);
+            PlacePopup();
+            if (!_popup.Visible) _popup.Show(FindForm());
+        }
+
+        /// <summary>Draws the details into the pop-up and sizes it to them: as wide as the strip, as tall as its text
+        /// (at most half the screen, then it scrolls), above the strip, or below it when there's no room above.</summary>
+        void PlacePopup()
+        {
+            if (_popup == null || _popup.IsDisposed) return;
+            var strip = _detailsBar.RectangleToScreen(_detailsBar.ClientRectangle);
+            var area = Screen.FromRectangle(strip).WorkingArea;
+            int width = Math.Max(Math.Min(strip.Width, area.Width), Font.Height * 20);
+            _popup.Width = width;
+            RenderDetails(_popup.Box);
+            int height = Math.Min(_popup.HeightFor(width), area.Height / 2);
+            int x = Math.Max(area.Left, Math.Min(strip.Left, area.Right - width));
+            int y = strip.Top - height >= area.Top ? strip.Top - height : Math.Max(area.Top, Math.Min(strip.Bottom, area.Bottom - height));
+            _popup.Bounds = new Rectangle(x, y, width, height);
+        }
+
+        void HidePopup()
+        {
+            if (_popup != null && !_popup.IsDisposed && _popup.Visible) _popup.Hide();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _hoverTimer.Stop();
+                _hoverTimer.Dispose();
+                _popup?.Dispose();
+                _barTip?.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
         static readonly Color EverTmGreen = Color.FromArgb(36, 120, 50), EverTmGreenPale = Color.FromArgb(230, 244, 232);
@@ -665,6 +848,66 @@ namespace Supervertaler.Trados.Controls
             Controls.Remove(_licenseOverlay);
             _licenseOverlay.Dispose();
             _licenseOverlay = null;
+        }
+    }
+
+    /// <summary>
+    /// The details of the selected EverTM match while they are folded away (213): a borderless window that never takes
+    /// focus (WS_EX_NOACTIVATE, as TermLens's pop-up), so the cursor stays in Studio's editor while it is open.
+    /// </summary>
+    internal sealed class EverTmDetailsPopup : Form
+    {
+        const int Pad = 6;
+        public RichTextBox Box { get; }
+
+        public EverTmDetailsPopup(Font font)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            BackColor = Color.FromArgb(190, 190, 190);   // the 1-pixel border, round the white padding
+            Padding = new Padding(1);
+            Font = font;
+            var inner = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(Pad, Pad - 2, Pad - 2, Pad - 2) };
+            Box = new RichTextBox
+            {
+                Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Color.White, Font = font,
+                DetectUrls = false, ScrollBars = RichTextBoxScrollBars.Vertical, WordWrap = true, TabStop = false,
+            };
+            inner.Controls.Add(Box);
+            Controls.Add(inner);
+            var handle = Box.Handle;   // created now (hidden), so the details can be drawn into it before it is first shown
+        }
+
+        protected override bool ShowWithoutActivation => true;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x80 | 0x08000000;   // WS_EX_TOOLWINDOW (no taskbar entry), WS_EX_NOACTIVATE (no focus)
+                return cp;
+            }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            const int WM_MOUSEACTIVATE = 0x21, MA_NOACTIVATE = 3;
+            if (m.Msg == WM_MOUSEACTIVATE) { m.Result = (IntPtr)MA_NOACTIVATE; return; }   // a click doesn't activate it either
+            base.WndProc(ref m);
+        }
+
+        /// <summary>The window height that shows all of <see cref="Box"/>'s text at <paramref name="width"/>: measured from
+        /// where its last character lands, so it follows the font and Windows' display scaling.</summary>
+        public int HeightFor(int width)
+        {
+            Width = width;
+            PerformLayout();
+            int bottom = Box.TextLength == 0 ? 0 : Box.GetPositionFromCharIndex(Box.TextLength - 1).Y + Box.Font.Height;
+            // The last character is the closing newline, which sits at the start of an empty last line: no extra line.
+            int chrome = Height - Box.ClientSize.Height;
+            return bottom + chrome + 2;
         }
     }
 

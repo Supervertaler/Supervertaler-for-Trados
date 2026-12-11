@@ -135,6 +135,13 @@ EverTM itself (the TM provider in Studio) stays free, as today.
     could replace Project later if Michael finds them more telling.
 - **Bottom: the details of the selected match**: every field with all its values, no cut-off column and no tooltip.
   The two areas share a splitter.
+  - **Folding (213, Michael 10 Dec 2026: on a laptop the details take room the list needs).** A "▾ Details" strip heads
+    the details; clicked, the details collapse (`_split.Panel2Collapsed`) and the strip moves to the pane's bottom edge
+    as "▸ Match 1 · 100% exact · <came from> · <date>". Hovering ~0.4 s over it opens `EverTmDetailsPopup`, a
+    WS_EX_NOACTIVATE window drawn by the same `RenderDetails`, so the editor keeps the cursor; it follows the
+    selection in place (no re-creation, no flicker) and closes when the mouse is on neither the strip nor it, checked
+    on a 100 ms timer. "2 older" unfolds the details while the older translations are open and folds them again after.
+    Remembered as `EverTmPaneDetailsFolded`; no entry in Settings or Options, the strip is the control.
 - **Status line:** units in EverTM, number of matches, lookup time; or "EverTM is being rebuilt (412,000 of
   871,290)", "EverTM is empty", "EverTM is not in this project's TMs: segments you confirm won't be learned".
 

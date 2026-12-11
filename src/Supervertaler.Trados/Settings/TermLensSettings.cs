@@ -390,6 +390,13 @@ namespace Supervertaler.Trados.Settings
         public List<string> EverTmPaneHiddenDetails { get; set; }
 
         /// <summary>
+        /// EverTM Matches' details area is folded away to a one-line strip under the matches (its ▾/▸), showing the
+        /// details in a pop-up on hover. Off by default: the details are shown, as before 213.
+        /// </summary>
+        [DataMember(Name = "everTmPaneDetailsFolded", EmitDefaultValue = false)]
+        public bool EverTmPaneDetailsFolded { get; set; }
+
+        /// <summary>
         /// Keep Studio's Translation Results from covering Supervertaler's panes (TermLens, EverTM Matches, TermPicker)
         /// on every segment: <see cref="Core.TranslationResultsGuard"/>. Off unless switched on (EverTM Matches > Options).
         /// </summary>
