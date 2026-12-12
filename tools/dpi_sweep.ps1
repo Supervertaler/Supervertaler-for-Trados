@@ -20,12 +20,23 @@ param(
     # Only these dialogs (type names, comma-separated), every problem listed.
     [string]$Only,
     # Save a picture of each dialog at each DPI into the -Root folder.
-    [switch]$Pictures
+    [switch]$Pictures,
+    # Exit 1 when any dialog is broken at the high DPI or cannot be built: the
+    # mode a test runs in (tools\dpi_rare_dialogs_test.ps1).
+    [switch]$Strict,
+    # Also lay every dialog out at these scalings (percent, comma-separated),
+    # simulated in a 96 DPI process: DialogScale and UiScale are told the factor
+    # and every font in points is enlarged by it, as Windows would. Lets a 100%
+    # or 125% screen check 250%. Dialogs that size themselves to the screen or
+    # measure their own text are only checked at the real DPI ($selfSizing).
+    [string]$Scales,
+    [int]$Simulate
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 
 if (-not $Child) {
+    Add-Type -AssemblyName System.Drawing
     if (-not $Dll) { $Dll = Join-Path $repo 'src\Supervertaler.Trados\bin\Studio19\Debug\Supervertaler.Trados.dll' }
     $Dll = [IO.Path]::GetFullPath($Dll)
     $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -37,19 +48,33 @@ if (-not $Child) {
     if ($Only) { $extra += @('-Only', $Only) }
     if ($Pictures) { $extra += '-Pictures' }
     & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -Dll $Dll -Root (Join-Path $Root 'lo') -Out $lo @extra | Out-Null
+    # This process is not DPI-aware, so it sees 96: ask Windows for the real figure.
+    Add-Type -Namespace Native -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+    [Native.Dpi]::SetProcessDPIAware() | Out-Null
+    $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $realPct = [int]($g.DpiX * 100 / 96); $g.Dispose()
+    $highs = [ordered]@{}
     & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -DpiAware -Dll $Dll -Root (Join-Path $Root 'hi') -Out $hi @extra | Out-Null
-    if (-not (Test-Path $lo) -or -not (Test-Path $hi)) { Write-Host "FAIL a run gave no result (killed? see Protection history)"; exit 1 }
+    $highs["$realPct% real"] = $hi
+    if ($Scales) { foreach ($pct in ($Scales -split ',' | ForEach-Object { [int]$_.Trim() })) {
+        $f = Join-Path $Root "sim$pct.tsv"; Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue
+        & $ps -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Child -Simulate $pct -Dll $Dll -Root (Join-Path $Root "sim$pct") -Out $f @extra | Out-Null
+        $highs["$pct% simulated"] = $f
+    } }
+    foreach ($f in @($lo) + @($highs.Values)) { if (-not (Test-Path $f)) { Write-Host "FAIL a run gave no result (killed? see Protection history): $f"; exit 1 } }
     $low = @{}; foreach ($l in Get-Content $lo -Encoding UTF8) { $low[$l] = $true }
     $byDialog = [ordered]@{}
-    foreach ($l in Get-Content $hi -Encoding UTF8) {
-        $parts = $l -split "`t", 2
-        if (-not $byDialog.Contains($parts[0])) { $byDialog[$parts[0]] = New-Object Collections.ArrayList }
-        if ($parts[1] -like 'STATUS*' -or -not $low.ContainsKey($l.Replace('@HI', '@LO'))) { [void]$byDialog[$parts[0]].Add($parts[1]) }
+    foreach ($run in $highs.Keys) {
+        foreach ($l in Get-Content $highs[$run] -Encoding UTF8) {
+            $parts = $l -split "`t", 2
+            if (-not $byDialog.Contains($parts[0])) { $byDialog[$parts[0]] = New-Object Collections.ArrayList }
+            if ($parts[1] -like 'STATUS not built*') { [void]$byDialog[$parts[0]].Add($parts[1]) }
+            elseif ($parts[1] -notlike 'STATUS*' -and -not $low.ContainsKey($l.Replace('@HI', '@LO'))) { [void]$byDialog[$parts[0]].Add($parts[1].Replace('@HI', "@$run")) }
+        }
     }
     $broken = 0; $ok = 0; $notBuilt = 0
     foreach ($k in $byDialog.Keys) {
         $items = @($byDialog[$k])
-        $status = ($items | Where-Object { $_ -like 'STATUS*' }) -join ''
+        $status = ($items | Where-Object { $_ -like 'STATUS*' } | Select-Object -First 1) -join ''
         $issues = @($items | Where-Object { $_ -notlike 'STATUS*' })
         if ($status -like 'STATUS not built*') { $notBuilt++; Write-Host ("NOT BUILT  {0}  {1}" -f $k, $status.Substring(16)); continue }
         if ($issues.Count -eq 0) { $ok++; Write-Host ("ok         {0}" -f $k); continue }
@@ -59,6 +84,7 @@ if (-not $Child) {
     }
     Write-Host ""
     Write-Host "$ok ok, $broken broken only at high DPI, $notBuilt not built"
+    if ($Strict -and ($broken -gt 0 -or $notBuilt -gt 0 -or $byDialog.Count -eq 0)) { exit 1 }
     exit 0
 }
 
@@ -66,7 +92,7 @@ if ($DpiAware) {
     Add-Type -Namespace Native -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
     [Native.Dpi]::SetProcessDPIAware() | Out-Null
 }
-$tag = if ($DpiAware) { '@HI' } else { '@LO' }
+$tag = if ($DpiAware -or $Simulate) { '@HI' } else { '@LO' }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 # A dialog built with empty arguments can throw from a timer or Load handler. Left to
@@ -93,6 +119,35 @@ $Any = [Reflection.BindingFlags]'Public,NonPublic,Static,Instance'
 New-Item -ItemType Directory -Force -Path $Root | Out-Null
 $plugin.GetType('Supervertaler.Core.SupervertalerPaths', $true).GetMethod('Set', $Any).Invoke($null, @([string]$Root)) | Out-Null
 try { $plugin.GetType('Supervertaler.Trados.Core.UiScale', $true).GetMethod('SeedSystemScale').Invoke($null, @()) | Out-Null } catch { }
+$k = 1.0
+# Measured at the real DPI only: the two popups size themselves to the screen,
+# and WorkbenchChoiceDialog measures its own text while it is built, before the
+# simulation enlarges the fonts.
+$selfSizing = @('NumberPopupForm', 'TermLensPopupForm', 'WorkbenchChoiceDialog')
+if ($Simulate) {
+    $k = $Simulate / 100.0
+    $hook = $plugin.GetType('Supervertaler.Trados.Core.DialogScale', $true).GetField('SimulatedFactor', $Any)
+    if (-not $hook) {
+        [IO.File]::WriteAllLines($Out, [string[]]@("(simulated $Simulate%)`tSTATUS not built: this build has no DialogScale.SimulatedFactor (simulation needs 213 or later)"), (New-Object Text.UTF8Encoding($false)))
+        exit 0
+    }
+    $hook.SetValue($null, [single]$k)
+    $plugin.GetType('Supervertaler.Trados.Core.UiScale', $true).GetField('_systemScale', $Any).SetValue($null, [single]$k)
+}
+# What Windows does to a dialog at k x 96 DPI that a 96 DPI process does not: every
+# font given in points comes out k times larger. Fonts set on a control itself are
+# enlarged; the rest inherit them, as they would.
+$ownFont = [Windows.Forms.Control].GetMethod('ShouldSerializeFont', $Any)
+function Enlarge-Fonts($form) {
+    $all = New-Object Collections.ArrayList; $queue = New-Object Collections.Queue; $queue.Enqueue($form)
+    while ($queue.Count) { $c = $queue.Dequeue(); [void]$all.Add($c); foreach ($x in $c.Controls) { $queue.Enqueue($x) } }
+    $set = @($all | Where-Object { $_ -eq $form -or $ownFont.Invoke($_, @()) })
+    foreach ($c in $set) {
+        $f = $c.Font
+        if ($f.Unit -eq [Drawing.GraphicsUnit]::Pixel) { continue }
+        $c.Font = New-Object Drawing.Font($f.FontFamily, [single]($f.Size * $k), $f.Style, $f.Unit)
+    }
+}
 
 $lines = New-Object Collections.ArrayList
 function Emit($dialog, $text) { [void]$lines.Add("$dialog`t$text") }
@@ -100,11 +155,11 @@ function Emit($dialog, $text) { [void]$lines.Add("$dialog`t$text") }
 function DefaultFor([Type]$t) {
     if ($t -eq [string]) { return '' }
     if ($t.IsValueType) { return [Activator]::CreateInstance($t) }
-    if ($t.IsArray) { return [Array]::CreateInstance($t.GetElementType(), 0) }
-    if ($t.IsGenericType -and $t.GetGenericTypeDefinition().Name -like 'List*') { return [Activator]::CreateInstance($t) }
+    if ($t.IsArray) { return ,[Array]::CreateInstance($t.GetElementType(), 0) }
+    if ($t.IsGenericType -and $t.GetGenericTypeDefinition().Name -like 'List*') { return ,[Activator]::CreateInstance($t) }
     if ($t.IsInterface -and $t.IsGenericType) {
         $arg = $t.GetGenericArguments()
-        if ($arg.Count -eq 1) { return [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($arg[0])) }
+        if ($arg.Count -eq 1) { return ,[Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($arg[0])) }
     }
     return $null
 }
@@ -160,6 +215,82 @@ $Cases = @{
         $iT = $plugin.GetType('Supervertaler.Core.Models.TermbaseInfo', $true)
         $info = [Activator]::CreateInstance($iT); $info.Id = [long]$id; $info.Name = 'Acme electrical'; $info.SourceLang = 'Dutch'; $info.TargetLang = 'English'
         $t.GetConstructors()[0].Invoke(@([string]$db, $info)) }
+    # EverTM's "Edit in EverTM" for one unit with a few fields.
+    'EverTmEditDialog' = { param($t)
+        $c = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Core.SuperVault.VaultCandidate', $true))
+        $c.Id = '1'; $c.SourceRaw = 'Inbouwcontactdoos voor vloeren, wanden en tafelbladen.'; $c.TargetRaw = 'Built-in receptacle for floors, walls and tabletops.'
+        $c.Variant = 'nl-NL>en-GB'; $c.Created = [DateTime]::UtcNow.AddDays(-3); $c.CreatedBy = 'PC\user'
+        $t.GetConstructors()[0].Invoke(@($c, 'nl-NL', 'en-GB')) }
+    # The built-in example project, as Help > Open example project shows it.
+    'ExampleProjectDialog' = { param($t)
+        $data = $plugin.GetType('Supervertaler.Trados.Core.ExampleProject', $true).GetMethod('Load', $Any).Invoke($null, @())
+        $t.GetConstructors($Any)[0].Invoke(@($data, 'Dutch', $true, 'English')) }
+    # A read .sdltb/.ttb with two languages and three concepts.
+    'ImportTermbaseDialog' = { param($t)
+        $tb = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Trados.Models.ImportedTermbase', $true))
+        $tb.FilePath = 'C:\Temp\Acme electrical.sdltb'; $tb.Format = 'sdltb'; $tb.Name = 'Acme electrical'
+        $lT = $plugin.GetType('Supervertaler.Trados.Models.ImportLanguage', $true)
+        foreach ($l in @(@(1, 'Dutch'), @(2, 'English (United Kingdom)'))) { $x = [Activator]::CreateInstance($lT); $x.Id = $l[0]; $x.Name = $l[1]; $tb.Languages.Add($x) }
+        $cT = $plugin.GetType('Supervertaler.Trados.Models.ImportConcept', $true)
+        $i = 1
+        foreach ($p in @(@('inbouwcontactdoos', 'built-in receptacle'), @('aardlekschakelaar', 'residual current device'), @('groepenkast', 'consumer unit'))) {
+            $x = [Activator]::CreateInstance($cT); $x.ConceptId = $i++
+            $d = New-Object 'System.Collections.Generic.Dictionary[int,System.Collections.Generic.List[string]]'
+            $s1 = New-Object 'System.Collections.Generic.List[string]'; $s1.Add($p[0]); $d[1] = $s1
+            $s2 = New-Object 'System.Collections.Generic.List[string]'; $s2.Add($p[1]); $d[2] = $s2
+            $x.TermsByLanguageId = $d; $tb.Concepts.Add($x)
+        }
+        foreach ($f in @('Definition', 'Note', 'Domain')) { $tb.DiscoveredFields.Add($f) }
+        $t.GetConstructors()[0].Invoke(@($tb, [string](Join-Path $Root 'sweep-import.db'))) }
+    # A template with a name and nothing else, as Project templates > Edit opens it.
+    'ProjectTemplateEditDialog' = { param($t)
+        $tp = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Trados.Core.TemplateProfile', $true))
+        $tp.Name = 'Acme patents'; $tp.Path = [string](Join-Path $Root 'Acme patents.sdltpl'); $tp.CustomerName = 'Acme'
+        $t.GetConstructors()[0].Invoke(@(,$tp)) }
+    # The Ctrl-tap popup over an empty TermLens panel: the source words, no terms.
+    'TermLensPopupForm' = { param($t)
+        $ctl = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Trados.Controls.TermLensControl', $true))
+        $act = [Action[int]] { param($n) }
+        $t.GetConstructors()[0].Invoke(@($ctl, 'De uitvinding heeft betrekking op een inbouwcontactdoos voor een vloer.', $act, $null)) }
+    # Two files with unsegmented text, one with two hits.
+    'UnsegmentedTextAlertForm' = { param($t)
+        $rT = $plugin.GetType('Supervertaler.Trados.Core.UnsegmentedFileResult', $true); $hT = $plugin.GetType('Supervertaler.Trados.Core.UnsegmentedHit', $true)
+        $list = [Activator]::CreateInstance(([Collections.Generic.List``1].MakeGenericType($rT)))
+        foreach ($f in @(@('PROJ-001 claims.docx.sdlxliff', 2), @('PROJ-001 description.docx.sdlxliff', 1))) {
+            $r = [Activator]::CreateInstance($rT); $r.FilePath = 'C:\Projects\PROJ-001\nl-NL\' + $f[0]; $r.Ok = $true; $r.Segments = 120; $r.ParagraphCount = 80; $r.HitCount = $f[1]
+            for ($k = 0; $k -lt $f[1]; $k++) { $h = [Activator]::CreateInstance($hT); $h.FilePath = $r.FilePath; $h.ParagraphUnitId = "pu$k"; $h.Text = 'Figuur 3 toont een doorsnede van de inbouwcontactdoos volgens de uitvinding.'; $r.Hits.Add($h) }
+            $list.Add($r)
+        }
+        $t.GetConstructors()[0].Invoke(@('doc', 'results', $list)) }
+    # Three segments to add, as "Add segments to SuperMemory" shows them.
+    'SuperMemoryAddSegmentsDialog' = { param($t)
+        $sT = $plugin.GetType('Supervertaler.Trados.Core.ReferenceSegment', $true)
+        $list = [Activator]::CreateInstance(([Collections.Generic.List``1].MakeGenericType($sT)))
+        $pairs = @(@('Inbouwcontactdoos voor vloeren.', 'Built-in receptacle for floors.'), @('De deksel sluit waterdicht af.', 'The lid closes watertight.'), @('Figuur 1 toont een bovenaanzicht.', 'Figure 1 shows a top view.'))
+        $n = 1
+        foreach ($p in $pairs) {
+            $s = [Activator]::CreateInstance($sT); $s.File = 'PROJ-001 description.docx'; $s.Number = "$n"; $s.Value = $n; $s.Confirmed = $true
+            $src = $p[0]; $tgt = $p[1]
+            $s.Source = New-Object 'System.Lazy[string]' ([Func[string]]{ $src }.GetNewClosure())
+            $s.Target = New-Object 'System.Lazy[string]' ([Func[string]]{ $tgt }.GetNewClosure())
+            $list.Add($s); $n++
+        }
+        $t.GetConstructors()[0].Invoke(@($list, '', 'PROJ-001 description.docx', 1, 'PROJ-001 description.docx', 3, 'Dutch', 'English', 'acme', 'PROJ-001')) }
+    # The voice number popup over a short sentence, filled as ShowFor fills it (not shown at the cursor).
+    'NumberPopupForm' = { param($t)
+        $form = $t.GetConstructors($Any)[0].Invoke(@())
+        $wT = $t.GetNestedType('Word', $Any)
+        $plain = 'De uitvinding heeft betrekking op een inbouwcontactdoos voor een vloer.'
+        $words = [Activator]::CreateInstance(([Collections.Generic.List``1].MakeGenericType($wT)))
+        foreach ($m in [regex]::Matches($plain, '\w+')) { $w = [Activator]::CreateInstance($wT); $w.Text = $m.Value; $w.Start = $m.Index; $words.Add($w) }
+        $tags = [Activator]::CreateInstance(([Collections.Generic.List``1].MakeGenericType($plugin.GetType('Supervertaler.Trados.Core.SegmentTagHandler+TagMark', $true))))
+        $t.GetMethod('Populate', $Any).Invoke($form, @($true, 'Source words', $words, $plain, $tags)) | Out-Null
+        $form }
+    # Three Workbench TMs to choose from, one unticked last time.
+    'WorkbenchChoiceDialog' = { param($t)
+        $db = [string](Join-Path $Root 'sweep-workbench.db')
+        $unticked = [System.Collections.Generic.List[string]]::new(); $unticked.Add('Old project TM')
+        $t.GetConstructors()[0].Invoke([object[]]@($db, [System.Collections.Generic.IEnumerable[string]]$unticked)) }
 }
 
 foreach ($t in $types) {
@@ -167,14 +298,19 @@ foreach ($t in $types) {
     # Which dialog a hung run stopped at (one that opens a message box, say).
     try { [IO.File]::WriteAllText((Join-Path $Root "current.txt"), $name) } catch { }
     $form = $null
+    if ($Simulate -and $selfSizing -contains $name) { continue }
     if ($Cases.ContainsKey($name)) {
         try { $form = & $Cases[$name] $t }
         catch { $err = $_.Exception; while ($err.InnerException) { $err = $err.InnerException }; $form = $null }
         if (-not $form) { Emit $name ("STATUS not built: hand-made case failed: " + $err.GetType().Name + ': ' + $err.Message.Split("`n")[0]); continue }
     }
-    if (-not $form) { foreach ($ctor in ($t.GetConstructors() | Sort-Object { $_.GetParameters().Count })) {
+    if (-not $form) { foreach ($ctor in ($t.GetConstructors($Any) | Where-Object { -not $_.IsStatic } | Sort-Object { $_.GetParameters().Count })) {
         try {
-            $a = @($ctor.GetParameters() | ForEach-Object { if ($_.HasDefaultValue) { $_.DefaultValue } else { DefaultFor $_.ParameterType } })
+            # One slot per parameter, filled one by one: in @(... | ForEach-Object)
+            # an empty list or array argument unrolls to nothing and the call
+            # fails with "Parameter count mismatch".
+            $ps2 = $ctor.GetParameters(); $a = New-Object 'object[]' $ps2.Count
+            for ($i = 0; $i -lt $ps2.Count; $i++) { if ($ps2[$i].HasDefaultValue) { $a[$i] = $ps2[$i].DefaultValue } else { $v = DefaultFor $ps2[$i].ParameterType; $a[$i] = $v } }
             $form = $ctor.Invoke($a); break
         } catch { $err = $_.Exception; while ($err.InnerException) { $err = $err.InnerException }; $form = $null }
     } }
@@ -183,7 +319,20 @@ foreach ($t in $types) {
         $form.StartPosition = [Windows.Forms.FormStartPosition]::Manual
         $form.Location = New-Object Drawing.Point(-8000, -8000)
         $form.ShowInTaskbar = $false
+        if ($Simulate) { Enlarge-Fonts $form }
         $form.Show(); [Windows.Forms.Application]::DoEvents(); $form.PerformLayout(); [Windows.Forms.Application]::DoEvents()
+        # Fonts enlarged after the controls were made: let every panel lay out
+        # again, deepest first, as it would have with the large fonts from the start.
+        if ($Simulate) { for ($pass = 0; $pass -lt 2; $pass++) {
+            $stack = New-Object Collections.ArrayList; $queue = New-Object Collections.Queue; $queue.Enqueue($form)
+            while ($queue.Count) { $c = $queue.Dequeue(); [void]$stack.Add($c); foreach ($x in $c.Controls) { $queue.Enqueue($x) } }
+            # A combo box keeps the height it was made with as its layout height;
+            # made before the fonts grew, that is the 100% height. Real high DPI
+            # makes it at the large font. Re-set it so the panel sees the new one.
+            foreach ($c in $stack) { if ($c -is [Windows.Forms.ComboBox] -and $pass -eq 0) { $h = $c.Height; $c.Height = $h + 1; $c.Height = $h } }
+            for ($i = $stack.Count - 1; $i -ge 0; $i--) { $stack[$i].PerformLayout() }
+            [Windows.Forms.Application]::DoEvents()
+        } }
         Emit $name "STATUS built"
         $client = $form.ClientRectangle
 
@@ -228,6 +377,7 @@ foreach ($t in $types) {
         Emit $name ("$tag keys: Enter=" + (& $keyText $form.AcceptButton) + ", Esc=" + (& $keyText $form.CancelButton) + ", focus=" + (& $keyText $form.ActiveControl))
         if ($Pictures) {
             $g = [Drawing.Graphics]::FromHwnd([IntPtr]::Zero); $pct = [int]($g.DpiX * 100 / 96); $g.Dispose()
+            if ($Simulate) { $pct = "$Simulate-simulated" }
             $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
             $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
             $bmp.Save((Join-Path (Split-Path -Parent $Root) "$name-$pct.png")); $bmp.Dispose()

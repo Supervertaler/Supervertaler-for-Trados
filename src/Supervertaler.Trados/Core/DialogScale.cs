@@ -32,11 +32,18 @@ namespace Supervertaler.Trados.Core
     /// </summary>
     internal static class DialogScale
     {
+        /// <summary>
+        /// Set only by tools\dpi_sweep.ps1 (by reflection), to lay dialogs out
+        /// at 150-250% on a screen that runs at 100% or 125%. Never set in Studio.
+        /// </summary>
+        internal static float SimulatedFactor;
+
         /// <summary>The screen DPI over 96: 1.25 at 125% Windows scaling.</summary>
         public static float Factor
         {
             get
             {
+                if (SimulatedFactor > 0f) return SimulatedFactor;
                 try
                 {
                     using (var g = Graphics.FromHwnd(IntPtr.Zero))
