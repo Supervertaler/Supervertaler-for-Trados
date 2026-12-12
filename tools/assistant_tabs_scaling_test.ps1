@@ -10,6 +10,10 @@
 # so the TMX row ("Auto-backup translations to TMX" + "Open folder...") is seen after
 # it was hidden. Import/Export is checked as usual, with a merged document of 12 files
 # (the file list rows in order, panel-wide, scrolling), and in a short pane (it scrolls).
+# Reports is checked empty, with a proofreading report (finding cards, one with a long
+# merged-document file name; two request cards, one with a section open) and with a
+# Revise report (segments not answered); its header row must be as tall as its buttons.
+# A label cut with "..." on purpose (AutoEllipsis) needs only one whole line.
 # No control may be stretched tall, and no layout table may leave an empty band between
 # rows: both are what a row that measured its wrapped text wrong looks like.
 # Pictures go to -Root.
@@ -104,7 +108,7 @@ try {
     $tabs = @(
         @{ Type = 'BatchTranslateControl'; States = @('translate', 'proofread', 'clipboard', 'proofread-and-back', 'revise', 'revise-then-proofread') },
         @{ Type = 'ImportExportControl';   States = @('default', 'multifile', 'short') },
-        @{ Type = 'ReportsControl';        States = @('default') }
+        @{ Type = 'ReportsControl';        States = @('default', 'findings', 'revise') }
     )
     foreach ($tab in $tabs) {
         $ctlT = $plugin.GetType('Supervertaler.Trados.Controls.' + $tab.Type, $true)
@@ -128,7 +132,7 @@ try {
                 $form.Show(); [Windows.Forms.Application]::DoEvents()
                 if ($state -like 'proofread*') { $ctlT.GetField('_rbProofread', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
                 if ($state -eq 'proofread-and-back') { $ctlT.GetField('_rbTranslate', $Any).GetValue($ctl).Checked = $true }
-                if ($state -like 'revise*') { $ctlT.GetField('_rbRevise', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
+                if ($state -like 'revise*' -and $tab.Type -eq 'BatchTranslateControl') { $ctlT.GetField('_rbRevise', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
                 if ($state -eq 'revise-then-proofread') { $ctlT.GetField('_rbProofread', $Any).GetValue($ctl).Checked = $true }
                 if ($state -eq 'clipboard') { $ctlT.GetField('_chkClipboardMode', $Any).GetValue($ctl).Checked = $true }
                 if ($state -eq 'multifile') {
@@ -140,6 +144,47 @@ try {
                         $files.Add($fe)
                     }
                     $ctlT.GetMethod('SetFileList').Invoke($ctl, @($files, 'f2')) | Out-Null
+                }
+                if ($tab.Type -eq 'ReportsControl' -and $state -ne 'default') {
+                    # A report with cards: one that can be applied, one with evidence and a
+                    # long merged-document file name, one whose correction is refused; then
+                    # two request cards. Revise also has segments with no answer.
+                    $repT = $plugin.GetType('Supervertaler.Trados.Models.ProofreadingReport', $true)
+                    $issT = $plugin.GetType('Supervertaler.Trados.Models.ProofreadingIssue', $true)
+                    $rep = [Activator]::CreateInstance($repT)
+                    $rep.TotalSegmentsChecked = 120; $rep.Duration = [TimeSpan]::FromSeconds(42.5); $rep.TargetOnly = $true
+                    $rep.Revise = ($state -eq 'revise')
+                    if ($rep.Revise) { for ($n = 40; $n -lt 52; $n++) { $rep.NotAnswered.Add("$n") } }
+                    $specs = @(
+                        @(3, $null, 'The translation leaves out the second claim reference.', $null, 'Add "as claimed in claim 2".', 'The device as claimed in claim 2, wherein the housing is sealed.'),
+                        @(17, 'Acme-PROJ-001-description-with-a-long-file-name.docx.sdlxliff', 'Inconsistent term: "housing" is translated two ways in this document.', 'Segments 12, 15 and 22 use "housing".', $null, 'The housing is closed by a lid.'),
+                        @(28, $null, 'Number mismatch: 25 mm in the source, 2.5 mm in the translation.', $null, 'Use 25 mm.', "Line one`nline two")
+                    )
+                    foreach ($sp in $specs) {
+                        $iss = [Activator]::CreateInstance($issT)
+                        $iss.SegmentNumber = $sp[0]; $iss.SegmentIndex = $sp[0] - 1; $iss.FileName = $sp[1]
+                        $iss.IssueDescription = $sp[2]; $iss.Evidence = $sp[3]; $iss.Suggestion = $sp[4]
+                        $iss.SourceText = 'Die Vorrichtung nach Anspruch 2.'; $iss.TargetText = 'The device.'; $iss.CorrectedTarget = $sp[5]
+                        $rep.Issues.Add($iss)
+                    }
+                    $ctlT.GetMethod('SetResults').Invoke($ctl, @($rep)) | Out-Null
+                    $pleT = $plugin.GetType('Supervertaler.Core.Models.PromptLogEntry', $true)
+                    foreach ($n in 1..2) {
+                        $ple = [Activator]::CreateInstance($pleT)
+                        $ple.PromptName = 'Default Proofreading Prompt'; $ple.Provider = 'Anthropic'; $ple.Model = 'claude-opus-5-5'; $ple.DisplayModel = 'Claude Opus 5.5'
+                        $ple.SystemPrompt = 'You are a proofreader.'; $ple.UserPrompt = 'Check these segments.'; $ple.Response = 'OK'
+                        $ple.EstimatedInputTokens = 12000; $ple.EstimatedOutputTokens = 800; $ple.EstimatedCost = 0.12; $ple.Duration = [TimeSpan]::FromSeconds(9)
+                        $ctlT.GetMethod('AddPromptLog').Invoke($ctl, @($ple)) | Out-Null
+                    }
+                    [Windows.Forms.Application]::DoEvents()
+                    if ($state -eq 'findings') {
+                        # Open the newest request card's first section: its text box must
+                        # push the sections under it down, not lie over them.
+                        $cards = $ctlT.GetField('_promptCards', $Any).GetValue($ctl)
+                        $toggle = @($cards[$cards.Count - 1].Controls | Where-Object { $_.Tag -eq 'toggle' })[0]
+                        [Windows.Forms.Control].GetMethod('OnClick', $Any).Invoke($toggle, @([EventArgs]::Empty)) | Out-Null
+                        [Windows.Forms.Application]::DoEvents()
+                    }
                 }
                 $form.PerformLayout(); [Windows.Forms.Application]::DoEvents()
 
@@ -174,6 +219,8 @@ try {
                              ($t.Anchor -band [Windows.Forms.AnchorStyles]::Left) -and ($t.Anchor -band [Windows.Forms.AnchorStyles]::Right)
                     if ($wraps) { $p = $t.GetPreferredSize((New-Object Drawing.Size($t.Width, 0))); $p = New-Object Drawing.Size([Math]::Min($p.Width, $t.Width), $p.Height) }
                     elseif ($t.AutoSize) { $p = $t.GetPreferredSize([Drawing.Size]::Empty) }
+                    # Cut with "..." on purpose (a card's long file name): one whole line is enough.
+                    elseif ($t.AutoEllipsis) { $p = New-Object Drawing.Size($t.Width, $t.GetPreferredSize([Drawing.Size]::Empty).Height) }
                     else { $p = $t.GetPreferredSize((New-Object Drawing.Size($t.Width, 0))); $p = New-Object Drawing.Size($t.Width, $p.Height) }
                     if ($t.Width -lt $p.Width -or $t.Height -lt $p.Height) { [void]$cut.Add("$(Name $t) $($t.Width)x$($t.Height) < $($p.Width)x$($p.Height)") }
                 }
@@ -238,8 +285,18 @@ try {
                     }
                 }
 
+                if ($tab.Type -eq 'ReportsControl') {
+                    # The header row is as tall as its buttons, however they wrap: not
+                    # taller (an empty band under them) and not shorter (a wrapped row
+                    # running over the count).
+                    $clear = $ctlT.GetField('_btnClear', $Any).GetValue($ctl)
+                    $flow = $clear.Parent; $row = $flow.Parent
+                    $bottom = ($flow.Controls | ForEach-Object { $_.Bottom } | Measure-Object -Maximum).Maximum + $flow.Top
+                    Check ($bottom -le $row.Height -and $row.Height - $bottom -le [int](6 * $s)) "${tag}: header row fits its buttons (row $($row.Height), buttons to $bottom)"
+                }
+
                 if ($tab.Type -eq 'BatchTranslateControl') {
-                    $chk = $ctlT.GetField('_chkTmxBackup', $Any).GetValue($ctl)
+                    $chk =$ctlT.GetField('_chkTmxBackup', $Any).GetValue($ctl)
                     $lnk = $ctlT.GetField('_lnkOpenBackupFolder', $Any).GetValue($ctl)
                     # The TMX row shows in Translate without Clipboard Mode only.
                     $shown = $state -eq 'translate' -or $state -eq 'proofread-and-back'
