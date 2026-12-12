@@ -340,11 +340,15 @@ namespace Supervertaler.Trados.Controls
                 Checked = false
             };
             _chkClipboardMode.CheckedChanged += OnClipboardModeChanged;
-            var clipTip = new ToolTip { AutoPopDelay = 10000, InitialDelay = 300 };
+            var clipTip = new ToolTip { AutoPopDelay = 15000, InitialDelay = 300 };
             clipTip.SetToolTip(_chkClipboardMode,
-                "Copy a ready-to-use prompt with segments, instructions, terminology,\r\n" +
-                "and context to the clipboard. Paste into any web-based AI (ChatGPT,\r\n" +
-                "Claude, Gemini, etc.), then paste translations back when done.");
+                "Use a chat window (claude.ai, ChatGPT, Gemini, etc.) instead of the API:\r\n" +
+                "no API key, no API cost.\r\n\r\n" +
+                "Translate and Proofread: Copy to Clipboard copies the request with the\r\n" +
+                "segments, instructions, terminology and context. Paste it into the chat,\r\n" +
+                "copy the reply and click Paste from Clipboard.\r\n\r\n" +
+                "AutoPrompt: copies its request too. Paste the chat’s reply back with\r\n" +
+                "Paste prompt from Clipboard, and the prompt is checked and saved.");
             Controls.Add(_chkClipboardMode);
             y += Px(24);
 
