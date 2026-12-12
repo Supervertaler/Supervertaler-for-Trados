@@ -16,7 +16,7 @@ namespace Supervertaler.Trados
     /// <summary>
     /// Keyboard-only action: "Quick-add Term to Project Termbase".
     /// Responds to Alt+Up. Extracts selected source/target text and inserts
-    /// the term directly into the project termbase, bypassing the AddTermDialog.
+    /// the term directly into the project termbase, bypassing the Term Entry Editor.
     /// </summary>
     [Action("TermLens_QuickAddProjectTerm", typeof(EditorController),
         Name = "Quick add term to project termbase",

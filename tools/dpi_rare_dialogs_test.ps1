@@ -16,7 +16,9 @@
 # popup) and Import from Workbench, which measures its own text, are checked at
 # the real DPI only. Pictures go to the -Root folder.
 #
-# AddTermDialog is not here: nothing opens it any more.
+# FigureLens (ImagesDialog) is here too: until 213 it sized itself once, as it
+# was built, so when its text grew from 150% on its Result rows fell below the
+# bottom edge, and on a screen too short for it the buttons covered Step 2.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\dpi_rare_dialogs_test.ps1 [-Dll <path>]
 param(
@@ -26,7 +28,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $dialogs = @(
-    'EverTmEditDialog', 'ExampleProjectDialog', 'ImagesFolderQuestion', 'ImportTermbaseDialog',
+    'EverTmEditDialog', 'ExampleProjectDialog', 'ImagesDialog', 'ImagesFolderQuestion', 'ImportTermbaseDialog',
     'LegacyMemoryBankMigrationDialog', 'MergePromptDialog', 'NoProjectBankDialog', 'NumberPopupForm',
     'ProjectTemplateEditDialog', 'SetupDialog', 'SuperMemoryAddSegmentsDialog', 'TermLensPopupForm',
     'UnsegmentedTextAlertForm', 'WorkbenchChoiceDialog'

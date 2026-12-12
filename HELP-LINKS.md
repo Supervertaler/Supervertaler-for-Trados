@@ -20,7 +20,7 @@ These are the topic constants defined in `HelpSystem.Topics` and the documentati
 | `Licensing` | [/trados/licensing/](https://docs.supervertaler.com/trados/licensing/) | Settings dialog – Licence tab |
 | `AiCostGuide` | [/trados/ai-cost-guide/](https://docs.supervertaler.com/trados/ai-cost-guide/) | – (not yet used in UI) |
 | `TermLensPanel` | [/trados/termlens/](https://docs.supervertaler.com/trados/termlens/) | MainPanelControl (? button, F1 key) |
-| `AddTermDialog` | [/trados/termlens/adding-terms/](https://docs.supervertaler.com/trados/termlens/adding-terms/) | AddTermDialog, BulkAddNTDialog, TermEntryEditorDialog |
+| `AddTermDialog` | [/trados/termlens/adding-terms/](https://docs.supervertaler.com/trados/termlens/adding-terms/) | BulkAddNTDialog, TermEntryEditorDialog |
 | `TermLensPopup` | [/trados/termlens/termlens-popup/](https://docs.supervertaler.com/trados/termlens/termlens-popup/) | – (not yet used in UI) |
 | `TermPickerDialog` | [/trados/termlens/termpicker/](https://docs.supervertaler.com/trados/termlens/termpicker/) | TermPickerDialog |
 | `MultiTermSupport` | [/trados/multiterm-support/](https://docs.supervertaler.com/trados/multiterm-support/) | MainPanelControl (MultiTerm help link) |
