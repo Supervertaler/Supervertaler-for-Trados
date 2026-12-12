@@ -1356,6 +1356,54 @@ namespace Supervertaler.Trados.Core
         [DataMember(Name = "files")] public List<string> Files { get; set; }
         /// <summary>Target language of the files to open; needed when the project has several.</summary>
         [DataMember(Name = "targetLanguage")] public string TargetLanguage { get; set; }
+        /// <summary>Add a .sdlproj that is not in Studio's Projects list (issue #140). Off by default:
+        /// it changes Studio's list.</summary>
+        [DataMember(Name = "register")] public bool Register { get; set; }
+        /// <summary>False: each file in its own Editor tab. Missing or true: one merged document (as before 213).</summary>
+        [DataMember(Name = "merged")] public bool? Merged { get; set; }
+    }
+
+    /// <summary>One Editor tab (MCP list_open_documents and the results of the
+    /// document tools, issue #140).</summary>
+    [DataContract]
+    public class BridgeOpenDocument
+    {
+        [DataMember(Name = "id", Order = 0)] public string Id { get; set; }
+        [DataMember(Name = "active", Order = 1)] public bool Active { get; set; }
+        [DataMember(Name = "unsaved", Order = 2)] public bool Unsaved { get; set; }
+        [DataMember(Name = "project", Order = 3, EmitDefaultValue = false)] public string Project { get; set; }
+        [DataMember(Name = "projectFile", Order = 4, EmitDefaultValue = false)] public string ProjectFile { get; set; }
+        [DataMember(Name = "language", Order = 5, EmitDefaultValue = false)] public string Language { get; set; }
+        [DataMember(Name = "fileCount", Order = 6)] public int FileCount { get; set; }
+        /// <summary>Its files, the first 20 (fileCount has them all).</summary>
+        [DataMember(Name = "files", Order = 7)] public List<string> Files { get; set; }
+    }
+
+    /// <summary>GET /v1/documents and the replies of the document tools: what is open afterwards.</summary>
+    [DataContract]
+    public class BridgeDocumentsResponse
+    {
+        [DataMember(Name = "ok", Order = 0)] public bool Ok { get; set; }
+        [DataMember(Name = "error", Order = 1, EmitDefaultValue = false)] public string Error { get; set; }
+        [DataMember(Name = "note", Order = 2, EmitDefaultValue = false)] public string Note { get; set; }
+        /// <summary>The window Studio shows that waits for an answer, when there is one.</summary>
+        [DataMember(Name = "dialog", Order = 3, EmitDefaultValue = false)] public string Dialog { get; set; }
+        [DataMember(Name = "activeProject", Order = 4, EmitDefaultValue = false)] public string ActiveProject { get; set; }
+        [DataMember(Name = "activeProjectFile", Order = 5, EmitDefaultValue = false)] public string ActiveProjectFile { get; set; }
+        [DataMember(Name = "openDocuments", Order = 6, EmitDefaultValue = false)] public List<BridgeOpenDocument> OpenDocuments { get; set; }
+    }
+
+    /// <summary>POST /v1/activate-document, /v1/close-document, /v1/close-project.</summary>
+    [DataContract]
+    public class BridgeDocumentRequest
+    {
+        /// <summary>Document id from list_open_documents, or the name of one of its files.</summary>
+        [DataMember(Name = "document")] public string Document { get; set; }
+        /// <summary>close-project: project name or .sdlproj.</summary>
+        [DataMember(Name = "project")] public string Project { get; set; }
+        /// <summary>Close: true saves unsaved changes first; missing refuses an unsaved document;
+        /// false refuses one too (Studio cannot discard without asking).</summary>
+        [DataMember(Name = "save")] public bool? Save { get; set; }
     }
 
     /// <summary>POST /v1/create-project (MCP create_project).</summary>
@@ -1391,6 +1439,12 @@ namespace Supervertaler.Trados.Core
         [DataMember(Name = "files", Order = 12, EmitDefaultValue = false)] public List<string> Files { get; set; }
         /// <summary>create_project: what it is doing now (running) – e.g. "adding the files (120/500)".</summary>
         [DataMember(Name = "progress", Order = 13, EmitDefaultValue = false)] public string Progress { get; set; }
+        /// <summary>open_project: the window Studio shows that waits for an answer, while there is one.</summary>
+        [DataMember(Name = "dialog", Order = 14, EmitDefaultValue = false)] public string Dialog { get; set; }
+        /// <summary>open_project, once done: the current project and the Editor's documents.</summary>
+        [DataMember(Name = "activeProject", Order = 15, EmitDefaultValue = false)] public string ActiveProject { get; set; }
+        [DataMember(Name = "activeProjectFile", Order = 16, EmitDefaultValue = false)] public string ActiveProjectFile { get; set; }
+        [DataMember(Name = "openDocuments", Order = 17, EmitDefaultValue = false)] public List<BridgeOpenDocument> OpenDocuments { get; set; }
     }
 
     [DataContract]
@@ -1922,6 +1976,10 @@ namespace Supervertaler.Trados.Core
         private readonly Func<string, BridgeTaskStatusResponse> _getTaskStatus;
         private readonly Func<BridgeCreateProjectRequest, BridgeRunTaskResponse> _createProject;
         private readonly Func<BridgeOpenProjectRequest, BridgeTaskStatusResponse> _openProject;
+        private readonly Func<BridgeDocumentsResponse> _listDocuments;
+        private readonly Func<BridgeDocumentRequest, BridgeDocumentsResponse> _activateDocument;
+        private readonly Func<BridgeDocumentRequest, BridgeDocumentsResponse> _closeDocument;
+        private readonly Func<BridgeDocumentRequest, BridgeDocumentsResponse> _closeProject;
         private readonly Func<bool> _editorReady;
         private readonly Func<int, BridgePromptContextResponse> _getPromptContext;
         private readonly Func<BridgeEditTermRequest, BridgeEditTermResponse> _updateTerm;
@@ -2051,10 +2109,18 @@ namespace Supervertaler.Trados.Core
             Func<BridgeOpenProjectRequest, BridgeTaskStatusResponse> openProject = null,
             Func<bool> editorReady = null,
             Func<BridgeActivePromptResponse> getActivePrompt = null,
-            Func<BridgeSetActivePromptRequest, BridgeSetActivePromptResponse> setActivePrompt = null)
+            Func<BridgeSetActivePromptRequest, BridgeSetActivePromptResponse> setActivePrompt = null,
+            Func<BridgeDocumentsResponse> listDocuments = null,
+            Func<BridgeDocumentRequest, BridgeDocumentsResponse> activateDocument = null,
+            Func<BridgeDocumentRequest, BridgeDocumentsResponse> closeDocument = null,
+            Func<BridgeDocumentRequest, BridgeDocumentsResponse> closeProject = null)
         {
             _createProject = createProject;
             _openProject = openProject;
+            _listDocuments = listDocuments;
+            _activateDocument = activateDocument;
+            _closeDocument = closeDocument;
+            _closeProject = closeProject;
             _editorReady = editorReady;
             _getInstanceInfo = getInstanceInfo;
             _getContext = getContext ?? throw new ArgumentNullException(nameof(getContext));
@@ -2637,6 +2703,26 @@ namespace Supervertaler.Trados.Core
             if (method == "POST" && path == "/v1/open-project")
             {
                 HandleOpenProject(context);
+                return;
+            }
+            if (method == "GET" && path == "/v1/documents")
+            {
+                HandleDocuments(context, "documents", _ => _listDocuments(), _listDocuments != null, readBody: false);
+                return;
+            }
+            if (method == "POST" && path == "/v1/activate-document")
+            {
+                HandleDocuments(context, "activate-document", _activateDocument, _activateDocument != null, readBody: true);
+                return;
+            }
+            if (method == "POST" && path == "/v1/close-document")
+            {
+                HandleDocuments(context, "close-document", _closeDocument, _closeDocument != null, readBody: true);
+                return;
+            }
+            if (method == "POST" && path == "/v1/close-project")
+            {
+                HandleDocuments(context, "close-project", _closeProject, _closeProject != null, readBody: true);
                 return;
             }
             if (method == "GET" && path == "/v1/task-status")
@@ -4873,6 +4959,49 @@ namespace Supervertaler.Trados.Core
             WriteJson(context, 200, response);
         }
 
+        /// <summary>The document tools (issue #140): read the body, call, answer
+        /// 200 with the result, whatever it says.</summary>
+        private void HandleDocuments(HttpListenerContext context, string name,
+            Func<BridgeDocumentRequest, BridgeDocumentsResponse> handler, bool wired, bool readBody)
+        {
+            if (!wired)
+            {
+                TryWriteError(context, 501, name + " endpoint not wired");
+                return;
+            }
+
+            var req = new BridgeDocumentRequest();
+            if (readBody)
+            {
+                try
+                {
+                    using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+                    {
+                        var body = reader.ReadToEnd();
+                        if (!string.IsNullOrWhiteSpace(body))
+                            req = DeserializeJson<BridgeDocumentRequest>(body) ?? new BridgeDocumentRequest();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    WriteJson(context, 400, new BridgeDocumentsResponse { Ok = false, Error = "malformed body: " + ex.Message });
+                    return;
+                }
+            }
+
+            BridgeDocumentsResponse response;
+            try
+            {
+                response = handler(req) ?? new BridgeDocumentsResponse { Ok = false, Error = "internal error" };
+            }
+            catch (Exception ex)
+            {
+                BridgeLog.Write($"[SupervertalerBridge] {name} threw: {ex.Message}");
+                response = new BridgeDocumentsResponse { Ok = false, Error = name + " failed: " + ex.Message };
+            }
+            WriteJson(context, 200, response);
+        }
+
         // ── Editor gate ──────────────────────────────────────────────────
 
         /// <summary>What an endpoint that needs the Editor answers before the AI
@@ -4882,6 +5011,7 @@ namespace Supervertaler.Trados.Core
             "If Studio has only just started, wait about 20 seconds and try again; otherwise open a document " +
             "in the Editor (open_project can do that) and ask again. Tools that work without the Editor - " +
             "list_projects, get_project, list_project_templates, list_tms, create_project, open_project, " +
+            "list_open_documents, activate_document, close_document, close_project, " +
             "get_task_status, the prompt and SuperMemory tools, lookup_term, list_terms (Supervertaler termbases), help - work now.";
 
         /// <summary>Endpoints that never touch the Editor or the AI Assistant pane:
@@ -4897,6 +5027,9 @@ namespace Supervertaler.Trados.Core
             "/v1/supermemory-banks", "/v1/supermemory-search",
             "/v1/supermemory-file", "/v1/supermemory-write", "/v1/supermemory-section", "/v1/supermemory-term-row",
             "/v1/create-project", "/v1/open-project", "/v1/task-status",
+            // Document tools (#140): Studio's editor service, not the pane - they
+            // must work in an unattended Studio where no document was opened yet.
+            "/v1/documents", "/v1/activate-document", "/v1/close-document", "/v1/close-project",
         };
 
         internal static bool NeedsNoEditor(string path) => path != null && EditorFreePaths.Contains(path);

@@ -106,7 +106,7 @@ namespace Supervertaler.Trados.Core
                     Error = $"\"{query}\" is not in this Studio's Projects list" +
                             $" (looked for {wanted} among {projects.Count} project(s)" +
                             (sameName.Count > 0 ? "; the list has a project file of that name at " + string.Join("; ", sameName) : "") +
-                            "). Add it in Studio first (File > Open > Open Project), then ask again."
+                            "). Ask again with register: true to add it to the list, or add it in Studio (File > Open > Open Project)."
                 };
             }
 
@@ -158,6 +158,16 @@ namespace Supervertaler.Trados.Core
 
             var live = Match(query, askStudio());
             return live.Project != null ? live : match;
+        }
+
+        /// <summary>The request as an existing .sdlproj file that open_project's
+        /// register: true may add to Studio's Projects list; null for a name or
+        /// a path that does not exist.</summary>
+        internal static string RegistrablePath(string query)
+        {
+            var file = AsProjectFile(query ?? "");
+            if (file == null || !FileExists(file)) return null;
+            try { return Path.GetFullPath(file); } catch { return null; }
         }
 
         /// <summary>The request as a .sdlproj path, plainly spelled, when it is one; null when it is a name.</summary>
@@ -259,7 +269,7 @@ namespace Supervertaler.Trados.Core
             if (pick.Files.Count > MaxFilesToOpen)
             {
                 pick.Error = $"That is {pick.Files.Count} files; open_project opens at most {MaxFilesToOpen} at once, " +
-                             "because Studio loads them as one document and is frozen while it does. " +
+                             "because Studio is frozen while it loads them. " +
                              "Name the files you want to work on.";
                 pick.Files.Clear();
             }

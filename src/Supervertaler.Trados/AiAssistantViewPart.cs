@@ -6749,6 +6749,11 @@ namespace Supervertaler.Trados
             public string ProjectFile;
             public List<string> Files;
             public string Progress;
+            // open_project only (#140)
+            public string Dialog;
+            public List<BridgeOpenDocument> OpenDocuments;
+            public string ActiveProject;
+            public string ActiveProjectFile;
         }
 
         // Static: there is one pane per Studio, and create/open project and
@@ -6994,7 +6999,11 @@ namespace Supervertaler.Trados
                     Note = job.Status == "failed" ? job.Error : job.Note,
                     ProjectFile = job.ProjectFile,
                     Files = job.Files != null ? new List<string>(job.Files) : null,
-                    Progress = job.Status == "running" ? job.Progress : null
+                    Progress = job.Status == "running" ? job.Progress : null,
+                    Dialog = job.Status == "running" ? job.Dialog : null,
+                    OpenDocuments = job.OpenDocuments != null ? new List<BridgeOpenDocument>(job.OpenDocuments) : null,
+                    ActiveProject = job.ActiveProject,
+                    ActiveProjectFile = job.ActiveProjectFile
                 };
             }
         }

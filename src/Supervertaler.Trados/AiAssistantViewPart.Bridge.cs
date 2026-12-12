@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Supervertaler.Trados.Core;
 using Supervertaler.Trados.Licensing;
 
@@ -186,7 +187,12 @@ namespace Supervertaler.Trados
             openProject: BridgeOpenProject,
             editorReady: () => PaneReady,
             getActivePrompt: () => Pane.BridgeGetActivePrompt(),
-            setActivePrompt: r => Pane.BridgeSetActivePrompt(r));
+            setActivePrompt: r => Pane.BridgeSetActivePrompt(r),
+            // Document tools (#140): static, they need Studio's editor service, not the pane.
+            listDocuments: BridgeListDocuments,
+            activateDocument: BridgeActivateDocument,
+            closeDocument: BridgeCloseDocument,
+            closeProject: BridgeCloseProject);
 
         // ─── open_project ──────────────────────────────────────────────────────
 
@@ -208,6 +214,17 @@ namespace Supervertaler.Trados
             if (string.IsNullOrWhiteSpace(req.Project))
                 return new BridgeTaskStatusResponse { Ok = false, Task = task, Error = "Say which project to open: its name or its .sdlproj file." };
 
+            // A window already waiting in Studio would swallow the open (#140): say so first.
+            var waiting = StudioDialogs.Find();
+            if (waiting != null)
+                return new BridgeTaskStatusResponse
+                {
+                    Ok = false,
+                    Task = task,
+                    Error = "Nothing was opened. " + StudioUiCall.AlreadyWaiting(waiting.Describe()),
+                    Dialog = waiting.Describe()
+                };
+
             RunTaskJob job;
             lock (_jobStartLock)
             {
@@ -219,6 +236,13 @@ namespace Supervertaler.Trados
                         Task = task,
                         Error = $"a batch task ({busy.Friendly}, jobId \"{busy.Id}\") is still running – " +
                                 "wait for it to finish (poll get_task_status) before opening a project."
+                    };
+                if (DocumentGate.IsHeld)
+                    return new BridgeTaskStatusResponse
+                    {
+                        Ok = false,
+                        Task = task,
+                        Error = DocumentGateBusy(DocumentGate.Holder)
                     };
                 job = new RunTaskJob
                 {
@@ -232,21 +256,54 @@ namespace Supervertaler.Trados
                 RegisterJob(job);
             }
 
-            var done = new System.Threading.ManualResetEventSlim(false);
+            // Two events, not disposed: the job may still Set() them after we stop waiting.
+            var done = new System.Threading.ManualResetEvent(false);
+            var dialog = new System.Threading.ManualResetEvent(false);
             System.Threading.ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { OpenProjectJobBody(job, req); }
+                try { OpenProjectJobBody(job, req, dialog); }
                 finally { done.Set(); }
             });
-            done.Wait(OpenProjectWait);
-            // Not disposed: the job may still Set() it after we stop waiting.
+            System.Threading.WaitHandle.WaitAny(new System.Threading.WaitHandle[] { done, dialog }, OpenProjectWait);
 
             var status = BridgeGetTaskStatus(job.Id);
+            if (status.Running && status.Dialog != null)
+            {
+                // Unattended use (#140): an error now, not a jobId to poll for ever.
+                status.Ok = false;
+                status.Error = StudioUiCall.DialogError($"open_project (jobId \"{job.Id}\")", status.Dialog) +
+                               " get_task_status reports when it finishes.";
+                status.Note = null;
+                return status;
+            }
             if (status.Running)
                 status.Note = OpenProjectRunningNote(status.Progress, job.Id);
             if (status.Status == "failed") status.Ok = false;
             if (status.Status == "failed" && status.Error == null) status.Error = status.Note;
             return status;
+        }
+
+        /// <summary>The note on a finished open_project: what is open, how, and
+        /// what Studio had not shown yet when the wait ended.</summary>
+        internal static string OpenProjectDoneNote(string project, bool registered, int files, string language,
+            bool separate, IList<string> notLoaded)
+        {
+            var note = $"Project \"{project}\" is open in Studio" +
+                       (registered ? " (it was added to Studio's Projects list)" : "");
+            if (files == 0)
+                return note + ". No files were opened in the Editor; ask for them by name, or all of them, to translate.";
+            note += files == 1
+                ? $", with its {language} file open in the Editor."
+                : separate
+                    ? $", with {files} {language} files open in the Editor, each in its own tab."
+                    : $", with {files} {language} files open in the Editor as one document.";
+            note += separate && files > 1
+                ? " The editor tools (get_segments, update_segments …) work on the active tab; switch with activate_document."
+                : " The editor tools (get_segments, update_segments …) now work on it.";
+            if (notLoaded != null && notLoaded.Count > 0)
+                note += $" But Studio had not shown {notLoaded.Count} of them in a document yet when Supervertaler stopped waiting " +
+                        $"({string.Join(", ", notLoaded.Take(10))}{(notLoaded.Count > 10 ? " …" : "")}): check list_open_documents before working on them.";
+            return note;
         }
 
         /// <summary>The note on an open that is still running: progress as is,
@@ -255,16 +312,29 @@ namespace Supervertaler.Trados
             "Not finished yet: " + (string.IsNullOrWhiteSpace(progress) ? "Studio is busy" : progress) +
             ". Poll get_task_status with jobId \"" + jobId + "\" until it is done.";
 
-        private static void OpenProjectJobBody(RunTaskJob job, BridgeOpenProjectRequest req)
+        private static void OpenProjectJobBody(RunTaskJob job, BridgeOpenProjectRequest req,
+            System.Threading.ManualResetEvent dialogSeen)
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();
+            bool merged = req.Merged != false;
             BridgeLog.Write($"[open-project] job {job.Id} started: \"{req.Project}\"" +
-                            (req.AllFiles ? " + all files" : req.Files != null && req.Files.Count > 0 ? $" + {req.Files.Count} named file(s)" : ""));
+                            (req.AllFiles ? " + all files" : req.Files != null && req.Files.Count > 0 ? $" + {req.Files.Count} named file(s)" : "") +
+                            (merged ? "" : ", separate tabs") + (req.Register ? ", register" : ""));
             ProjectOpenerStudio.Result result;
             try
             {
                 result = ProjectOpenerStudio.Run(req.Project, req.AllFiles, req.Files ?? new List<string>(),
-                    req.TargetLanguage, p => { lock (job.Sync) job.Progress = p; });
+                    req.TargetLanguage, p => { lock (job.Sync) job.Progress = p; },
+                    register: req.Register, merged: merged,
+                    onDialog: d =>
+                    {
+                        lock (job.Sync) job.Dialog = d;
+                        if (d != null)
+                        {
+                            BridgeLog.Write($"[open-project] job {job.Id}: Studio shows a window that waits for an answer: {d}");
+                            try { dialogSeen.Set(); } catch { }
+                        }
+                    });
             }
             catch (Exception ex)
             {
@@ -275,16 +345,20 @@ namespace Supervertaler.Trados
             {
                 job.FinishedUtc = DateTime.UtcNow;
                 job.ProjectFile = result.ProjectFile;
+                job.Dialog = null;
+                if (result.Documents != null)
+                {
+                    job.OpenDocuments = ToBridge(result.Documents);
+                    job.ActiveProject = result.ActiveProjectName;
+                    job.ActiveProjectFile = result.ActiveProjectFile;
+                }
                 if (result.Ok)
                 {
                     job.Status = "done";
                     job.Files = result.OpenedFiles;
                     job.FileCount = result.OpenedFiles.Count;
-                    job.Note = $"Project \"{result.ProjectName}\" is open in Studio" +
-                               (result.OpenedFiles.Count > 0
-                                   ? $", with {result.OpenedFiles.Count} {result.Language} file(s) open in the Editor as one document. " +
-                                     "The editor tools (get_segments, update_segments …) now work on it."
-                                   : ". No files were opened in the Editor; ask for them by name, or all of them, to translate.");
+                    job.Note = OpenProjectDoneNote(result.ProjectName, result.Registered, result.OpenedFiles.Count,
+                        result.Language, result.Separate, result.NotLoaded);
                 }
                 else
                 {

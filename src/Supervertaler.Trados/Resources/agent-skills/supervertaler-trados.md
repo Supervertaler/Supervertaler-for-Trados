@@ -176,6 +176,7 @@ that specific change:
 `mark_reviewed` `save_document` `export_target` `update_tm` `add_comment`
 `update_comment` `delete_comment` `add_term` `update_term` `delete_term`
 `import_project_termbase` `save_prompt` `create_project` `open_project`
+`activate_document` `close_document` `close_project`
 
 Everything else only reads. Prefer reading, and show the user what you found
 before proposing a change.
@@ -217,11 +218,21 @@ before proposing a change.
   project: offer `open_project` with the `projectFile` it returned.
 - **`open_project`** opens a project from Studio's Projects list (by name or
   `.sdlproj`) and, with `allFiles: true` or `files: [...]`, its target files in
-  the Editor - as ONE document, at most 50 files. Open only what the user asked
-  for: it changes what they see in Studio. It usually answers when done (Studio
-  takes several seconds); if it returns `running`, poll `get_task_status`. Only
-  when progress says Studio may be showing a message, ask the user to check
-  Studio and answer it there.
+  the Editor - as ONE document, or each in its own tab with `merged: false`; at
+  most 50 files. `register: true` adds a `.sdlproj` that is not in the list yet.
+  Open only what the user asked for: it changes what they see in Studio. It
+  usually answers when done (Studio takes several seconds); if it returns
+  `running`, poll `get_task_status`.
+- **`list_open_documents`**, **`activate_document`**, **`close_document`** and
+  **`close_project`** manage the Editor's tabs. Every reply says what is open
+  afterwards - check it before you write. A document with unsaved changes is
+  closed only with `save: true`, which saves it first: never pass that unless
+  the user wants the changes kept. `close_project` also removes the project
+  from Studio's Projects list (its files stay on disk).
+- **Studio's own windows.** Supervertaler never answers a window Studio shows
+  (a save prompt, an upgrade question). When one appears, the tool fails and
+  `dialog` gives its title and text: tell the user someone must answer it in
+  Studio. Do not retry until they have.
 
 ## Never write into the project folder
 
