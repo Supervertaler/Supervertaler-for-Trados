@@ -103,6 +103,32 @@ namespace Supervertaler.Trados.Settings
         public List<FetchedModelEntry> FetchedModels { get; set; } = new List<FetchedModelEntry>();
 
         /// <summary>
+        /// Retired model ids whose move the user has still to be told about
+        /// (<see cref="ModelMoveNotices"/>). Added by
+        /// <see cref="MoveOffRetiredModels"/> in the same object as the moved
+        /// model, so whichever component saves next writes both together and the
+        /// notice cannot be lost by a save that happens before it is shown. The AI
+        /// Assistant shows each one in the chat and then removes it
+        /// (<see cref="MarkModelNoticesShown"/>). Null or absent: none.
+        /// </summary>
+        [DataMember(Name = "pendingModelNotices", EmitDefaultValue = false)]
+        public List<string> PendingModelNotices { get; set; }
+
+        /// <summary>
+        /// The moves worth telling the user about, by the retired id: only where
+        /// the move changes what they pay. Other moves (Gemini 4 Argon to Carbon,
+        /// at the same price; ids the provider itself already routes) are silent.
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> ModelMoveNotices =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["qwen/qwen3.8-27b:free"] =
+                    "OpenRouter has withdrawn the free Qwen 3.8 27B model. Supervertaler now uses the same model " +
+                    "at its paid price: $0.06 per million input tokens and $1.96 per million output tokens, " +
+                    "charged by OpenRouter. To use a different model, choose one in Settings \u2192 AI Settings.",
+            };
+
+        /// <summary>
         /// Advanced mode (#106): the model dropdown and menus show everything the
         /// provider's list returned, not only the curated few. Off by default - a
         /// translator in a hurry wants the short list with the verdicts.
@@ -666,7 +692,16 @@ namespace Supervertaler.Trados.Settings
             string Move(string provider, string id)
             {
                 var current = LlmModels.CurrentModelId(provider, id);
-                if (!string.Equals(current, id, StringComparison.Ordinal)) changed = true;
+                if (string.Equals(current, id, StringComparison.Ordinal)) return id;
+                changed = true;
+                var key = id.Trim();
+                if (ModelMoveNotices.ContainsKey(key))
+                {
+                    if (PendingModelNotices == null) PendingModelNotices = new List<string>();
+                    // One notice per retired id, however many places held it.
+                    if (!PendingModelNotices.Exists(n => string.Equals(n, key, StringComparison.OrdinalIgnoreCase)))
+                        PendingModelNotices.Add(key);
+                }
                 return current;
             }
             OpenAiModel = Move(LlmModels.ProviderOpenAi, OpenAiModel);
@@ -679,7 +714,43 @@ namespace Supervertaler.Trados.Settings
             if (TaskModels != null)
                 foreach (var e in TaskModels)
                     if (e != null) e.Model = Move(e.Provider, e.Model);
+            // A list fetched before the provider withdrew a model would offer it
+            // again (SuperBench, Show all models); drop it, as the provider has.
+            if (FetchedModels != null
+                && FetchedModels.RemoveAll(f => f != null
+                    && !string.Equals(LlmModels.CurrentModelId(f.Provider, f.Id), f.Id, StringComparison.Ordinal)) > 0)
+                changed = true;
             return changed;
+        }
+
+        /// <summary>
+        /// The pending notices as (retired id, text), oldest first. An id with
+        /// no text any more is skipped (and stays until marked). Stateless.
+        /// </summary>
+        public List<KeyValuePair<string, string>> PendingModelNoticeTexts()
+        {
+            var list = new List<KeyValuePair<string, string>>();
+            if (PendingModelNotices == null) return list;
+            foreach (var id in PendingModelNotices)
+                if (id != null && ModelMoveNotices.TryGetValue(id, out var text))
+                    list.Add(new KeyValuePair<string, string>(id, text));
+            return list;
+        }
+
+        /// <summary>
+        /// Removes notices that have been shown, so they never appear again.
+        /// Only the ids given: one that could not be shown stays for next time.
+        /// Returns whether anything was removed (for SettingsService.UpdateIf).
+        /// </summary>
+        public bool MarkModelNoticesShown(IEnumerable<string> shownIds)
+        {
+            if (PendingModelNotices == null || shownIds == null) return false;
+            var removed = false;
+            foreach (var id in shownIds)
+                if (id != null && PendingModelNotices.RemoveAll(n => string.Equals(n, id, StringComparison.OrdinalIgnoreCase)) > 0)
+                    removed = true;
+            if (PendingModelNotices.Count == 0) PendingModelNotices = null;
+            return removed;
         }
 
         /// <summary>

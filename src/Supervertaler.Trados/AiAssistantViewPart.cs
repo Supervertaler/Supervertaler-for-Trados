@@ -448,6 +448,8 @@ namespace Supervertaler.Trados
                 Core.DiagnosticLog.WriteAlways("TeamFolder",
                     "Memory banks and prompts come from the team folder " + global::Supervertaler.Core.SupervertalerPaths.TeamFolder);
 
+            ShowPendingModelNotices();
+
             // Check the already-active bank at start-up too. If the user has
             // a bank (e.g. one created before template bundling shipped, or
             // pre-existing from Step 5i) that is missing canonical template
@@ -17211,6 +17213,39 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 case "studio_list_project_templates": return "Listing project templates\u2026";
                 default: return "Querying Trados Studio\u2026";
             }
+        }
+
+        /// <summary>
+        /// Tells the user, once, about a saved model the plugin moved because the
+        /// provider withdrew it and the move changes what they pay (the free Qwen
+        /// 3.8 on OpenRouter, 213). The move itself happened when the settings were
+        /// read (AiSettings.MoveOffRetiredModels), which can be off the UI thread
+        /// or before this pane exists, so it only left a pending note; this runs
+        /// on the UI thread when the pane starts. A notice is removed only after
+        /// it was put in the chat: one that fails stays for the next start, and so
+        /// does everything when the save fails (logged by SettingsService).
+        /// </summary>
+        private void ShowPendingModelNotices()
+        {
+            List<KeyValuePair<string, string>> pending;
+            try { pending = SettingsService.Current.AiSettings?.PendingModelNoticeTexts(); }
+            catch (Exception ex) { Core.DiagnosticLog.WriteAlways("ModelNotice", "could not read: " + ex.Message); return; }
+            if (pending == null || pending.Count == 0) return;
+
+            var shown = new List<string>();
+            foreach (var notice in pending)
+            {
+                try
+                {
+                    AddNoticeMessage(notice.Value);
+                    shown.Add(notice.Key);
+                    Core.DiagnosticLog.WriteAlways("ModelNotice", "shown for " + notice.Key);
+                }
+                catch (Exception ex) { Core.DiagnosticLog.WriteAlways("ModelNotice", "not shown for " + notice.Key + ": " + ex.Message); }
+            }
+            if (shown.Count == 0) return;
+            try { SettingsService.UpdateIf(s => s.AiSettings != null && s.AiSettings.MarkModelNoticesShown(shown)); }
+            catch (Exception ex) { Core.DiagnosticLog.WriteAlways("ModelNotice", "could not record as shown: " + ex.Message); }
         }
 
         /// <summary>

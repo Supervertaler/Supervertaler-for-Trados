@@ -103,6 +103,74 @@ try {
     $model = $clientType.GetProperty('Model', [Reflection.BindingFlags]"Instance,NonPublic").GetValue($client, $null)
     Check ($model -eq 'gemini-3.8-flash') "a request for 2.5 Pro goes out as 3.8 Flash: $model"
     $client.Dispose()
+
+    # ── The one-time notice for the free Qwen (213) ─────────────────────────
+    $qwen = 'qwen/qwen3.8-27b:free'
+    function SaveAndRead($settings) {
+        # What any save writes, read back the way the next start reads it.
+        $ser = New-Object System.Runtime.Serialization.Json.DataContractJsonSerializer($settingsType)
+        $ms = New-Object System.IO.MemoryStream
+        $ser.WriteObject($ms, $settings)
+        $json = [Text.Encoding]::UTF8.GetString($ms.ToArray())
+        return @{ Json = $json; Settings = $parse.Invoke($null, @([string]$json)) }
+    }
+    # The comma keeps a one-item list a list: PowerShell would unroll it to its string.
+    function Pending($a) { if ($a.PendingModelNotices) { return ,([string[]]$a.PendingModelNotices.ToArray()) } else { return ,([string[]]@()) } }
+
+    # Two places held it (main model and a per-task choice): one notice.
+    $q = $parse.Invoke($null, @([string]('{"aiSettings":{"selectedProvider":"openrouter","openRouterModel":"' + $qwen + '","taskModels":[{"provider":"openrouter","task":"light","model":"' + $qwen + '"}],' +
+        '"FetchedModels":[{"Provider":"openrouter","Id":"' + $qwen + '"},{"Provider":"openrouter","Id":"qwen/qwen3.8-27b"}]}}')))
+    $qa = $q.AiSettings
+    Check ((Pending $qa).Count -eq 1 -and (Pending $qa)[0] -eq $qwen) "two moves at once leave one pending notice: $((Pending $qa) -join ', ')"
+    Check ($qa.OpenRouterModel -eq 'qwen/qwen3.8-27b' -and $qa.GetTaskModelChoice('openrouter', $Light) -eq 'qwen/qwen3.8-27b') "both moved to the paid model"
+    Check (@($qa.FetchedModels | Where-Object { $_.Id -eq $qwen }).Count -eq 0 -and @($qa.FetchedModels | Where-Object { $_.Id -eq 'qwen/qwen3.8-27b' }).Count -eq 1) "a fetched list no longer offers the withdrawn model, and keeps the rest"
+
+    $texts = $qa.PendingModelNoticeTexts()
+    $text = if ($texts.Count -eq 1) { $texts[0].Value } else { '' }
+    Check ($text.Contains('OpenRouter has withdrawn the free Qwen 3.8') -and $text.Contains('$0.06') -and $text.Contains('$1.96') -and $text.Contains('charged by OpenRouter') -and $text.Contains('AI Settings')) "the notice names the withdrawal, both prices, who charges, and where to change it"
+    Check (-not $text.Contains([string][char]0x2014)) "the notice has no em dash"
+
+    # The user never opens the pane, and something else saves: the notice is
+    # still pending next time, while the model stays moved.
+    $r1 = SaveAndRead $q
+    Check ($r1.Json.Contains('"pendingModelNotices":["' + $qwen.Replace('/', '\/') + '"]') -or $r1.Json.Contains('"pendingModelNotices":["' + $qwen + '"]')) "a save before it was shown writes it as pending"
+    Check ((Pending $r1.Settings.AiSettings).Count -eq 1 -and $r1.Settings.AiSettings.OpenRouterModel -eq 'qwen/qwen3.8-27b') "the next start still has it pending, once, with the paid model"
+
+    # The notice could not be put in the chat: nothing is marked, it stays.
+    Check (-not $r1.Settings.AiSettings.MarkModelNoticesShown([string[]]@())) "a notice that was not shown is not marked"
+    Check ((Pending $r1.Settings.AiSettings).Count -eq 1) "and stays pending"
+
+    # Shown: marked, saved, and never again.
+    Check ($r1.Settings.AiSettings.MarkModelNoticesShown([string[]]@($qwen))) "a shown notice is marked"
+    Check ((Pending $r1.Settings.AiSettings).Count -eq 0 -and $r1.Settings.AiSettings.PendingModelNoticeTexts().Count -eq 0) "nothing is left to show"
+    $r2 = SaveAndRead $r1.Settings
+    Check (-not $r2.Json.Contains('pendingModelNotices')) "the saved file no longer mentions it"
+    Check ((Pending $r2.Settings.AiSettings).Count -eq 0) "the next start shows nothing"
+    Check (-not $r2.Settings.AiSettings.MarkModelNoticesShown([string[]]@($qwen))) "marking again changes nothing (no extra save)"
+
+    # Nobody else gets it: other moves are silent, and so is a file without the free Qwen.
+    $others = $parse.Invoke($null, @([string]('{"aiSettings":{"openaiModel":"gpt-5","geminiModel":"gemini-4-argon","deepSeekModel":"deepseek-v4-flash","openRouterModel":"google/gemini-4-argon",' +
+        '"taskModels":[{"provider":"gemini","task":"light","model":"gemini-2.5-flash"},{"provider":"openai","task":"light","model":"gpt-5-mini"}]}}')))
+    Check ($others.AiSettings.GeminiModel -eq 'gemini-4-carbon' -and (Pending $others.AiSettings).Count -eq 0) "Argon, GPT-5, DeepSeek V4 Flash and Gemini 2.5 moves happen silently"
+    Check ((Pending $ai).Count -eq 1) "the first file, which held the free Qwen as well, has its one notice"
+    $plain = SaveAndRead $clean
+    Check ((Pending $plain.Settings.AiSettings).Count -eq 0 -and -not $plain.Json.Contains('pendingModelNotices')) "settings with nothing retired carry no notice and write none"
+    $paid = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"openrouter","openRouterModel":"qwen/qwen3.8-27b"}}'))
+    Check ((Pending $paid.AiSettings).Count -eq 0) "someone already on the paid Qwen gets no notice"
+    $unknown = $parse.Invoke($null, @([string]'{"aiSettings":{"pendingModelNotices":["no-such-model"]}}'))
+    Check ($unknown.AiSettings.PendingModelNoticeTexts().Count -eq 0) "a pending id with no text (a later version's) shows nothing and does not fail"
+
+    # The pane (source, read as text: it cannot run outside Studio).
+    $vp = Join-Path $root 'src\Supervertaler.Trados\AiAssistantViewPart.cs'
+    if (Test-Path $vp) {
+        $src = [IO.File]::ReadAllText($vp)
+        Check ($src.Contains('ShowPendingModelNotices();')) "the AI Assistant shows pending notices when it starts"
+        $i = $src.IndexOf('private void ShowPendingModelNotices()')
+        $body = if ($i -ge 0) { $src.Substring($i, 2200) } else { '' }
+        $add = $body.IndexOf('AddNoticeMessage(notice.Value);'); $mark = $body.IndexOf('shown.Add(notice.Key);'); $save = $body.IndexOf('MarkModelNoticesShown(shown)')
+        Check ($add -ge 0 -and $mark -gt $add -and $save -gt $mark) "a notice is marked shown only after it is in the chat, and saved after that"
+        Check ($body.Contains('SettingsService.UpdateIf')) "the mark is saved through the shared settings"
+    } else { Write-Host "  (source not beside this script: the pane checks skipped)" }
 }
 finally {
     try { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue } catch { }
