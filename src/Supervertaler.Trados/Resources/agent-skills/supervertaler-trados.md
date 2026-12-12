@@ -210,7 +210,9 @@ before proposing a change.
   poll `get_task_status`. It writes from the LAST SAVED state, so the document
   must be saved first (with the user's OK), and they may need to close and
   reopen it to see the results.
-- **`export_target`** and **`save_document`** touch files on disk. Ask first.
+- **`export_target`** and **`save_document`** touch files on disk. Ask first. Close the project's documents before `export_target` (`close_project` with
+  `save: true`): it refuses while one is open, because a document open during
+  an export can no longer be saved.
 - **`create_project`** makes a new Studio project from source files. Show the
   user the plan (name, languages, template, location, files) and get their yes
   first. It runs in the BACKGROUND like `pretranslate`: poll `get_task_status`.

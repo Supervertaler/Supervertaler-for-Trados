@@ -79,9 +79,9 @@ namespace Supervertaler.Trados
                 var r = StudioUiCall.Run(() => EditorDocumentsStudio.Activate(id), DocUiTimeout);
                 if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return Stuck(r, $"activating {match.Doc.Label}"); }
                 if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(response, "Studio could not activate it: " + r.Error.Message);
-                if (!r.Value) return Fail(Refresh(), $"{match.Doc.Label} is no longer open (it was closed meanwhile).");
+                if (!r.Value) return Fail(RefreshDocuments(), $"{match.Doc.Label} is no longer open (it was closed meanwhile).");
 
-                response = Refresh();
+                response = RefreshDocuments();
                 response.Note = $"{match.Doc.Label} is now the active document; the editor tools work on it.";
                 return response;
             }
@@ -113,17 +113,17 @@ namespace Supervertaler.Trados
                 if (doc.Unsaved)
                 {
                     var saveError = SaveAndWait(doc, ref handedOff);
-                    if (saveError != null) return Fail(Refresh(), saveError);
+                    if (saveError != null) return Fail(RefreshDocuments(), saveError);
                     saved = true;
                 }
 
                 var id = doc.Id;
                 var r = StudioUiCall.Run(() => EditorDocumentsStudio.Close(id), DocCloseTimeout);
                 if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return Stuck(r, $"closing {doc.Label}"); }
-                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(Refresh(), "Studio could not close it: " + r.Error.Message);
-                if (r.Value != null) return Fail(Refresh(), $"{doc.Label}: {r.Value}.");
+                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(RefreshDocuments(), "Studio could not close it: " + r.Error.Message);
+                if (r.Value != null) return Fail(RefreshDocuments(), $"{doc.Label}: {r.Value}.");
 
-                response = Refresh();
+                response = RefreshDocuments();
                 if (response.OpenDocuments != null && response.OpenDocuments.Any(d => d.Id == id))
                     return Fail(response, $"Studio did not close {doc.Label}; it is still open.");
                 response.Note = $"{doc.Label} " + (saved ? "was saved and closed." : "was closed (it had no unsaved changes).");
@@ -161,7 +161,7 @@ namespace Supervertaler.Trados
                 {
                     var saveError = SaveAndWait(doc, ref handedOff);
                     if (saveError != null)
-                        return Fail(Refresh(), saveError + (saved > 0 ? $" {saved} other document(s) of the project were saved first." : ""));
+                        return Fail(RefreshDocuments(), saveError + (saved > 0 ? $" {saved} other document(s) of the project were saved first." : ""));
                     saved++;
                 }
 
@@ -176,10 +176,10 @@ namespace Supervertaler.Trados
                 var file = project.ProjectFile;
                 var r = StudioUiCall.Run(() => EditorDocumentsStudio.CloseProjectDocuments(file), ProjectCloseTimeout);
                 if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return Stuck(r, $"closing the documents of project \"{project.Name}\""); }
-                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(Refresh(), "Studio could not close the project's documents: " + r.Error.Message);
-                if (r.Value != null) return Fail(Refresh(), $"Project \"{project.Name}\": {r.Value}.");
+                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(RefreshDocuments(), "Studio could not close the project's documents: " + r.Error.Message);
+                if (r.Value != null) return Fail(RefreshDocuments(), $"Project \"{project.Name}\": {r.Value}.");
 
-                response = Refresh();
+                response = RefreshDocuments();
                 var left = EditorDocuments.OfProject(
                     (response.OpenDocuments ?? new List<BridgeOpenDocument>()).Select(d => new EditorDocuments.Doc { ProjectFile = d.ProjectFile }).ToList(),
                     file).Count;
@@ -221,19 +221,72 @@ namespace Supervertaler.Trados
             return null;
         }
 
+        // ─── save_document ─────────────────────────────────────────────────
+
+        /// <summary>
+        /// save_document from the bridge (never the UI thread): the active
+        /// document, saved through <see cref="SaveAndWait"/> - refused without
+        /// asking Studio when Studio would show a Save As window, a Studio window
+        /// reported within about 2 s instead of waited on, and success only once
+        /// Studio reports it clean and a file of it was written on disk.
+        /// </summary>
+        private static BridgeResultResponse BridgeSaveActiveDocument()
+        {
+            var refusal = StartDocumentOperation("save_document", refuseDuringAnyJob: true);
+            if (refusal != null) return new BridgeResultResponse { Ok = false, Error = refusal.Error };
+            bool handedOff = false;
+            try
+            {
+                var state = new BridgeDocumentsResponse();
+                if (!ReadState(state, out var docs)) return new BridgeResultResponse { Ok = false, Error = state.Error };
+                var doc = docs.FirstOrDefault(d => d.Active);
+                if (doc == null)
+                    return new BridgeResultResponse { Ok = false, Error = "No document is open in the Trados editor, so there is nothing to save." };
+                if (!doc.Unsaved)
+                    return new BridgeResultResponse { Ok = true, Note = $"{doc.Label} has no unsaved changes; nothing needed saving." };
+
+                var error = SaveAndWait(doc, ref handedOff, closing: false);
+                if (error != null) return new BridgeResultResponse { Ok = false, Error = error };
+                return new BridgeResultResponse
+                {
+                    Ok = true,
+                    Note = $"{doc.Label} was saved (all files of a merged document) and its file on disk was written. " +
+                           "Batch tasks and exports now see the current state."
+                };
+            }
+            finally
+            {
+                if (!handedOff) DocumentGate.Exit();
+            }
+        }
+
         // ─── shared ────────────────────────────────────────────────────────
 
         /// <summary>
         /// Saves <paramref name="doc"/> and waits until Studio reports it clean
-        /// (Save only schedules a save job). Null when saved, else why not. On a
-        /// window or a stuck call the gate is handed to that call.
+        /// (Save only schedules a save job), then checks the disk: at least one
+        /// of its files must have been written. Refuses up front, without asking
+        /// Studio to save, when Studio would answer with a Save As window (a file
+        /// whose current version is not an SDLXLIFF - see <see cref="DocumentSave"/>).
+        /// Null when saved, else why not. On a window or a stuck call the gate is
+        /// handed to that call.
         /// </summary>
-        private static string SaveAndWait(EditorDocuments.Doc doc, ref bool handedOff)
+        private static string SaveAndWait(EditorDocuments.Doc doc, ref bool handedOff, bool closing = true)
         {
+            var tail = closing ? " Nothing was closed." : "";
             var id = doc.Id;
+
+            var t = StudioUiCall.Run(() => EditorDocumentsStudio.SaveTargets(id), DocUiTimeout);
+            if (!t.Finished) { handedOff = true; DocumentGate.ExitWhen(t.Pending); return StuckText(t, $"reading where {doc.Label} is saved"); }
+            if (t.Outcome == StudioUiCall.Outcome.Failed) return $"Studio could not say where {doc.Label} is saved: {t.Error.Message}. Nothing was saved.{tail}";
+            if (t.Value == null) return $"{doc.Label} is no longer open (it was closed meanwhile).";
+            var refusal = DocumentSave.PathRefusal(doc.Label, t.Value);
+            if (refusal != null) return refusal + tail;
+            var before = DocumentSave.WriteTimes(t.Value);
+
             var r = StudioUiCall.Run(() => EditorDocumentsStudio.Save(id), DocUiTimeout);
             if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return StuckText(r, $"saving {doc.Label}"); }
-            if (r.Outcome == StudioUiCall.Outcome.Failed) return $"Studio could not save {doc.Label}: {r.Error.Message}. Nothing was closed.";
+            if (r.Outcome == StudioUiCall.Outcome.Failed) return $"Studio could not save {doc.Label}: {r.Error.Message}.{tail}";
             if (!r.Value) return $"{doc.Label} is no longer open (it was closed meanwhile).";
 
             var patience = EditorDocuments.SavePatience(doc.Files.Count);
@@ -246,15 +299,25 @@ namespace Supervertaler.Trados
                     // Save failures are reported in a message box; it may be up already.
                     System.Threading.Thread.Sleep(StudioUiCall.DialogPatience);
                     d = StudioDialogs.Find();
-                    if (d != null) return StudioUiCall.DialogError($"saving {doc.Label}", d) + " Nothing was closed.";
+                    if (d != null) return StudioUiCall.DialogError($"saving {doc.Label}", d) + tail;
                 }
                 var c = StudioUiCall.Run(() => EditorDocumentsStudio.IsUnsaved(id), DocUiTimeout);
                 if (!c.Finished) { handedOff = true; DocumentGate.ExitWhen(c.Pending); return StuckText(c, $"saving {doc.Label}"); }
-                if (c.Outcome == StudioUiCall.Outcome.Failed) return $"Studio could not say whether {doc.Label} was saved: {c.Error.Message}. Nothing was closed.";
+                if (c.Outcome == StudioUiCall.Outcome.Failed) return $"Studio could not say whether {doc.Label} was saved: {c.Error.Message}.{tail}";
                 if (c.Value == null) return $"{doc.Label} is no longer open (it was closed meanwhile).";
-                if (c.Value == false) return null;
+                if (c.Value == false)
+                {
+                    // Clean in memory; give the disk up to 2 s to show the write.
+                    for (int k = 0; ; k++)
+                    {
+                        var unconfirmed = DocumentSave.Unconfirmed(doc.Label, before, DocumentSave.WriteTimes(t.Value));
+                        if (unconfirmed == null) return null;
+                        if (k >= 4) return unconfirmed + tail;
+                        System.Threading.Thread.Sleep(500);
+                    }
+                }
                 if (sw.Elapsed >= patience)
-                    return $"Studio had not finished saving {doc.Label} after {(int)patience.TotalSeconds} s. Nothing was closed; try again later.";
+                    return $"Studio had not finished saving {doc.Label} after {(int)patience.TotalSeconds} s." + (closing ? " Nothing was closed; try again later." : " Check list_open_documents in a moment rather than saving again.");
                 System.Threading.Thread.Sleep(500);
             }
         }
@@ -326,7 +389,7 @@ namespace Supervertaler.Trados
             return false;
         }
 
-        private static BridgeDocumentsResponse Refresh()
+        private static BridgeDocumentsResponse RefreshDocuments()
         {
             var response = new BridgeDocumentsResponse { Ok = true };
             ReadState(response, out _);

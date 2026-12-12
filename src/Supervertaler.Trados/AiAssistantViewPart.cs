@@ -1225,7 +1225,16 @@ namespace Supervertaler.Trados
         private BridgeInstanceInfo BuildBridgeInstanceInfo()
         {
             string activeFile = null;
-            try { activeFile = _activeDocument?.ActiveFile?.Name; } catch { /* between documents */ }
+            // ActiveFile is the file of the active segment; a document opened through
+            // the API has none until someone clicks in it, so fall back to its files.
+            try
+            {
+                string segmentFile = null;
+                try { segmentFile = _activeDocument?.ActiveFile?.Name; } catch { }
+                var names = _activeDocument?.Files?.Select(f => f?.Name).ToList();
+                activeFile = DocumentSave.ActiveFileName(segmentFile, names);
+            }
+            catch { /* between documents */ }
 
             return new BridgeInstanceInfo
             {
@@ -5182,20 +5191,33 @@ namespace Supervertaler.Trados
         /// Bridge delegate for POST /v1/save-document (MCP save_document): saves
         /// the document open in the editor – the same as the user pressing
         /// Ctrl+S. Ends the "now press Ctrl+S in Studio" hand-off after AI
-        /// writes, and lets save+batch-task chains run from chat. UI thread.
+        /// writes, and lets save+batch-task chains run from chat.
+        ///
+        /// <para>From the bridge (a pool thread) it never waits on a Studio
+        /// window: <see cref="BridgeSaveActiveDocument"/> refuses when Studio
+        /// would answer Save with a Save As window, watches for any window while
+        /// the save runs, and reports success only once Studio says the document
+        /// is clean and a file on disk was written. Called on the UI thread (the
+        /// save at the end of a batch run) it cannot wait - the save job runs on
+        /// that thread - so it only makes the same up-front check and starts the
+        /// save, as before.</para>
         /// </summary>
         private BridgeResultResponse BridgeSaveDocument()
         {
+            if (UiThread.InvokeRequired)
+            {
+                var r = BridgeSaveActiveDocument();
+                if (r.Ok)
+                {
+                    try { UiThread.Invoke(() => { if (ReferenceEquals(_bridgeUnsavedWritesDoc, _activeDocument)) _bridgeUnsavedWritesDoc = null; }); }
+                    catch { /* only a reminder flag */ }
+                }
+                return r;
+            }
+            // UiThread not installed (it is at startup): marshal through the pane, as before.
             var ctrl = _control?.Value;
-            if (ctrl == null || ctrl.IsDisposed)
-                return new BridgeResultResponse { Ok = false, Error = "ai assistant disposed" };
-            if (ctrl.InvokeRequired)
+            if (ctrl != null && !ctrl.IsDisposed && ctrl.InvokeRequired)
                 return (BridgeResultResponse)ctrl.Invoke(new Func<BridgeResultResponse>(() => BridgeSaveDocument()));
-            // The panel may have no handle yet (never opened this session), in
-            // which case InvokeRequired lies – marshal via the UI thread we
-            // captured at startup instead. See Core/UiThread.
-            if (UiThread.InvokeRequired && UiThread.IsAvailable)
-                return UiThread.Invoke(() => BridgeSaveDocument());
 
             if (_activeDocument == null)
                 return new BridgeResultResponse { Ok = false, Error = "no document is open in the Trados editor" };
@@ -5204,6 +5226,10 @@ namespace Supervertaler.Trados
 
             try
             {
+                var id = EditorDocumentsStudio.IdOf(_activeDocument);
+                var targets = id == null ? null : EditorDocumentsStudio.SaveTargets(id);
+                var refusal = targets == null ? null : DocumentSave.PathRefusal("the document", targets);
+                if (refusal != null) return new BridgeResultResponse { Ok = false, Error = refusal };
                 _editorController.Save(_activeDocument);
                 if (ReferenceEquals(_bridgeUnsavedWritesDoc, _activeDocument))
                     _bridgeUnsavedWritesDoc = null;
@@ -6664,11 +6690,20 @@ namespace Supervertaler.Trados
             {
                 try
                 {
-                    project = _activeDocument?.Project as Sdl.ProjectAutomation.FileBased.FileBasedProject;
-                    if (project == null) { grabError = "no file-based project is open in the editor"; return; }
+                    // The project of the document in the editor; with none open (export_target
+                    // wants its documents closed, see DocumentSave.ExportRefusal), Studio's
+                    // current project - what get_active_project / close_project leave selected.
+                    // A tab closed meanwhile can leave _activeDocument behind: only a document still open counts.
+                    var live = _activeDocument;
+                    try { if (live != null && EditorDocumentsStudio.Find(EditorDocumentsStudio.IdOf(live)) == null) live = null; } catch { }
+                    project = live?.Project as Sdl.ProjectAutomation.FileBased.FileBasedProject
+                              ?? SdlTradosStudio.Application?.GetController<ProjectsController>()?.CurrentProject;
+                    if (project == null) { grabError = "no file-based project is open in Studio (open one with open_project)"; return; }
                     fileIds = project.GetTargetLanguageFiles()
                         .Where(f => f.Role != Sdl.ProjectAutomation.Core.FileRole.Reference)
                         .Select(f => f.Id).ToArray();
+                    if (templateId == Sdl.ProjectAutomation.Core.AutomaticTaskTemplateIds.GenerateTargetTranslations)
+                        grabError = DocumentSave.ExportRefusal(EditorDocuments.OfProject(EditorDocumentsStudio.Snapshot(), project.FilePath));
                 }
                 catch (Exception ex) { grabError = ex.Message; }
             };

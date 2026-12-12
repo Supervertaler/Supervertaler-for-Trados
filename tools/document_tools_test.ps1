@@ -498,6 +498,70 @@ Check ($archiving.Count -eq 0) "T28 close_project leaves the project's status an
 $cp = $byName['close_project'].description
 Check ($cp -like '*NOT archived*' -and $cp -like '*status unchanged*' -and $cp -notlike '*removes the project*') 'T29 close_project description: documents only, project unchanged'
 
+# ---- S: save_document never waits on a Save As window (12 Dec 2026) ----------------------
+# Studio's Generate Target Translations (export_target) makes the generated native file the
+# newest version of each target file; an open document then has no SDLXLIFF to save to and
+# Studio answers Save with a modal Save As. Writes a few files to a temp folder it deletes.
+$DS = T 'Supervertaler.Trados.Core.DocumentSave'
+$TgtT = $DS.GetNestedType('Target', [Reflection.BindingFlags]'NonPublic')
+function Tgt($display, $path) { $t = [Activator]::CreateInstance($TgtT, $true); $t.Display = $display; $t.Path = $path; $t }
+function TgtList($items) { $l = [Activator]::CreateInstance([System.Collections.Generic.List``1].MakeGenericType($TgtT)); foreach ($i in $items) { $l.Add($i) }; return ,$l }
+$mPath = $DS.GetMethod('PathRefusal', $Static)
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("sv-save-test-" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Force (Join-Path $tmp 'en-GB') | Out-Null
+try {
+    $sdl = Join-Path $tmp 'en-GB\page.html.sdlxliff'; Set-Content -LiteralPath $sdl 'x'
+    $native = Join-Path $tmp 'en-GB\page.html'; Set-Content -LiteralPath $native 'x'
+    $ok = TgtList @((Tgt 'page.html.sdlxliff' $sdl), (Tgt 'b.docx.sdlxliff' 'C:\Work\PROJ-001\en-GB\b.docx.SDLXLIFF'))
+    Check ($null -eq $mPath.Invoke($null, @('"page.html.sdlxliff"', $ok))) 'S1 every file an SDLXLIFF (any case): Studio can save without asking'
+    $x = $mPath.Invoke($null, @('"page.html.sdlxliff"', (TgtList @((Tgt 'page.html.sdlxliff' $native)))))
+    Check ($x -like 'Nothing was saved. Studio has no SDLXLIFF file to save "page.html.sdlxliff" to*"page.html" as the current version*export_target*Save As*choosing*page.html.sdlxliff.') "S2 native current version: refused, names the cause and the SDLXLIFF to choose - $x"
+    $x = $mPath.Invoke($null, @('the document', (TgtList @((Tgt 'a' 'C:\nowhere\a.html'), (Tgt 'b' $null), (Tgt 'c' $sdl)))))
+    Check ($x -like '*(and 1 more of its files)*' -and $x -notlike '*choosing*') 'S3 several bad files counted; no SDLXLIFF beside: no path suggested'
+    Check ($null -ne $mPath.Invoke($null, @('d', (TgtList @((Tgt 'x' ''))))) -and $null -eq $mPath.Invoke($null, @('d', (TgtList @())))) 'S4 an empty path is refused; a document with no files is not'
+
+    $mWT = $DS.GetMethod('WriteTimes', $Static); $mUn = $DS.GetMethod('Unconfirmed', $Static)
+    $files = TgtList @((Tgt 'page' $sdl), (Tgt 'gone' (Join-Path $tmp 'missing.sdlxliff')))
+    $before = $mWT.Invoke($null, [object[]](,$files))
+    Check ($null -ne $mUn.Invoke($null, @('"page"', $before, $mWT.Invoke($null, [object[]](,$files))))) 'S5 nothing written: the save is not confirmed'
+    [IO.File]::SetLastWriteTimeUtc($sdl, [DateTime]::UtcNow.AddSeconds(5))
+    Check ($null -eq $mUn.Invoke($null, @('"page"', $before, $mWT.Invoke($null, [object[]](,$files))))) 'S6 one file written: confirmed (an untouched file of a merged document is fine)'
+    $x = $mUn.Invoke($null, @('"page"', $mWT.Invoke($null, [object[]](,(TgtList @()))), $null))
+    Check ($x -like '*none of its files could be checked*') 'S7 nothing to check: not confirmed'
+} finally { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
+
+$mExp = $DS.GetMethod('ExportRefusal', $Static)
+Check ($null -eq $mExp.Invoke($null, [object[]](,(DocList @())))) 'S8 export_target with no document of the project open: allowed'
+$x = $mExp.Invoke($null, [object[]](,(DocList @((NewDoc 'e1' @('a.html.sdlxliff') $true), (NewDoc 'e2' @('b.html.sdlxliff'))))))
+Check ($x -like 'export_target was not started: 2 document(s)*"a.html.sdlxliff"*1 with unsaved changes*close_project with save: true*') "S9 export_target with documents open: refused, says how to proceed - $x"
+
+$mAF = $DS.GetMethod('ActiveFileName', $Static)
+function Names([string[]]$n) { $l = New-Object 'System.Collections.Generic.List[string]'; foreach ($s in $n) { $l.Add($s) }; return ,$l.psobject.BaseObject }
+Check ($mAF.Invoke($null, @('seg.docx', (Names @('a', 'b')))) -eq 'seg.docx' -and
+       $mAF.Invoke($null, @($null, (Names @('page.html.sdlxliff')))) -eq 'page.html.sdlxliff' -and
+       $mAF.Invoke($null, @($null, (Names @('a', '', 'b', 'c')))) -eq 'a (+2 more)' -and
+       $null -eq $mAF.Invoke($null, @($null, $null))) 'S10 activeFile: the active segment''s file, else the document''s files (an API-opened document has no active segment)'
+
+$x = Inv 'BridgeSaveActiveDocument' $null
+Check (-not $x.Ok -and $x.Error -like 'Could not read Studio*' -and -not $pHeld.GetValue($null)) "S11 save_document without Studio: ok false, gate free - $($x.Error)"
+$job = FakeJob 'export-target' 'Generate target translations'
+$x = Inv 'BridgeSaveActiveDocument' $null
+Check (-not $x.Ok -and $x.Error -like '*still running*before save_document*') 'S12 save_document while a batch task runs: refused'
+$job.Status = 'done'; $job.FinishedUtc = [DateTime]::UtcNow
+$null = $Gate.GetMethod('TryEnter', $Static).Invoke($null, @('close_document'))
+$x = Inv 'BridgeSaveActiveDocument' $null
+Check (-not $x.Ok -and $x.Error -like 'Another document operation (close_document)*') 'S13 save_document while another document operation is unfinished: refused'
+$Gate.GetMethod('Exit', $Static).Invoke($null, $null)
+$sw = [Diagnostics.Stopwatch]::StartNew()
+try {
+    [FakeUi]::Show('Save As', 'File name:', $true, $false, $true)
+    $x = Inv 'BridgeSaveActiveDocument' $null
+    Check (-not $x.Ok -and $x.Error -like 'Nothing was done. Studio is showing a window*"Save As"*' -and $sw.ElapsedMilliseconds -lt 3000 -and -not $pHeld.GetValue($null)) "S14 save_document while Studio shows a window: refused at once with its title ($($sw.ElapsedMilliseconds) ms)"
+} finally { [FakeUi]::Hide() }
+$sd = $byName['save_document'].description; $ex = $byName['export_target'].description
+Check ($sd -like '*Save As*' -and $sd -notlike '*right before a batch task / export*') 'S15 save_document description: no "save, then export with the document open" advice; explains the refusal'
+Check ($ex -like '*open in the Editor*close_project*') 'S16 export_target description: close the documents first'
+
 [FakeUi]::Stop()
 Write-Host ""
 Write-Host "$($checks - $fails)/$checks passed"

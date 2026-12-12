@@ -101,6 +101,25 @@ namespace Supervertaler.Trados.Core
             return true;
         }
 
+        /// <summary>Where Studio will save each file of the document (its current
+        /// version in the project), or null if it is no longer open. UI thread.
+        /// See <see cref="DocumentSave"/> for why this can be a native file.</summary>
+        internal static List<DocumentSave.Target> SaveTargets(string id)
+        {
+            var d = Find(id);
+            if (d == null) return null;
+            return SafeFiles(d).Select(f =>
+            {
+                string path;
+                try { path = f.LocalFilePath; } catch { path = null; }
+                return new DocumentSave.Target
+                {
+                    Display = Path.Combine(f.Folder ?? "", f.Name ?? "").TrimStart('\\'),
+                    Path = path
+                };
+            }).ToList();
+        }
+
         /// <summary>True/false = unsaved or not; null = no longer open. UI thread.</summary>
         internal static bool? IsUnsaved(string id)
         {
