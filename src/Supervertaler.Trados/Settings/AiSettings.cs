@@ -652,6 +652,37 @@ namespace Supervertaler.Trados.Settings
         }
 
         /// <summary>
+        /// Moves every saved model the provider has shut down (or is about to) to
+        /// its replacement - the main model of each provider and every per-task
+        /// choice - so the settings show, and requests send, a model that answers.
+        /// LlmClient does the same for each request, so this is what the user
+        /// sees rather than what keeps a request alive. Ollama and custom
+        /// endpoints are left alone (see LlmModels.CurrentModelId). Returns
+        /// whether anything changed.
+        /// </summary>
+        public bool MoveOffRetiredModels()
+        {
+            var changed = false;
+            string Move(string provider, string id)
+            {
+                var current = LlmModels.CurrentModelId(provider, id);
+                if (!string.Equals(current, id, StringComparison.Ordinal)) changed = true;
+                return current;
+            }
+            OpenAiModel = Move(LlmModels.ProviderOpenAi, OpenAiModel);
+            ClaudeModel = Move(LlmModels.ProviderClaude, ClaudeModel);
+            GeminiModel = Move(LlmModels.ProviderGemini, GeminiModel);
+            GrokModel = Move(LlmModels.ProviderGrok, GrokModel);
+            MistralModel = Move(LlmModels.ProviderMistral, MistralModel);
+            DeepSeekModel = Move(LlmModels.ProviderDeepSeek, DeepSeekModel);
+            OpenRouterModel = Move(LlmModels.ProviderOpenRouter, OpenRouterModel);
+            if (TaskModels != null)
+                foreach (var e in TaskModels)
+                    if (e != null) e.Model = Move(e.Provider, e.Model);
+            return changed;
+        }
+
+        /// <summary>
         /// Sets the model for the given provider and makes it the active provider.
         /// </summary>
         public void SetProviderAndModel(string providerKey, string modelId)

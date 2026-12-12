@@ -19,6 +19,9 @@
 - **EverTM's window is now called EverTM Settings, and the EverTM browser has EverTM Settings... and Removed translations... buttons.** EverTM Settings... opens it (import, export, rebuild) over the browser; its Browse... button takes you back. What you restore under Removed translations comes back into the list by itself.
 - **An AI assistant connected over MCP can now open, switch and close documents and projects in Studio, with no one at the keyboard.** New tools list, switch and close documents; closing a project closes its documents and leaves the project as it is. `open_project` can add a project to Studio's Projects list and open files in separate tabs. Unsaved work is never discarded, and a Studio window that needs an answer is reported as an error instead of waiting.
 
+### Changed
+- **The AI model lists are up to date: GPT-6.3 Astra, GPT-6.2 Sol (the new OpenAI default), Gemini 4 Carbon and DeepSeek Flash (V4.1).** A saved model the provider has shut down, such as Gemini 4 Argon, Gemini 2.5 or DeepSeek V4 Flash, now moves to the provider's replacement instead of failing. OpenRouter has withdrawn the free Qwen 3.8, so a saved one moves to the paid version. Gemini 3.8 Flash doubles in price on 1 January 2027, and cost figures already use the new price.
+
 ### Fixed
 - **The "Signed Copy Available" and "Update Available" dialogues now fit their text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) the window stayed tiny, its text was cut off after one line and the buttons could not be seen.
 - **Import termbase, Edit project template and Edit in EverTM now fit their text and buttons at any display scaling.** At 150% and above their rows ran into each other and the buttons at the bottom were cut off (Import termbase and Edit project template already at 125%).

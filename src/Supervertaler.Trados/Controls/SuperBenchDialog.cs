@@ -99,8 +99,8 @@ namespace Supervertaler.Trados.Controls
             var defaults = new[]
             {
                 (LlmModels.ProviderClaude, "claude-opus-5-5"),
-                (LlmModels.ProviderOpenAi, "gpt-6.1-sol"),
-                (LlmModels.ProviderGemini, "gemini-4-argon"),
+                (LlmModels.ProviderOpenAi, LlmModels.DefaultOpenAiModelId),
+                (LlmModels.ProviderGemini, "gemini-4-carbon"),
             };
             for (int i = 0; i < 3; i++)
             {
