@@ -838,6 +838,11 @@ namespace Supervertaler.Trados.Settings
                     s.AiSettings.OpenAiModel = "gpt-5.4-mini";
                 }
 
+                // Migrate: models the providers have shut down since (Gemini 2.5,
+                // Gemini 4 Argon, GPT-5, DeepSeek V4 Flash, OpenRouter's free Qwen)
+                // to the provider's own replacement - LlmModels.RetiredModels.
+                s.AiSettings.MoveOffRetiredModels();
+
                 // Migrate: UI scale factor missing or invalid from older settings
                 if (s.UiScaleFactor <= 0f || s.UiScaleFactor > 3f)
                     s.UiScaleFactor = 1.0f;
