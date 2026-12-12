@@ -351,13 +351,26 @@ foreach ($t in $types) {
                     $cut = [Math]::Max($c.Right - $pc.Right, $c.Bottom - $pc.Bottom)
                     if ($cut -gt 2) { Emit $name "$tag cut off by its container: $(Label $c)" }
                 }
-                if (($c -is [Windows.Forms.Label] -or $c -is [Windows.Forms.ButtonBase]) -and $c.Text -and -not $c.AutoSize -and $c.Width -gt 0) {
+                # In a panel that scrolls: past the area it scrolls over, so no
+                # scrolling brings it into view.
+                if ($parent -is [Windows.Forms.ScrollableControl] -and $parent.AutoScroll -and $c.Width -gt 0 -and $c.Height -gt 0) {
+                    $dr = $parent.DisplayRectangle
+                    if ([Math]::Max($c.Right - $dr.Right, $c.Bottom - $dr.Bottom) -gt 2) { Emit $name "$tag out of scrolling reach: $(Label $c)" }
+                }
+                # A label with AutoEllipsis is meant to shorten long text with "..." (a
+                # folder path, say), so text longer than it is not a fault. The
+                # simulated runs show longer paths (their data folder is in sim<pct>\).
+                if (($c -is [Windows.Forms.Label] -or $c -is [Windows.Forms.ButtonBase]) -and $c.Text -and -not $c.AutoSize -and -not ($c -is [Windows.Forms.Label] -and $c.AutoEllipsis) -and $c.Width -gt 0) {
                     $pref = $c.GetPreferredSize((New-Object Drawing.Size($c.Width, 0)))
                     $one = $c.GetPreferredSize([Drawing.Size]::Empty)
                     $tooNarrow = ($c -is [Windows.Forms.ButtonBase]) -and $one.Width -gt $c.Width + 2
                     $tooShort = $pref.Height -gt $c.Height + 2
                     if ($tooNarrow -or $tooShort) { Emit $name "$tag text does not fit: $(Label $c)" }
                 }
+                # A panel that scrolls is excused from the checks above for what is
+                # in it, but text should still wrap to its width: sideways scrolling
+                # means something did not.
+                if ($c -is [Windows.Forms.ScrollableControl] -and $c.AutoScroll -and $c.HorizontalScroll.Visible) { Emit $name "$tag scrolls sideways: $(Label $c)" }
                 $childScrolls = $scrolls -or ($c -is [Windows.Forms.ScrollableControl] -and $c.AutoScroll) -or ($c -is [Windows.Forms.TabControl]) -or ($c -is [Windows.Forms.SplitContainer])
                 if (-not ($c -is [Windows.Forms.DataGridView] -or $c -is [Windows.Forms.TextBoxBase] -or $c -is [Windows.Forms.ListView] -or $c -is [Windows.Forms.TreeView] -or $c -is [Windows.Forms.ComboBox] -or $c -is [Windows.Forms.WebBrowser])) {
                     Check-Children $c (New-Object Drawing.Point($abs.X, $abs.Y)) $childScrolls

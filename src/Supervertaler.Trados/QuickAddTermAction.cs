@@ -18,7 +18,7 @@ namespace Supervertaler.Trados
     /// Editor context menu action: "Quick-add term to write termbases".
     /// Appears in the right-click context menu and responds to Ctrl+Alt+Shift+T.
     /// Extracts selected source/target text and inserts the term directly,
-    /// bypassing the AddTermDialog for faster workflow.
+    /// bypassing the Term Entry Editor for faster workflow.
     /// </summary>
     [Action("TermLens_QuickAddTerm", typeof(EditorController),
         Name = "Quick add term to write termbases",

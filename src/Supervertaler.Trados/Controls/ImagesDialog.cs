@@ -102,6 +102,7 @@ namespace Supervertaler.Trados.Controls
         private bool _fittingColumns;
         private readonly LinkLabel _lnkCreateBank;
         private readonly TableLayoutPanel _root;
+        private readonly FlowLayoutPanel _bottom;
         private readonly Button _btnExtract;
         private readonly Label _lblExtractNote;
         private readonly Label _lblFolder;
@@ -169,7 +170,7 @@ namespace Supervertaler.Trados.Controls
             MinimumSize = new Size(UiScale.Pixels(640), UiScale.Pixels(360));
 
             var tips = new ToolTip { AutoPopDelay = 15000, InitialDelay = 300 };
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(UiScale.Pixels(12)) };
+            var root = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(UiScale.Pixels(12)) };
             _root = root;
             root.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -254,14 +255,19 @@ namespace Supervertaler.Trados.Controls
             tips.SetToolTip(_lnkCreateBank, "Makes a memory bank named after this project (or reuses one with that name) and switches to it, so the descriptions belong to this project.");
             root.Controls.Add(_lnkCreateBank, 1, row); row++;
 
-            // filler
             root.RowStyles.Clear();
             for (int i = 0; i < row; i++) root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.Controls.Add(new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty }, 0, row); row++;
+            root.RowCount = row;
 
-            // bottom: report link, help, close
-            var bottom = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, Margin = Padding.Empty };
+            // bottom: report link, help, close. Outside the scrolling part, so it is
+            // always there, however tall the content.
+            var bottom = new FlowLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Bottom,
+                FlowDirection = FlowDirection.RightToLeft, WrapContents = false,
+                Padding = new Padding(UiScale.Pixels(12), UiScale.Pixels(4), UiScale.Pixels(12), UiScale.Pixels(12)),
+            };
+            _bottom = bottom;
             var btnClose = Btn("Close"); btnClose.Click += (s, e) => Close();
             bottom.Controls.Add(btnClose);
             var lnkReport = Lnk("Document images report"); lnkReport.Margin = new Padding(0, UiScale.Pixels(7), UiScale.Pixels(12), 0);
@@ -271,11 +277,20 @@ namespace Supervertaler.Trados.Controls
             var lnkHelp = Lnk("? Help"); lnkHelp.Margin = new Padding(0, UiScale.Pixels(7), UiScale.Pixels(12), 0);
             lnkHelp.LinkClicked += (s, e) => HelpSystem.OpenHelp(HelpSystem.Topics.Images);
             bottom.Controls.Add(lnkHelp);
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.Controls.Add(bottom, 0, row); root.SetColumnSpan(bottom, 2); row++;
-            root.RowCount = row;
 
-            Controls.Add(root);
+            // The content sits at the top of a panel that scrolls when the screen is too
+            // short for all of it; the bottom row stays outside it.
+            var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            scroller.Controls.Add(root);
+            Controls.Add(scroller);
+            Controls.Add(bottom);
+            scroller.BringToFront();   // docked last, so it fills what the bottom row leaves
+            // Fitted once in the constructor, the height was the content's at that moment.
+            // When the text grew later (larger fonts after a scaling change, a longer
+            // outcome) the Result rows fell below the bottom edge from 150% on (213).
+            // So: fit again whenever the content lays out, and where the screen is too
+            // short for it all, the content scrolls instead of being cut off.
+            root.Layout += (s, e) => FitHeight();
             CancelButton = btnClose;
             ActiveControl = btnClose;
 
@@ -309,17 +324,22 @@ namespace Supervertaler.Trados.Controls
             FitHeight();
         }
 
+        private bool _fittingHeight;
+
         /// <summary>Tall enough for everything, never taller than the screen; the probe's sixty-document state is the test.</summary>
         private void FitHeight()
         {
+            if (_fittingHeight || _root == null || _bottom == null) return;   // setting ClientSize lays the root out again
+            _fittingHeight = true;
             try
             {
                 var pref = _root.GetPreferredSize(new Size(ClientSize.Width, 0));
-                int wanted = pref.Height + UiScale.Pixels(8);
+                int wanted = pref.Height + _bottom.GetPreferredSize(new Size(ClientSize.Width, 0)).Height + UiScale.Pixels(8);
                 int max = Screen.FromControl(this).WorkingArea.Height - UiScale.Pixels(80);
                 if (wanted > ClientSize.Height) ClientSize = new Size(ClientSize.Width, Math.Min(wanted, max));
             }
             catch { }
+            finally { _fittingHeight = false; }
         }
 
         private void RenderInner()
@@ -514,8 +534,11 @@ namespace Supervertaler.Trados.Controls
 
         private Label Wrap(string text)
         {
-            var l = new Label { Text = text, AutoSize = true, MaximumSize = new Size(ClientSize.Width - UiScale.Pixels(40), 0), Margin = new Padding(0, UiScale.Pixels(4), 0, UiScale.Pixels(4)) };
-            SizeChanged += (s, e) => l.MaximumSize = new Size(ClientSize.Width - UiScale.Pixels(40), 0);
+            // Room for the scroll bar the content gets on a screen too short for it,
+            // so it never has to scroll sideways as well.
+            Func<int> width = () => ClientSize.Width - UiScale.Pixels(40) - SystemInformation.VerticalScrollBarWidth;
+            var l = new Label { Text = text, AutoSize = true, MaximumSize = new Size(width(), 0), Margin = new Padding(0, UiScale.Pixels(4), 0, UiScale.Pixels(4)) };
+            SizeChanged += (s, e) => l.MaximumSize = new Size(width(), 0);
             return l;
         }
 
