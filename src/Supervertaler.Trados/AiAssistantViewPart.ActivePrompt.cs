@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
 using Supervertaler.Trados.Core;
+using Supervertaler.Trados.Models;
 using Supervertaler.Trados.Settings;
 
 namespace Supervertaler.Trados
@@ -60,8 +61,9 @@ namespace Supervertaler.Trados
                 Ok = true,
                 Available = true,
                 Project = project,
-                Translate = DescribeStored(ps, false, prompts),
-                Proofread = DescribeStored(ps, true, prompts),
+                Translate = DescribeStored(ps, BatchMode.Translate, prompts),
+                Proofread = DescribeStored(ps, BatchMode.Proofread, prompts),
+                Revise = DescribeStored(ps, BatchMode.Revise, prompts),
             };
         }
 
@@ -91,13 +93,13 @@ namespace Supervertaler.Trados
                     Error = NoDocumentOpen + " The active prompt belongs to a project: open one of its documents first."
                 };
 
-            if (!ActivePrompt.TryParseKind(req.Kind, out var proofread))
+            if (!ActivePrompt.TryParseKind(req.Kind, out var batchMode))
                 return new BridgeSetActivePromptResponse
                 {
                     Ok = false,
-                    Error = "'kind' must be \"translate\" (the default) or \"proofread\"; nothing was changed."
+                    Error = "'kind' must be \"translate\" (the default), \"proofread\" or \"revise\"; nothing was changed."
                 };
-            var kind = proofread ? ActivePrompt.KindProofread : ActivePrompt.KindTranslate;
+            var kind = ActivePrompt.KindOf(batchMode);
 
             var projectPath = TermLensEditorViewPart.GetCurrentProjectPath();
             var projectName = TermLensEditorViewPart.GetCurrentProjectName();
@@ -122,7 +124,7 @@ namespace Supervertaler.Trados
                 };
 
             var prompts = FreshPrompts();
-            var prompt = ActivePrompt.Validate(req.Path, proofread, prompts, out var error, out var near);
+            var prompt = ActivePrompt.Validate(req.Path, batchMode, prompts, out var error, out var near);
             if (prompt == null)
                 return new BridgeSetActivePromptResponse
                 {
@@ -130,7 +132,7 @@ namespace Supervertaler.Trados
                     NearMatches = near != null && near.Count > 0 ? near : null
                 };
 
-            var before = DescribeStored(LoadProjectSettingsQuietly(projectPath), proofread, prompts);
+            var before = DescribeStored(LoadProjectSettingsQuietly(projectPath), batchMode, prompts);
 
             // Null when the file exists but cannot be read: saving over it would
             // replace the project's real settings with defaults.
@@ -144,20 +146,20 @@ namespace Supervertaler.Trados
                 };
 
             var newPath = prompt.RelativePath;
-            var previousGlobal = _settings?.AiSettings?.GetBatchPrompt(BatchPromptChoice.ModeOf(proofread)) ?? "";
+            var previousGlobal = _settings?.AiSettings?.GetBatchPrompt(batchMode) ?? "";
             try
             {
                 SettingsService.Update(s =>
                 {
                     if (s.AiSettings == null) s.AiSettings = new AiSettings();
-                    BatchPromptChoice.Remember(s.AiSettings, null, BatchPromptChoice.ModeOf(proofread), newPath);
+                    BatchPromptChoice.Remember(s.AiSettings, null, batchMode, newPath);
                 });
-                BatchPromptChoice.Remember(null, ps, BatchPromptChoice.ModeOf(proofread), newPath);
+                BatchPromptChoice.Remember(null, ps, batchMode, newPath);
                 ProjectSettings.Save(projectPath, ps);
             }
             catch (Exception ex)
             {
-                RestoreGlobalPrompt(proofread, previousGlobal);
+                RestoreGlobalPrompt(batchMode, previousGlobal);
                 try { DiagnosticLog.Log("BatchPrompt", "set_active_prompt could not store '" + newPath + "': " + ex.Message); } catch { }
                 return new BridgeSetActivePromptResponse
                 {
@@ -172,10 +174,10 @@ namespace Supervertaler.Trados
 
             // Not reported as done until the file says so. ProjectSettings.Save
             // logs rather than throws on some failures.
-            var readBack = LoadProjectSettingsQuietly(projectPath)?.GetBatchPrompt(BatchPromptChoice.ModeOf(proofread));
+            var readBack = LoadProjectSettingsQuietly(projectPath)?.GetBatchPrompt(batchMode);
             if (!string.Equals(readBack, newPath, StringComparison.Ordinal))
             {
-                RestoreGlobalPrompt(proofread, previousGlobal);
+                RestoreGlobalPrompt(batchMode, previousGlobal);
                 PopulateBatchPromptDropdown();
                 try { DiagnosticLog.Log("BatchPrompt", "set_active_prompt: project file reads back '" + readBack + "', not '" + newPath + "'"); } catch { }
                 return new BridgeSetActivePromptResponse
@@ -190,8 +192,11 @@ namespace Supervertaler.Trados
             try { DiagnosticLog.Log("BatchPrompt", "set_active_prompt (MCP): " + kind + " prompt for "
                       + (projectName ?? "?") + " '" + before.Path + "' -> '" + newPath + "'"); } catch { }
 
-            var after = DescribeStored(LoadProjectSettingsQuietly(projectPath), proofread, prompts);
-            var mode = proofread ? "Proofread" : "Batch Translate";
+            var after = DescribeStored(LoadProjectSettingsQuietly(projectPath), batchMode, prompts);
+            var mode = batchMode == BatchMode.Proofread ? "Proofread" : batchMode == BatchMode.Revise ? "Revise" : "Batch Translate";
+            // A Revise prompt still holding the template's example text is set
+            // (it is what the user asked for), but said: the run will refuse it.
+            var template = ActivePrompt.TemplateNote(prompt, batchMode);
             // Marker-tolerant (#100): a choice stored before the [Trados] marker is
             // the same prompt as the marked path stored now.
             var unchanged = PromptPaths.Match(before.Path, after.Path);
@@ -203,17 +208,17 @@ namespace Supervertaler.Trados
                 Previous = before,
                 Active = after,
                 Note = unchanged
-                    ? "\"" + after.Name + "\" was already the active " + kind + " prompt; nothing changed."
+                    ? "\"" + after.Name + "\" was already the active " + kind + " prompt; nothing changed." + template
                     : "The next " + mode + " run in this project sends \"" + after.Name + "\" instead of \""
                       + before.Name + "\". Tell the user which prompt is now active and which it replaced. "
-                      + UndoHint(before, proofread)
+                      + UndoHint(before, batchMode) + template
             };
         }
 
         /// <summary>How the caller can put the previous choice back.</summary>
-        private static string UndoHint(BridgeActivePromptSlot before, bool proofread)
+        private static string UndoHint(BridgeActivePromptSlot before, BatchMode mode)
         {
-            var kindArg = proofread ? " and kind \"proofread\"" : "";
+            var kindArg = mode == BatchMode.Translate ? "" : " and kind \"" + ActivePrompt.KindOf(mode) + "\"";
             if (before.Path == BatchPromptChoice.BuiltInOnly)
                 return "Before, no library prompt was used on purpose; only the user can choose that again, "
                      + "as the first item under Batch Operations > Prompt.";
@@ -245,11 +250,11 @@ namespace Supervertaler.Trados
 
         /// <summary>One mode's stored choice and what it means, read the way the
         /// Batch list reads it (<see cref="PopulateBatchPromptDropdown"/>).</summary>
-        private BridgeActivePromptSlot DescribeStored(ProjectSettings ps, bool proofread,
+        private BridgeActivePromptSlot DescribeStored(ProjectSettings ps, BatchMode mode,
                                                       List<PromptTemplate> prompts)
         {
-            BatchPromptChoice.Stored(_settings?.AiSettings, ps, BatchPromptChoice.ModeOf(proofread), out var selected, out var active);
-            return ActivePrompt.Describe(selected, active != null ? "project" : "global", proofread, prompts);
+            BatchPromptChoice.Stored(_settings?.AiSettings, ps, mode, out var selected, out var active);
+            return ActivePrompt.Describe(selected, active != null ? "project" : "global", mode, prompts);
         }
 
         private static BridgePromptProject PromptProjectBlock(string projectPath) => new BridgePromptProject
@@ -261,11 +266,11 @@ namespace Supervertaler.Trados
 
         /// <summary>Failure path: the global choice goes back to what it was, so
         /// memory, the project's file and the list keep agreeing.</summary>
-        private static void RestoreGlobalPrompt(bool proofread, string previous)
+        private static void RestoreGlobalPrompt(BatchMode mode, string previous)
         {
             try
             {
-                SettingsService.Update(s => s.AiSettings?.SetBatchPrompt(BatchPromptChoice.ModeOf(proofread), previous));
+                SettingsService.Update(s => s.AiSettings?.SetBatchPrompt(mode, previous));
             }
             catch (Exception ex)
             {
@@ -281,10 +286,12 @@ namespace Supervertaler.Trados
             {
                 var prompts = _promptLibrary?.GetAllPrompts();
                 var ps = LoadProjectSettingsQuietly(TermLensEditorViewPart.GetCurrentProjectPath());
-                var t = DescribeStored(ps, false, prompts);
-                var p = DescribeStored(ps, true, prompts);
+                var t = DescribeStored(ps, BatchMode.Translate, prompts);
+                var p = DescribeStored(ps, BatchMode.Proofread, prompts);
+                var r = DescribeStored(ps, BatchMode.Revise, prompts);
                 snapshot.ActiveTranslatePrompt = t.EffectivePath ?? t.Name;
                 snapshot.ActiveProofreadPrompt = p.EffectivePath ?? p.Name;
+                snapshot.ActiveRevisePrompt = r.EffectivePath ?? r.Name;
             }
             catch { /* orientation call: a prompt problem must not cost the rest */ }
         }

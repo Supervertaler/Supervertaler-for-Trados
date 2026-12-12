@@ -8,7 +8,8 @@
 #      with near matches and no fallback; memoQ-only refused; QuickLauncher refused; the
 #      wrong mode refused both ways; a translate prompt outside the Translate folder accepted
 #      (the Prompt Manager's rule); "trados", "both" and no app accepted; 'kind' parsing; what
-#      save_prompt's reply suggests next, by the same rules
+#      save_prompt's reply suggests next, by the same rules; kind "revise" (213) with the same
+#      checks, and what an empty, missing or template Revise prompt means for a run
 #   C  the stale-write risk the handoff names, reproduced: a write to the project's file
 #      alone is undone by the save every project switch makes (SaveCurrentProjectSettings
 #      -> ExtractProjectSettings), and the setter's write (BatchPromptChoice.Remember into
@@ -73,7 +74,7 @@ Add-Type -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing', 'Syst
 using System; using System.IO; using System.Net; using System.Text; using System.Reflection;
 using System.Collections.Generic; using System.Linq;
 using Supervertaler.Core; using Supervertaler.Core.Models;
-using Supervertaler.Trados.Core; using Supervertaler.Trados.Settings;
+using Supervertaler.Trados.Core; using Supervertaler.Trados.Settings; using Supervertaler.Trados.Models;
 
 public static class ActivePromptTest {
     static string[] _dirs;
@@ -91,19 +92,20 @@ public static class ActivePromptTest {
 
     // ActivePrompt and BatchPromptChoice are internal: reached by reflection, unchanged.
     static Type AP, Choice;
-    static BridgeActivePromptSlot Describe(string stored, bool proofread, List<PromptTemplate> prompts) {
-        return (BridgeActivePromptSlot)AP.GetMethod("Describe").Invoke(null, new object[] { stored, "project", proofread, prompts });
+    const BatchMode T = BatchMode.Translate, Pr = BatchMode.Proofread, Rv = BatchMode.Revise;
+    static BridgeActivePromptSlot Describe(string stored, BatchMode mode, List<PromptTemplate> prompts) {
+        return (BridgeActivePromptSlot)AP.GetMethod("Describe").Invoke(null, new object[] { stored, "project", mode, prompts });
     }
-    static PromptTemplate Validate(string path, bool proofread, List<PromptTemplate> prompts, out string error, out List<string> near) {
-        var args = new object[] { path, proofread, prompts, null, null };
+    static PromptTemplate Validate(string path, BatchMode mode, List<PromptTemplate> prompts, out string error, out List<string> near) {
+        var args = new object[] { path, mode, prompts, null, null };
         var p = (PromptTemplate)AP.GetMethod("Validate").Invoke(null, args);
         error = (string)args[3]; near = (List<string>)args[4];
         return p;
     }
-    static bool Kind(string kind, out bool proofread) {
-        var args = new object[] { kind, false };
+    static bool Kind(string kind, out BatchMode mode) {
+        var args = new object[] { kind, T };
         var ok = (bool)AP.GetMethod("TryParseKind").Invoke(null, args);
-        proofread = (bool)args[1];
+        mode = (BatchMode)args[1];
         return ok;
     }
     static void Remember(AiSettings ai, ProjectSettings ps, bool proofread, string path) {
@@ -111,9 +113,9 @@ public static class ActivePromptTest {
     }
     static string BuiltInOnly { get { return (string)Choice.GetField("BuiltInOnly").GetValue(null); } }
 
-    static PromptTemplate P(string name, string rel, string cat, bool isDefault, string app = "both", bool ql = false) {
+    static PromptTemplate P(string name, string rel, string cat, bool isDefault, string app = "both", bool ql = false, string content = "x") {
         return new PromptTemplate { Name = name, RelativePath = rel, Category = cat, IsDefault = isDefault,
-                                    Content = "x", App = app, IsQuickLauncher = ql };
+                                    Content = content, App = app, IsQuickLauncher = ql };
     }
 
     static List<PromptTemplate> Library() {
@@ -127,6 +129,9 @@ public static class ActivePromptTest {
             P("No app key", @"Translate\No app key.md", "Translate", false, null),
             P("Default Proofreading Prompt", @"Proofread\Default Proofreading Prompt.md", "Proofread", true),
             P("PROJ-001 review", @"Proofread\PROJ-001 review.md", "Proofread", false),
+            P(PromptLibrary.DefaultRevisePromptName, @"Revise\Default Revise Prompt [Trados].md", "Revise/Default", true, "trados", false,
+              "# The change to make\n" + PromptLibrary.RevisePlaceholder + " Replace this paragraph."),
+            P("Acme tu", @"Revise\Acme tu.md", "Revise", false, "both", false, "Address the reader as tu instead of vous."),
             P("Explain", @"QuickLauncher\Explain.md", "QuickLauncher", false, "both", true),
         };
     }
@@ -137,55 +142,68 @@ public static class ActivePromptTest {
         var lib = Library();
 
         Console.WriteLine("A  what a stored choice means");
-        var s = Describe("", false, lib);
+        var s = Describe("", T, lib);
         Check(s.Path == "" && s.EffectivePath == @"Translate\Default Translation Prompt.md" && s.Exists && s.Note != null,
               "A1 empty translate choice = the Default Translation Prompt runs, said in a note");
-        s = Describe("", true, lib);
+        s = Describe("", Pr, lib);
         Check(s.EffectivePath == @"Proofread\Default Proofreading Prompt.md", "A2 empty proofread choice = the Default Proofreading Prompt");
-        s = Describe(BuiltInOnly, false, lib);
+        s = Describe(BuiltInOnly, T, lib);
         Check(s.EffectivePath == null && s.Name == "(System Prompt only)" && s.Note != null, "A3 *built-in* = no library prompt (" + s.Name + ")");
-        s = Describe(BuiltInOnly, true, lib);
+        s = Describe(BuiltInOnly, Pr, lib);
         Check(s.EffectivePath == null && s.Name == "(Built-in checks only)", "A4 *built-in* in Proofread = built-in checks (" + s.Name + ")");
-        s = Describe(@"Translate\Gone.md", false, lib);
+        s = Describe(@"Translate\Gone.md", T, lib);
         Check(!s.Exists && s.EffectivePath == null && s.Note != null, "A5 a deleted prompt: exists=false, no library prompt runs");
-        s = Describe(@"Translate\Acme patents v2.md", false, lib);
+        s = Describe(@"Translate\Acme patents v2.md", T, lib);
         Check(s.Exists && s.EffectivePath == @"Translate\Acme patents v2 [Trados].md" && s.Name == "Acme patents v2",
               "A6 a path stored before the [Trados] marker still resolves");
         var noDefault = lib.Where(p => !p.IsDefault).ToList();
-        s = Describe("", false, noDefault);
+        s = Describe("", T, noDefault);
         Check(s.EffectivePath == null && s.Note != null, "A7 empty choice and no shipped default: no library prompt, said");
+        // Revise (213): no built-in task, and a shipped default that is a template.
+        s = Describe("", Rv, lib);
+        Check(s.EffectivePath == @"Revise\Default Revise Prompt [Trados].md" && s.Exists && s.Note.Contains("example text") && s.Note.Contains("refused"),
+              "A8 empty revise choice = the Default Revise Prompt, and the note says a run with its example text is refused");
+        s = Describe(@"Revise\Acme tu.md", Rv, lib);
+        Check(s.Exists && s.Name == "Acme tu" && s.Note == null, "A9 a described Revise prompt: no warning");
+        s = Describe(BuiltInOnly, Rv, lib);
+        Check(s.EffectivePath == null && s.Note.Contains("refused") && !s.Note.Contains("built-in instructions only"),
+              "A10 no library prompt in Revise: a run is refused, not 'built-in instructions' (" + s.Name + ")");
+        s = Describe(@"Revise\Gone.md", Rv, lib);
+        Check(!s.Exists && s.Note.Contains("refused"), "A11 a deleted Revise prompt: exists=false, a run is refused");
+        s = Describe("", Rv, lib.Where(p => !p.Category.StartsWith("Revise")).ToList());
+        Check(s.EffectivePath == null && s.Note.Contains("refused"), "A12 no Revise prompt in the library at all: a run is refused, said");
 
         Console.WriteLine("B  which prompts may become active");
-        string err; List<string> near; bool pr;
-        var p0 = Validate(@"Translate\Acme patent v2.md", false, lib, out err, out near);
+        string err; List<string> near; BatchMode pr;
+        var p0 = Validate(@"Translate\Acme patent v2.md", T, lib, out err, out near);
         Check(p0 == null && err != null && near != null && near.Contains(@"Translate\Acme patents v2 [Trados].md"),
               "B1 unknown path refused, no fallback, near matches list the close one: " + string.Join(", ", near ?? new List<string>()));
         Check(near == null || !near.Any(n => n.StartsWith("Proofread") || n.StartsWith("QuickLauncher") || n.Contains("memoQ")),
               "B2 near matches are of the asked mode and runnable here");
-        p0 = Validate(@"Translate\Zzqx.md", false, lib, out err, out near);
+        p0 = Validate(@"Translate\Zzqx.md", T, lib, out err, out near);
         Check(p0 == null && near.Count == 0 && err.Contains("list_prompts"), "B3 nothing close: no near matches, pointed at list_prompts");
-        p0 = Validate(@"Translate\memoQ only.md", false, lib, out err, out near);
+        p0 = Validate(@"Translate\memoQ only.md", T, lib, out err, out near);
         Check(p0 == null && err.Contains("memoQ"), "B4 a memoQ-only prompt refused");
-        p0 = Validate(@"QuickLauncher\Explain.md", false, lib, out err, out near);
+        p0 = Validate(@"QuickLauncher\Explain.md", T, lib, out err, out near);
         Check(p0 == null && err.Contains("QuickLauncher"), "B5 a QuickLauncher prompt refused");
-        p0 = Validate(@"Proofread\PROJ-001 review.md", false, lib, out err, out near);
+        p0 = Validate(@"Proofread\PROJ-001 review.md", T, lib, out err, out near);
         Check(p0 == null && err.Contains("proofread"), "B6 a proofreading prompt refused as kind translate");
-        p0 = Validate(@"Translate\Acme patents.md", true, lib, out err, out near);
+        p0 = Validate(@"Translate\Acme patents.md", Pr, lib, out err, out near);
         Check(p0 == null && err.Contains("translate"), "B7 a translation prompt refused as kind proofread");
-        p0 = Validate(@"Proofread\PROJ-001 review.md", true, lib, out err, out near);
+        p0 = Validate(@"Proofread\PROJ-001 review.md", Pr, lib, out err, out near);
         Check(p0 != null && p0.Name == "PROJ-001 review", "B8 a proofreading prompt accepted as kind proofread");
-        p0 = Validate("Loose prompt.md", false, lib, out err, out near);
+        p0 = Validate("Loose prompt.md", T, lib, out err, out near);
         Check(p0 != null, "B9 a prompt outside the Translate folder accepted as translate (the Prompt Manager allows it)");
-        p0 = Validate(@"Translate\No app key.md", false, lib, out err, out near);
+        p0 = Validate(@"Translate\No app key.md", T, lib, out err, out near);
         Check(p0 != null, "B10 a prompt with no app key accepted");
-        p0 = Validate("Translate/Acme patents v2 [Trados].md", false, lib, out err, out near);
+        p0 = Validate("Translate/Acme patents v2 [Trados].md", T, lib, out err, out near);
         Check(p0 != null && p0.RelativePath == @"Translate\Acme patents v2 [Trados].md", "B11 forward slashes and the app marker accepted (app: trados)");
-        p0 = Validate("translate/acme patents v2.md", false, lib, out err, out near);
+        p0 = Validate("translate/acme patents v2.md", T, lib, out err, out near);
         Check(p0 != null, "B12 case and missing marker tolerated, as the panel tolerates them");
-        p0 = Validate("  ", false, lib, out err, out near);
+        p0 = Validate("  ", T, lib, out err, out near);
         Check(p0 == null && err.Contains("path"), "B13 an empty path refused");
-        Check(Kind(null, out pr) && !pr, "B14 kind omitted = translate");
-        Check(Kind("Proofread", out pr) && pr, "B15 kind 'Proofread' = proofread");
+        Check(Kind(null, out pr) && pr == T, "B14 kind omitted = translate");
+        Check(Kind("Proofread", out pr) && pr == Pr, "B15 kind 'Proofread' = proofread");
         Check(!Kind("review", out pr), "B16 any other kind refused, not guessed");
         // What save_prompt's reply tells the chat to do next, by the same rules.
         Func<string, string> hint = rel => (string)AP.GetMethod("AfterSaveHint").Invoke(null, new object[] { lib.First(x => x.RelativePath == rel) });
@@ -197,6 +215,28 @@ public static class ActivePromptTest {
         Check(h.Contains("set_active_prompt") && h.Contains("kind \"proofread\""), "B19 save_prompt on a proofreading prompt suggests kind proofread");
         h = hint(@"Translate\Acme patents.md");
         Check(h.Contains("set_active_prompt") && !h.Contains("kind"), "B20 save_prompt on a translation prompt suggests set_active_prompt");
+        // Revise (213): the same checks as the other two kinds.
+        Check(Kind("revise", out pr) && pr == Rv, "B21 kind 'revise' = Revise");
+        Check(Kind(" REVISE ", out pr) && pr == Rv, "B22 kind is read without case or spaces");
+        p0 = Validate(@"Revise\Acme tu.md", Rv, lib, out err, out near);
+        Check(p0 != null && p0.Name == "Acme tu", "B23 a Revise prompt accepted as kind revise");
+        p0 = Validate(@"Revise\Acme tu.md", T, lib, out err, out near);
+        Check(p0 == null && err.Contains("kind \"revise\"") && err.Contains("Nothing was changed"), "B24 a Revise prompt refused as kind translate, pointed at kind revise");
+        p0 = Validate(@"Revise\Acme tu.md", Pr, lib, out err, out near);
+        Check(p0 == null && err.Contains("kind \"revise\""), "B25 a Revise prompt refused as kind proofread");
+        p0 = Validate(@"Translate\Acme patents.md", Rv, lib, out err, out near);
+        Check(p0 == null && err.Contains("translate"), "B26 a translation prompt refused as kind revise");
+        p0 = Validate(@"Proofread\PROJ-001 review.md", Rv, lib, out err, out near);
+        Check(p0 == null && err.Contains("proofread"), "B27 a proofreading prompt refused as kind revise");
+        p0 = Validate(@"Revise\Acme tuu.md", Rv, lib, out err, out near);
+        Check(p0 == null && near != null && near.Contains(@"Revise\Acme tu.md") && !near.Any(n => !n.StartsWith("Revise")),
+              "B28 an unknown Revise path: near matches from the Revise folder only: " + string.Join(", ", near ?? new List<string>()));
+        p0 = Validate(@"Revise\Default Revise Prompt.md", Rv, lib, out err, out near);
+        Check(p0 != null, "B29 the Default Revise Prompt may be made active (the run, not this, refuses its example text)");
+        h = hint(@"Revise\Acme tu.md");
+        Check(h.Contains("set_active_prompt") && h.Contains("kind \"revise\"") && h.Contains("Revise mode"), "B30 save_prompt on a Revise prompt suggests kind revise");
+        h = hint(@"Revise\Default Revise Prompt [Trados].md");
+        Check(h.Contains("example text"), "B31 save_prompt on the unchanged template says a run with it is refused");
     }
 
     const string ProjectPath = @"C:\Projects\PROJ-001\PROJ-001.sdlproj";
@@ -262,7 +302,8 @@ public static class ActivePromptTest {
                 Ok = true, Available = true,
                 Project = new BridgePromptProject { Name = ProjectName, StudioVersion = "2024" },
                 Translate = new BridgeActivePromptSlot { Path = "", EffectivePath = @"Translate\Default Translation Prompt.md", Name = "Default Translation Prompt" },
-                Proofread = new BridgeActivePromptSlot { Path = "" } },
+                Proofread = new BridgeActivePromptSlot { Path = "" },
+                Revise = new BridgeActivePromptSlot { Path = @"Revise\Acme tu.md", EffectivePath = @"Revise\Acme tu.md", Name = "Acme tu", Exists = true } },
             setActivePrompt: r => { setCalls++; seen = r; return new BridgeSetActivePromptResponse { Ok = true, Kind = r.Kind }; });
         bridge.Start();
         try {
@@ -277,6 +318,12 @@ public static class ActivePromptTest {
             var r2 = Send("POST", url + "/v1/set-active-prompt", token, "{\"path\":\"Proofread\\\\PROJ-001 review.md\",\"kind\":\"proofread\"}");
             Check(r2.StartsWith("200|") && setCalls == 1 && seen != null && seen.Path == @"Proofread\PROJ-001 review.md" && seen.Kind == "proofread",
                   "D2 POST /v1/set-active-prompt hands path and kind to the pane: " + Short(r2));
+
+            Check(r1.Contains("\"revise\":{\"path\":\"Revise\\\\Acme tu.md\""), "D1b GET /v1/active-prompt carries the revise slot");
+            var r2b = Send("POST", url + "/v1/set-active-prompt", token, "{\"path\":\"Revise\\\\Acme tu.md\",\"kind\":\"revise\"}");
+            Check(r2b.StartsWith("200|") && setCalls == 2 && seen.Kind == "revise" && seen.Path == @"Revise\Acme tu.md",
+                  "D2b kind revise reaches the pane: " + Short(r2b));
+            setCalls = 1;
 
             var r3 = Send("POST", url + "/v1/set-active-prompt", token, "{\"kind\":\"translate\"}");
             Check(r3.StartsWith("400|") && setCalls == 1 && r3.Contains("path"), "D3 no path: refused before the pane is asked: " + Short(r3));
@@ -323,6 +370,11 @@ try {
     $sp = $reg.tools | Where-Object name -eq 'save_prompt'
     $ok = $sp.description -match 'does NOT make the prompt active' -and $sp.description -match 'set_active_prompt'
     Write-Host ("  {0} E3 save_prompt says saving does not activate, and points at set_active_prompt" -f $(if ($ok) { 'ok  ' } else { 'FAIL' })); if ($ok) { [ActivePromptTest]::Pass++ } else { [ActivePromptTest]::Fail++ }
+    $ok = ($s.description -match '"revise"') -and ($s.inputSchema.properties.kind.description -match '"revise"') -and ($g.description -match "'revise'")
+    Write-Host ("  {0} E4 the tools describe kind revise and the revise slot" -f $(if ($ok) { 'ok  ' } else { 'FAIL' })); if ($ok) { [ActivePromptTest]::Pass++ } else { [ActivePromptTest]::Fail++ }
+    $gp = $reg.tools | Where-Object name -eq 'get_active_project'
+    $ok = $gp.description -match 'activeRevisePrompt'
+    Write-Host ("  {0} E5 get_active_project names activeRevisePrompt" -f $(if ($ok) { 'ok  ' } else { 'FAIL' })); if ($ok) { [ActivePromptTest]::Pass++ } else { [ActivePromptTest]::Fail++ }
     $exit = if ([ActivePromptTest]::Fail -eq 0) { 0 } else { 1 }
 }
 catch {

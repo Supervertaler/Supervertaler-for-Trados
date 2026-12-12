@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Supervertaler.Core;
+using Supervertaler.Trados.Models;
 
 namespace Supervertaler.Trados.Core
 {
@@ -23,32 +24,61 @@ namespace Supervertaler.Trados.Core
     {
         public const string KindTranslate = "translate";
         public const string KindProofread = "proofread";
+        public const string KindRevise = "revise";
+
+        /// <summary>The 'kind' word for a mode, as the tools take and return it.</summary>
+        public static string KindOf(BatchMode mode) =>
+            mode == BatchMode.Proofread ? KindProofread : mode == BatchMode.Revise ? KindRevise : KindTranslate;
+
+        /// <summary>The mode a library prompt belongs to, by its folder: the
+        /// Prompt Manager's and the Batch list's rule. Proofread folder:
+        /// Proofread; Revise folder: Revise; any other: Translate.</summary>
+        public static BatchMode ModeOfPrompt(PromptTemplate p)
+        {
+            if (p == null) return BatchMode.Translate;
+            if (Controls.BatchTranslateControl.CategoryBelongsTo(p.Category, "Proofread")) return BatchMode.Proofread;
+            if (Controls.BatchTranslateControl.CategoryBelongsTo(p.Category, "Revise")) return BatchMode.Revise;
+            return BatchMode.Translate;
+        }
+
+        /// <summary>A Revise prompt that is still the shipped template: a run with
+        /// it is refused until the change is described in it.</summary>
+        private static bool IsReviseTemplate(PromptTemplate p) =>
+            p?.Content != null && p.Content.IndexOf(PromptLibrary.RevisePlaceholder, StringComparison.Ordinal) >= 0;
+
+        /// <summary>What a Revise run does with no library prompt: Revise has no
+        /// task of its own, so it does not run.</summary>
+        private const string ReviseNeedsPrompt =
+            "Revise has no built-in task, so a Revise run is refused until a Revise prompt is chosen.";
 
         /// <summary>
         /// What one mode's stored choice means for the next run.
         /// <paramref name="source"/> says where the choice came from ("project"
         /// or "global"), as <see cref="BatchPromptChoice.Stored"/> decided it.
         /// </summary>
-        public static BridgeActivePromptSlot Describe(string stored, string source, bool proofread,
+        public static BridgeActivePromptSlot Describe(string stored, string source, BatchMode mode,
                                                       IList<PromptTemplate> prompts)
         {
             stored = stored ?? "";
             var slot = new BridgeActivePromptSlot { Path = stored, Source = source };
-            var builtInName = proofread
-                ? Controls.BatchTranslateControl.BuiltInItemProofread
+            var revise = mode == BatchMode.Revise;
+            var builtInName = mode == BatchMode.Proofread ? Controls.BatchTranslateControl.BuiltInItemProofread
+                : revise ? Controls.BatchTranslateControl.BuiltInItemRevise
                 : Controls.BatchTranslateControl.BuiltInItemTranslate;
 
             if (stored == BatchPromptChoice.BuiltInOnly)
             {
                 slot.Exists = true;
                 slot.Name = builtInName;
-                slot.Note = "Chosen on purpose: no library prompt. A run uses the built-in instructions only.";
+                slot.Note = revise
+                    ? "No library prompt chosen. " + ReviseNeedsPrompt
+                    : "Chosen on purpose: no library prompt. A run uses the built-in instructions only.";
                 return slot;
             }
 
             if (stored.Length == 0)
             {
-                var fallback = BatchPromptChoice.DefaultPath(prompts, BatchPromptChoice.ModeOf(proofread));
+                var fallback = BatchPromptChoice.DefaultPath(prompts, mode);
                 var def = Find(prompts, fallback);
                 // About the prompt the choice stands for: "exists: false" next to
                 // an empty path reads as "your prompt is missing", which it is not.
@@ -58,13 +88,15 @@ namespace Supervertaler.Trados.Core
                     slot.EffectivePath = def.RelativePath;
                     slot.Name = def.Name;
                     slot.Note = "No prompt chosen for this mode, so a run uses the shipped default, \""
-                              + def.Name + "\".";
+                              + def.Name + "\"." + TemplateNote(def, mode);
                 }
                 else
                 {
                     slot.Name = builtInName;
-                    slot.Note = "No prompt chosen for this mode and the shipped default is not in the library, "
-                              + "so a run uses the built-in instructions only.";
+                    slot.Note = revise
+                        ? "No prompt chosen for this mode and the shipped default is not in the library. " + ReviseNeedsPrompt
+                        : "No prompt chosen for this mode and the shipped default is not in the library, "
+                          + "so a run uses the built-in instructions only.";
                 }
                 return slot;
             }
@@ -74,26 +106,39 @@ namespace Supervertaler.Trados.Core
             {
                 slot.Exists = false;
                 slot.Name = builtInName;
-                slot.Note = "That prompt is no longer in the prompt library, so a run sends no library prompt "
-                          + "(built-in instructions only). Choose another with set_active_prompt.";
+                slot.Note = revise
+                    ? "That prompt is no longer in the prompt library. " + ReviseNeedsPrompt
+                      + " Choose another with set_active_prompt."
+                    : "That prompt is no longer in the prompt library, so a run sends no library prompt "
+                      + "(built-in instructions only). Choose another with set_active_prompt.";
                 return slot;
             }
 
             slot.Exists = true;
             slot.EffectivePath = p.RelativePath;
             slot.Name = p.Name;
+            var template = TemplateNote(p, mode);
+            if (template.Length > 0) slot.Note = template.TrimStart();
             return slot;
         }
 
+        /// <summary>" It still holds ..." for a Revise prompt that is the
+        /// unchanged template, else "".</summary>
+        public static string TemplateNote(PromptTemplate p, BatchMode mode) =>
+            mode == BatchMode.Revise && IsReviseTemplate(p)
+                ? " It still holds the template's example text, so a Revise run with it is refused until the "
+                  + "user describes the change in it (Settings > Library, Revise folder)."
+                : "";
+
         /// <summary>
         /// Reads a 'kind' argument. Null or empty is translate; anything other
-        /// than the two words is an error rather than a guess.
+        /// than the three words is an error rather than a guess.
         /// </summary>
-        public static bool TryParseKind(string kind, out bool proofread)
+        public static bool TryParseKind(string kind, out BatchMode mode)
         {
             var k = (kind ?? "").Trim().ToLowerInvariant();
-            proofread = k == KindProofread;
-            return k.Length == 0 || k == KindTranslate || k == KindProofread;
+            mode = k == KindProofread ? BatchMode.Proofread : k == KindRevise ? BatchMode.Revise : BatchMode.Translate;
+            return k.Length == 0 || k == KindTranslate || k == KindProofread || k == KindRevise;
         }
 
         /// <summary>
@@ -101,12 +146,13 @@ namespace Supervertaler.Trados.Core
         /// active prompt for the mode; otherwise null and why.
         ///
         /// <para>The mode rule is the Prompt Manager's "Set as active prompt for
-        /// this project": a prompt in the Proofread folder is a proofreading
+        /// this project": a prompt in the Proofread folder is a proofreading prompt, one in
+        /// the Revise folder a Revise
         /// prompt, any other is a translation prompt, and QuickLauncher prompts
         /// are never active. The Batch list follows it too: it lists the active
         /// prompt even when its folder is not the mode's.</para>
         /// </summary>
-        public static PromptTemplate Validate(string path, bool proofread, IList<PromptTemplate> prompts,
+        public static PromptTemplate Validate(string path, BatchMode mode, IList<PromptTemplate> prompts,
                                               out string error, out List<string> nearMatches)
         {
             error = null;
@@ -121,7 +167,7 @@ namespace Supervertaler.Trados.Core
             var p = Find(prompts, path);
             if (p == null)
             {
-                nearMatches = NearMatches(path, proofread, prompts);
+                nearMatches = NearMatches(path, mode, prompts);
                 error = "No prompt at \"" + path + "\" in the Trados prompt library; nothing was changed. "
                       + (nearMatches.Count > 0
                           ? "Did you mean one of nearMatches? Pass its path exactly."
@@ -143,14 +189,17 @@ namespace Supervertaler.Trados.Core
                 return null;
             }
 
-            var isProofreadPrompt = IsProofreadCategory(p);
-            if (isProofreadPrompt != proofread)
+            var promptMode = ModeOfPrompt(p);
+            if (promptMode != mode)
             {
-                error = isProofreadPrompt
+                error = promptMode == BatchMode.Proofread
                     ? "\"" + p.Name + "\" is a proofreading prompt (Proofread folder); pass kind \"proofread\" "
                       + "to make it the active proofreading prompt. Nothing was changed."
-                    : "\"" + p.Name + "\" is not in the Proofread folder, so it is a translation prompt; "
-                      + "pass kind \"translate\" (or omit kind). Nothing was changed.";
+                    : promptMode == BatchMode.Revise
+                    ? "\"" + p.Name + "\" is a Revise prompt (Revise folder); pass kind \"revise\" "
+                      + "to make it the active Revise prompt. Nothing was changed."
+                    : "\"" + p.Name + "\" is in neither the Proofread nor the Revise folder, so it is a translation "
+                      + "prompt; pass kind \"translate\" (or omit kind). Nothing was changed.";
                 return null;
             }
 
@@ -171,6 +220,11 @@ namespace Supervertaler.Trados.Core
             if (p.IsQuickLauncher)
                 return "It is a QuickLauncher prompt: it appears in the editor's right-click menu and is never "
                      + "the active prompt.";
+            if (ModeOfPrompt(p) == BatchMode.Revise)
+                return "Saving does NOT make it the active Revise prompt: the next Revise run still uses "
+                     + "the prompt that was active before. To use this one, call set_active_prompt with path \""
+                     + p.RelativePath + "\" and kind \"revise\" (after telling the user), or the user picks it "
+                     + "under Batch Operations > Prompt in Revise mode." + TemplateNote(p, BatchMode.Revise);
             if (IsProofreadCategory(p))
                 return "Saving does NOT make it the active proofreading prompt: the next Proofread run still uses "
                      + "the prompt that was active before. To use this one, call set_active_prompt with path \""
@@ -194,13 +248,13 @@ namespace Supervertaler.Trados.Core
         /// be a plausible typo or a renamed copy. A library is tens to a few
         /// hundred prompts of short names, so a full scan is cheap.
         /// </summary>
-        public static List<string> NearMatches(string path, bool proofread, IList<PromptTemplate> prompts)
+        public static List<string> NearMatches(string path, BatchMode mode, IList<PromptTemplate> prompts)
         {
             var wanted = StemOf(path);
             if (wanted.Length == 0 || prompts == null) return new List<string>();
 
             return prompts
-                .Where(p => p != null && !p.IsQuickLauncher && IsProofreadCategory(p) == proofread
+                .Where(p => p != null && !p.IsQuickLauncher && ModeOfPrompt(p) == mode
                             && !string.Equals((p.App ?? "").Trim(), "memoq", StringComparison.OrdinalIgnoreCase))
                 .Select(p =>
                 {

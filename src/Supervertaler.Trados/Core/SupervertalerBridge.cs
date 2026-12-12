@@ -475,7 +475,8 @@ namespace Supervertaler.Trados.Core
         [DataMember(Name = "project", Order = 3, EmitDefaultValue = false)] public BridgePromptProject Project { get; set; }
         [DataMember(Name = "translate", Order = 4, EmitDefaultValue = false)] public BridgeActivePromptSlot Translate { get; set; }
         [DataMember(Name = "proofread", Order = 5, EmitDefaultValue = false)] public BridgeActivePromptSlot Proofread { get; set; }
-        [DataMember(Name = "note", Order = 6, EmitDefaultValue = false)] public string Note { get; set; }
+        [DataMember(Name = "revise", Order = 6, EmitDefaultValue = false)] public BridgeActivePromptSlot Revise { get; set; }
+        [DataMember(Name = "note", Order = 7, EmitDefaultValue = false)] public string Note { get; set; }
     }
 
     /// <summary>POST /v1/set-active-prompt body (MCP set_active_prompt).</summary>
@@ -572,6 +573,8 @@ namespace Supervertaler.Trados.Core
         [DataMember(Name = "activeTranslatePrompt", Order = 10, EmitDefaultValue = false)] public string ActiveTranslatePrompt { get; set; }
         /// <summary>The same for a Proofread run.</summary>
         [DataMember(Name = "activeProofreadPrompt", Order = 11, EmitDefaultValue = false)] public string ActiveProofreadPrompt { get; set; }
+        /// <summary>The same for a Revise run.</summary>
+        [DataMember(Name = "activeRevisePrompt", Order = 12, EmitDefaultValue = false)] public string ActiveRevisePrompt { get; set; }
 
         // In-process only (no [DataMember] – never serialised to the wire): the
         // full path to the open project's .sdlproj, so /v1/statistics can read
