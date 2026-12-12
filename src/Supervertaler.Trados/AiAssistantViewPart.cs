@@ -8617,18 +8617,18 @@ namespace Supervertaler.Trados
                 // Proofread's prompt is left alone, and so is the choice when a
                 // chat message is saved by hand (that may be anything).
                 string stored = null;
-                if (extracted != null) stored = StoreBatchPromptChoice(false, template.RelativePath);
+                if (extracted != null) stored = StoreBatchPromptChoice(BatchMode.Translate, template.RelativePath);
                 PopulateBatchPromptDropdown();
 
                 // Confirmation in chat
-                var proofreadShown = _control.Value.BatchTranslateControl.CurrentMode == BatchMode.Proofread;
+                var proofreadShown = _control.Value.BatchTranslateControl.CurrentMode != BatchMode.Translate;
                 var confirmMsg = ChatPrompt.Notice(extracted == null
                     ? $"Prompt saved as **\"{name}\"** in the Translate category. " +
                       "You can select it from the Prompt dropdown on the Batch Operations tab."
                     : stored == null
                     ? $"Prompt saved as **\"{name}\"** in the Translate category, and Batch Translate now uses it " +
                       "(Batch Operations tab, **Prompt**). To go back, pick another prompt there." +
-                      (proofreadShown ? " Switch the tab to **Translate** to see it: Proofread keeps its own prompt." : "")
+                      (proofreadShown ? " Switch the tab to **Translate** to see it: Proofread and Revise keep their own prompts." : "")
                     : $"Prompt saved as **\"{name}\"** in the Translate category, but it could not be made the " +
                       "active prompt (" + stored + "). Pick it from the **Prompt** list on the Batch Operations tab.");
                 _chatHistory.Add(confirmMsg);
@@ -8798,7 +8798,6 @@ namespace Supervertaler.Trados
 
                 // The mode's own prompt: per-project override if set, else global.
                 var mode = _control.Value.BatchTranslateControl.CurrentMode;
-                var proofread = mode == BatchMode.Proofread;
                 Settings.ProjectSettings ps = null;
                 var projectPath = TermLensEditorViewPart.GetCurrentProjectPath();
                 if (!string.IsNullOrEmpty(projectPath))
@@ -8806,15 +8805,15 @@ namespace Supervertaler.Trados
                     try { ps = Settings.ProjectSettings.Load(projectPath); }
                     catch { }
                 }
-                BatchPromptChoice.Stored(_settings?.AiSettings, ps, proofread,
+                BatchPromptChoice.Stored(_settings?.AiSettings, ps, mode,
                     out var selectedPath, out var activePromptPath);
 
-                var categoryFilter = proofread ? "Proofread" : "Translate";
+                var categoryFilter = BatchPromptChoice.CategoryOf(mode);
                 var projectName = TermLensEditorViewPart.GetCurrentProjectName();
                 // No prompt chosen for the mode: its shipped default (Core/BatchPromptChoice).
                 _control.Value.BatchTranslateControl.SetPrompts(
                     prompts, selectedPath, categoryFilter, projectName, activePromptPath,
-                    BatchPromptChoice.DefaultPath(prompts, proofread));
+                    BatchPromptChoice.DefaultPath(prompts, mode));
             });
         }
 
@@ -8829,8 +8828,7 @@ namespace Supervertaler.Trados
         /// </summary>
         private void OnBatchPromptPicked(object sender, string path)
         {
-            var proofread = _control.Value.BatchTranslateControl.CurrentMode == BatchMode.Proofread;
-            var error = StoreBatchPromptChoice(proofread, path);
+            var error = StoreBatchPromptChoice(_control.Value.BatchTranslateControl.CurrentMode, path);
             if (error != null)
             {
                 AddErrorMessage("The prompt you picked is used, but could not be saved as the active prompt: " + error);
@@ -8849,14 +8847,14 @@ namespace Supervertaler.Trados
         /// and what "Save as Prompt" after AutoPrompt does for the translate mode.
         /// Returns null, or why it could not be stored (also logged).
         /// </summary>
-        private static string StoreBatchPromptChoice(bool proofread, string path)
+        private static string StoreBatchPromptChoice(BatchMode mode, string path)
         {
             try
             {
                 SettingsService.Update(s =>
                 {
                     if (s.AiSettings == null) s.AiSettings = new AiSettings();
-                    BatchPromptChoice.Remember(s.AiSettings, null, proofread, path);
+                    BatchPromptChoice.Remember(s.AiSettings, null, mode, path);
                 });
 
                 var projectPath = TermLensEditorViewPart.GetCurrentProjectPath();
@@ -8866,7 +8864,7 @@ namespace Supervertaler.Trados
                         TermLensEditorViewPart.GetCurrentProjectName());
                     if (ps != null)
                     {
-                        BatchPromptChoice.Remember(null, ps, proofread, path);
+                        BatchPromptChoice.Remember(null, ps, mode, path);
                         Settings.ProjectSettings.Save(projectPath, ps);
                     }
                 }
@@ -8910,26 +8908,25 @@ namespace Supervertaler.Trados
                     if (_control?.Value?.BatchTranslateControl == null) return;
 
                     var mode = _control.Value.BatchTranslateControl.CurrentMode;
-                    var proofread = mode == BatchMode.Proofread;
                     var normalisedActive = string.IsNullOrEmpty(activePath) ? null : activePath;
                     // A prompt made active for the OTHER mode is not this dropdown's
                     // business: repopulate from the stored state instead. "Built-in
                     // only" (a prompt turned off) names no mode, so the stored state
                     // is the safe answer for it in either.
                     if (normalisedActive == BatchPromptChoice.BuiltInOnly
-                        || (normalisedActive != null && IsProofreadPrompt(normalisedActive) != proofread))
+                        || (normalisedActive != null && ModeOfPrompt(normalisedActive) != mode))
                     {
                         PopulateBatchPromptDropdown();
                         return;
                     }
-                    var selectedPath = normalisedActive ?? (_settings?.AiSettings?.GetBatchPrompt(proofread) ?? "");
+                    var selectedPath = normalisedActive ?? (_settings?.AiSettings?.GetBatchPrompt(mode) ?? "");
 
-                    var categoryFilter = proofread ? "Proofread" : "Translate";
+                    var categoryFilter = BatchPromptChoice.CategoryOf(mode);
                     var projectName = TermLensEditorViewPart.GetCurrentProjectName();
 
                     _control.Value.BatchTranslateControl.SetPrompts(
                         prompts, selectedPath, categoryFilter, projectName, normalisedActive,
-                        BatchPromptChoice.DefaultPath(prompts, proofread));
+                        BatchPromptChoice.DefaultPath(prompts, mode));
                 }
                 catch
                 {
@@ -8943,32 +8940,36 @@ namespace Supervertaler.Trados
         /// Resolves the custom prompt content for the currently selected prompt.
         /// Applies variable substitution for source/target language.
         /// </summary>
-        /// <summary>Whether the library prompt at <paramref name="path"/> lives under the Proofread category.</summary>
-        private bool IsProofreadPrompt(string path)
+        /// <summary>The mode whose category the library prompt at <paramref name="path"/>
+        /// lives under: Proofread, Revise, or (anything else) Translate.</summary>
+        private BatchMode ModeOfPrompt(string path)
         {
             try
             {
                 var p = _promptLibrary == null || string.IsNullOrEmpty(path) ? null : PromptPaths.Find(_promptLibrary, path);
-                return p != null && Controls.BatchTranslateControl.CategoryBelongsTo(p.Category, "Proofread");
+                if (p == null) return BatchMode.Translate;
+                if (Controls.BatchTranslateControl.CategoryBelongsTo(p.Category, "Proofread")) return BatchMode.Proofread;
+                if (Controls.BatchTranslateControl.CategoryBelongsTo(p.Category, "Revise")) return BatchMode.Revise;
+                return BatchMode.Translate;
             }
-            catch { return false; }
+            catch { return BatchMode.Translate; }
         }
 
-        private string ResolveCustomPromptContent(string sourceLang, string targetLang, bool proofread = false)
-            => PromptContentFor(_promptLibrary, _settings?.AiSettings?.GetBatchPrompt(proofread), proofread, sourceLang, targetLang);
+        private string ResolveCustomPromptContent(string sourceLang, string targetLang, BatchMode mode = BatchMode.Translate)
+            => PromptContentFor(_promptLibrary, _settings?.AiSettings?.GetBatchPrompt(mode), mode, sourceLang, targetLang);
 
         /// <summary>
         /// The text of the library prompt a stored choice stands for, with its
         /// language variables filled in; null for the built-in instructions alone.
         /// One rule for the pane's runs and for Alt+T without the pane.
         /// </summary>
-        private static string PromptContentFor(PromptLibrary library, string stored, bool proofread,
+        private static string PromptContentFor(PromptLibrary library, string stored, BatchMode mode,
             string sourceLang, string targetLang)
         {
             if (library == null) return null;
             // A prompt never chosen is the mode's shipped default; "built-in only"
             // is none (Core/BatchPromptChoice).
-            var selectedPath = BatchPromptChoice.Effective(stored, proofread, library.GetAllPrompts());
+            var selectedPath = BatchPromptChoice.Effective(stored, mode, library.GetAllPrompts());
             if (string.IsNullOrEmpty(selectedPath))
                 return null;
 
@@ -11472,11 +11473,11 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 // Resolve custom prompt from library selection
                 var selectedPromptPath = batchControl.GetSelectedPromptPath();
-                var proofreadRun = batchControl.CurrentMode == BatchMode.Proofread;
-                aiSettings.SetBatchPrompt(proofreadRun, selectedPromptPath);
+                var runMode = batchControl.CurrentMode;
+                aiSettings.SetBatchPrompt(runMode, selectedPromptPath);
                 SettingsService.Save();
 
-                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, proofreadRun);
+                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, runMode);
                 var customSystemPrompt = aiSettings.CustomSystemPrompt;
 
                 // Collect document context for AI document type analysis
@@ -12223,13 +12224,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 // Persist the prompt dropdown selection before resolving
                 var selectedPromptPath = batchControl.GetSelectedPromptPath();
-                var proofreadRun = batchControl.CurrentMode == BatchMode.Proofread;
+                var runMode = batchControl.CurrentMode;
                 if (aiSettings != null)
-                    aiSettings.SetBatchPrompt(proofreadRun, selectedPromptPath);
+                    aiSettings.SetBatchPrompt(runMode, selectedPromptPath);
                 SettingsService.Save();
 
                 // Resolve custom prompt
-                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, proofreadRun);
+                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, runMode);
                 var customSystemPrompt = aiSettings?.CustomSystemPrompt;
 
                 var includeTermMeta = aiSettings?.IncludeTermMetadata ?? true;
@@ -13833,12 +13834,12 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 }
 
                 var selectedPromptPath = batchControl.GetSelectedPromptPath();
-                var proofreadRun = batchControl.CurrentMode == BatchMode.Proofread;
+                var runMode = batchControl.CurrentMode;
                 if (aiSettings != null)
-                    aiSettings.SetBatchPrompt(proofreadRun, selectedPromptPath);
+                    aiSettings.SetBatchPrompt(runMode, selectedPromptPath);
                 SettingsService.Save();
 
-                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, proofreadRun);
+                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, runMode);
                 var customSystemPrompt = aiSettings?.CustomSystemPrompt;
 
                 var includeTermMeta = aiSettings?.IncludeTermMetadata ?? true;
@@ -14438,11 +14439,11 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 // Resolve custom prompt from library selection
                 var selectedPromptPath = batchControl.GetSelectedPromptPath();
-                var proofreadRun = batchControl.CurrentMode == BatchMode.Proofread;
-                aiSettings.SetBatchPrompt(proofreadRun, selectedPromptPath);
+                var runMode = batchControl.CurrentMode;
+                aiSettings.SetBatchPrompt(runMode, selectedPromptPath);
                 SettingsService.Save();
 
-                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, proofreadRun);
+                var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, runMode);
 
                 // Collect FULL bilingual document context (source + target for every
                 // segment in the document, no truncation). The proofreader needs both
@@ -16614,10 +16615,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         try { ps = Settings.ProjectSettings.Load(projectPath); }
                         catch { }
                     }
-                    BatchPromptChoice.Stored(aiSettings, ps, false, out var storedPrompt, out _);
+                    BatchPromptChoice.Stored(aiSettings, ps, BatchMode.Translate, out var storedPrompt, out _);
                     customPromptContent = PromptContentFor(
                         TermLensEditorViewPart.GetPromptLibrary() ?? new PromptLibrary(),
-                        storedPrompt, false, sourceLang, targetLang);
+                        storedPrompt, BatchMode.Translate, sourceLang, targetLang);
                 }
                 catch (Exception ex)
                 {

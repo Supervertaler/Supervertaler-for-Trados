@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
+using Supervertaler.Trados.Models;
 using System.Runtime.Serialization.Json;
 using Supervertaler.Trados.Core;
 
@@ -186,12 +187,21 @@ namespace Supervertaler.Trados.Settings
         [DataMember(Name = "selectedProofreadPromptPath")]
         public string SelectedProofreadPromptPath { get; set; } = "";
 
-        public string GetBatchPrompt(bool proofread) =>
-            (proofread ? SelectedProofreadPromptPath : SelectedPromptPath) ?? "";
+        /// <summary>The Revise prompt, kept apart from the other two for the same
+        /// reason: a Revise prompt describes one change, and must never become the
+        /// translation or proofreading prompt by being chosen in another mode.</summary>
+        [DataMember(Name = "selectedRevisePromptPath")]
+        public string SelectedRevisePromptPath { get; set; } = "";
 
-        public void SetBatchPrompt(bool proofread, string path)
+        public string GetBatchPrompt(BatchMode mode) =>
+            (mode == BatchMode.Proofread ? SelectedProofreadPromptPath
+                : mode == BatchMode.Revise ? SelectedRevisePromptPath
+                : SelectedPromptPath) ?? "";
+
+        public void SetBatchPrompt(BatchMode mode, string path)
         {
-            if (proofread) SelectedProofreadPromptPath = path ?? "";
+            if (mode == BatchMode.Proofread) SelectedProofreadPromptPath = path ?? "";
+            else if (mode == BatchMode.Revise) SelectedRevisePromptPath = path ?? "";
             else SelectedPromptPath = path ?? "";
         }
 

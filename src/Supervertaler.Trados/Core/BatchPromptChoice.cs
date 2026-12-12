@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Supervertaler.Core;
+using Supervertaler.Trados.Models;
 using Supervertaler.Trados.Settings;
 
 namespace Supervertaler.Trados.Core
@@ -42,14 +43,25 @@ namespace Supervertaler.Trados.Core
         /// definitions), used when no prompt was ever chosen for the mode.</summary>
         public const string DefaultTranslationPromptName = "Default Translation Prompt";
         public const string DefaultProofreadingPromptName = "Default Proofreading Prompt";
+        public const string DefaultRevisePromptName = PromptLibrary.DefaultRevisePromptName;
+
+        /// <summary>The mode for a caller that knows only the two it was written
+        /// for (the MCP set_active_prompt / get_active_prompt kinds).</summary>
+        public static BatchMode ModeOf(bool proofread) => proofread ? BatchMode.Proofread : BatchMode.Translate;
+
+        /// <summary>The prompt library folder whose prompts the mode lists.</summary>
+        public static string CategoryOf(BatchMode mode) =>
+            mode == BatchMode.Proofread ? "Proofread" : mode == BatchMode.Revise ? "Revise" : "Translate";
 
         /// <summary>The mode's shipped default prompt's relative path in
         /// <paramref name="prompts"/>, or null when the library has none: the
         /// shipped copy (IsDefault), not a clone that kept its name.</summary>
-        public static string DefaultPath(IEnumerable<PromptTemplate> prompts, bool proofread)
+        public static string DefaultPath(IEnumerable<PromptTemplate> prompts, BatchMode mode)
         {
-            var name = proofread ? DefaultProofreadingPromptName : DefaultTranslationPromptName;
-            var category = proofread ? "Proofread" : "Translate";
+            var name = mode == BatchMode.Proofread ? DefaultProofreadingPromptName
+                : mode == BatchMode.Revise ? DefaultRevisePromptName
+                : DefaultTranslationPromptName;
+            var category = CategoryOf(mode);
             return prompts?
                 .FirstOrDefault(p => p != null && p.IsDefault
                     && string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)
@@ -59,13 +71,14 @@ namespace Supervertaler.Trados.Core
 
         /// <summary>
         /// The library prompt a run in this mode uses for <paramref name="stored"/>,
-        /// or null for the built-in instructions alone.
+        /// or null for the built-in instructions alone. Revise has no built-in
+        /// task, so a run there with null is refused before anything is sent.
         /// </summary>
-        public static string Effective(string stored, bool proofread, IEnumerable<PromptTemplate> prompts)
+        public static string Effective(string stored, BatchMode mode, IEnumerable<PromptTemplate> prompts)
         {
             if (stored == BuiltInOnly) return null;
             if (!string.IsNullOrEmpty(stored)) return stored;
-            return DefaultPath(prompts, proofread);
+            return DefaultPath(prompts, mode);
         }
 
         /// <summary>
@@ -77,12 +90,13 @@ namespace Supervertaler.Trados.Core
         /// put the stored prompt or the default back (reported by a user).
         /// <paramref name="path"/> is <see cref="BuiltInOnly"/> for the first item.
         /// </summary>
-        public static void Remember(AiSettings ai, ProjectSettings project, bool proofread, string path)
+        public static void Remember(AiSettings ai, ProjectSettings project, BatchMode mode, string path)
         {
             path = path ?? "";
-            ai?.SetBatchPrompt(proofread, path);
+            ai?.SetBatchPrompt(mode, path);
             if (project == null) return;
-            if (proofread) project.ActiveProofreadPromptPath = path;
+            if (mode == BatchMode.Proofread) project.ActiveProofreadPromptPath = path;
+            else if (mode == BatchMode.Revise) project.ActiveRevisePromptPath = path;
             else project.ActivePromptPath = path;
         }
 
@@ -91,12 +105,12 @@ namespace Supervertaler.Trados.Core
         /// for the mode when it has one (also the ticked, "active" one), else the
         /// global choice. Every rebuild of the list goes through here.
         /// </summary>
-        public static void Stored(AiSettings ai, ProjectSettings project, bool proofread,
+        public static void Stored(AiSettings ai, ProjectSettings project, BatchMode mode,
                                   out string selected, out string active)
         {
-            selected = ai?.GetBatchPrompt(proofread) ?? "";
+            selected = ai?.GetBatchPrompt(mode) ?? "";
             active = null;
-            var own = project?.GetBatchPrompt(proofread);
+            var own = project?.GetBatchPrompt(mode);
             if (!string.IsNullOrEmpty(own))
             {
                 active = own;

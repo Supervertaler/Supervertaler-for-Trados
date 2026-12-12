@@ -932,6 +932,8 @@ namespace Supervertaler.Trados.Settings
                 AiSettings.SelectedPromptPath = ps.ActivePromptPath;
             if (AiSettings != null && !string.IsNullOrEmpty(ps.ActiveProofreadPromptPath))
                 AiSettings.SelectedProofreadPromptPath = ps.ActiveProofreadPromptPath;
+            if (AiSettings != null && !string.IsNullOrEmpty(ps.ActiveRevisePromptPath))
+                AiSettings.SelectedRevisePromptPath = ps.ActiveRevisePromptPath;
         }
 
         /// <summary>
@@ -1025,6 +1027,7 @@ namespace Supervertaler.Trados.Settings
                 AiTermbaseIdsInitialized = true,
                 ActivePromptPath = AiSettings?.SelectedPromptPath ?? "",
                 ActiveProofreadPromptPath = AiSettings?.SelectedProofreadPromptPath ?? "",
+                ActiveRevisePromptPath = AiSettings?.SelectedRevisePromptPath ?? "",
 
                 // Carried forward, not derived — and every per-job field added
                 // here in future must be too.

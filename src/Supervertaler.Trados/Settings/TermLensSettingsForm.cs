@@ -1515,6 +1515,7 @@ namespace Supervertaler.Trados.Settings
             // Prompts – pass per-project active prompt if available
             string projectActivePrompt = null;
             string projectActiveProofreadPrompt = null;
+            string projectActiveRevisePrompt = null;
             var projPath = TermLensEditorViewPart.GetCurrentProjectPath();
             if (!string.IsNullOrEmpty(projPath))
             {
@@ -1523,8 +1524,11 @@ namespace Supervertaler.Trados.Settings
                     projectActivePrompt = ps.ActivePromptPath;
                 if (ps != null && !string.IsNullOrEmpty(ps.ActiveProofreadPromptPath))
                     projectActiveProofreadPrompt = ps.ActiveProofreadPromptPath;
+                if (ps != null && !string.IsNullOrEmpty(ps.ActiveRevisePromptPath))
+                    projectActiveRevisePrompt = ps.ActiveRevisePromptPath;
             }
-            _promptManagerPanel.PopulateFromSettings(_settings.AiSettings, _promptLibrary, projectActivePrompt, projectActiveProofreadPrompt);
+            _promptManagerPanel.PopulateFromSettings(_settings.AiSettings, _promptLibrary, projectActivePrompt,
+                projectActiveProofreadPrompt, projectActiveRevisePrompt);
         }
 
         private void OnBrowseClick(object sender, EventArgs e)

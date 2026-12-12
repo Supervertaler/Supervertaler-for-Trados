@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.Serialization;
+using Supervertaler.Trados.Models;
 using System.Runtime.Serialization.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -138,8 +139,14 @@ namespace Supervertaler.Trados.Settings
         [DataMember(Name = "activeProofreadPromptPath")]
         public string ActiveProofreadPromptPath { get; set; } = "";
 
-        public string GetBatchPrompt(bool proofread) =>
-            (proofread ? ActiveProofreadPromptPath : ActivePromptPath) ?? "";
+        /// <summary>The Revise prompt for this project; empty means the default.</summary>
+        [DataMember(Name = "activeRevisePromptPath")]
+        public string ActiveRevisePromptPath { get; set; } = "";
+
+        public string GetBatchPrompt(BatchMode mode) =>
+            (mode == BatchMode.Proofread ? ActiveProofreadPromptPath
+                : mode == BatchMode.Revise ? ActiveRevisePromptPath
+                : ActivePromptPath) ?? "";
 
         // ─── Reference drawings ─────────────────────────────────────
 

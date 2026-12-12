@@ -100,8 +100,24 @@ namespace Supervertaler.Trados.Models
         /// a reader of the report needs to know that accuracy and terminology were
         /// not checked. False for a report saved before 18.20.201.</summary>
         public bool TargetOnly { get; set; }
+
+        /// <summary>A Revise run made this report: each card is a proposed
+        /// change to an existing translation rather than a finding, and the
+        /// Reports tab words it so. False for a proofread, and for any report
+        /// saved before Revise existed.</summary>
+        public bool Revise { get; set; }
+
+        /// <summary>Revise: the segments the run sent but got no answer for
+        /// (left out of the reply, in a reply that could not be read, or in a
+        /// request that failed), as their labels. They are neither unchanged
+        /// nor revised, and the tab says so rather than count them as
+        /// unchanged. Empty for a proofread.</summary>
+        public List<string> NotAnswered { get; set; } = new List<string>();
     }
 
-    public enum BatchMode { Translate, Proofread }
+    /// <summary>The three modes of the Batch Operations tab. Revise proposes
+    /// changes to existing translations from the chosen prompt; nothing is
+    /// written until the translator applies a proposal on the Reports tab.</summary>
+    public enum BatchMode { Translate, Proofread, Revise }
     public enum ProofreadScope { ConfirmedOnly, TranslatedAndConfirmed, AllSegments, Filtered, FilteredConfirmedOnly, DraftOnly }
 }

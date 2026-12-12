@@ -144,15 +144,15 @@ namespace Supervertaler.Trados
                 };
 
             var newPath = prompt.RelativePath;
-            var previousGlobal = _settings?.AiSettings?.GetBatchPrompt(proofread) ?? "";
+            var previousGlobal = _settings?.AiSettings?.GetBatchPrompt(BatchPromptChoice.ModeOf(proofread)) ?? "";
             try
             {
                 SettingsService.Update(s =>
                 {
                     if (s.AiSettings == null) s.AiSettings = new AiSettings();
-                    BatchPromptChoice.Remember(s.AiSettings, null, proofread, newPath);
+                    BatchPromptChoice.Remember(s.AiSettings, null, BatchPromptChoice.ModeOf(proofread), newPath);
                 });
-                BatchPromptChoice.Remember(null, ps, proofread, newPath);
+                BatchPromptChoice.Remember(null, ps, BatchPromptChoice.ModeOf(proofread), newPath);
                 ProjectSettings.Save(projectPath, ps);
             }
             catch (Exception ex)
@@ -172,7 +172,7 @@ namespace Supervertaler.Trados
 
             // Not reported as done until the file says so. ProjectSettings.Save
             // logs rather than throws on some failures.
-            var readBack = LoadProjectSettingsQuietly(projectPath)?.GetBatchPrompt(proofread);
+            var readBack = LoadProjectSettingsQuietly(projectPath)?.GetBatchPrompt(BatchPromptChoice.ModeOf(proofread));
             if (!string.Equals(readBack, newPath, StringComparison.Ordinal))
             {
                 RestoreGlobalPrompt(proofread, previousGlobal);
@@ -248,7 +248,7 @@ namespace Supervertaler.Trados
         private BridgeActivePromptSlot DescribeStored(ProjectSettings ps, bool proofread,
                                                       List<PromptTemplate> prompts)
         {
-            BatchPromptChoice.Stored(_settings?.AiSettings, ps, proofread, out var selected, out var active);
+            BatchPromptChoice.Stored(_settings?.AiSettings, ps, BatchPromptChoice.ModeOf(proofread), out var selected, out var active);
             return ActivePrompt.Describe(selected, active != null ? "project" : "global", proofread, prompts);
         }
 
@@ -265,7 +265,7 @@ namespace Supervertaler.Trados
         {
             try
             {
-                SettingsService.Update(s => s.AiSettings?.SetBatchPrompt(proofread, previous));
+                SettingsService.Update(s => s.AiSettings?.SetBatchPrompt(BatchPromptChoice.ModeOf(proofread), previous));
             }
             catch (Exception ex)
             {

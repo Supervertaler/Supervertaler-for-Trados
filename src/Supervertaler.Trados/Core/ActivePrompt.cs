@@ -48,7 +48,7 @@ namespace Supervertaler.Trados.Core
 
             if (stored.Length == 0)
             {
-                var fallback = BatchPromptChoice.DefaultPath(prompts, proofread);
+                var fallback = BatchPromptChoice.DefaultPath(prompts, BatchPromptChoice.ModeOf(proofread));
                 var def = Find(prompts, fallback);
                 // About the prompt the choice stands for: "exists: false" next to
                 // an empty path reads as "your prompt is missing", which it is not.

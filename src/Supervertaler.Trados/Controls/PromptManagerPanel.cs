@@ -86,17 +86,27 @@ namespace Supervertaler.Trados.Controls
         private const string AutoTaggerTag = "__AUTOTAGGER__";
         private string _activePromptPath; // per-project active prompt relative path
         private string _activeProofreadPromptPath; // the same, for the Proofread category
+        private string _activeRevisePromptPath; // the same, for the Revise category
 
-        private bool IsProofread(PromptTemplate prompt) =>
-            prompt != null && BatchTranslateControl.CategoryBelongsTo(prompt.Category, "Proofread");
+        private static BatchMode ModeOf(PromptTemplate prompt) =>
+            prompt == null ? BatchMode.Translate
+            : BatchTranslateControl.CategoryBelongsTo(prompt.Category, "Proofread") ? BatchMode.Proofread
+            : BatchTranslateControl.CategoryBelongsTo(prompt.Category, "Revise") ? BatchMode.Revise
+            : BatchMode.Translate;
+
+        private bool IsProofread(PromptTemplate prompt) => ModeOf(prompt) == BatchMode.Proofread;
 
         /// <summary>The prompt a run in <paramref name="prompt"/>'s mode uses, as
         /// the batch dropdown resolves it: a prompt never chosen is the mode's
         /// shipped default (Core/BatchPromptChoice), so that is the one ticked.</summary>
-        private string ActiveFor(PromptTemplate prompt) =>
-            IsProofread(prompt)
-                ? BatchPromptChoice.Effective(_activeProofreadPromptPath, true, _library?.GetAllPrompts())
-                : BatchPromptChoice.Effective(_activePromptPath, false, _library?.GetAllPrompts());
+        private string ActiveFor(PromptTemplate prompt)
+        {
+            var mode = ModeOf(prompt);
+            var stored = mode == BatchMode.Proofread ? _activeProofreadPromptPath
+                : mode == BatchMode.Revise ? _activeRevisePromptPath
+                : _activePromptPath;
+            return BatchPromptChoice.Effective(stored, mode, _library?.GetAllPrompts());
+        }
 
         // ─── SuperMemory (read-only) ─────────────────────────────
         // A distinct Tag TYPE, not a string: OnTreeAfterSelect treats any string
@@ -1149,7 +1159,7 @@ namespace Supervertaler.Trados.Controls
         /// Populates the panel from current settings and prompt library.
         /// </summary>
         public void PopulateFromSettings(AiSettings settings, PromptLibrary library, string projectActivePromptPath = null,
-            string projectActiveProofreadPromptPath = null)
+            string projectActiveProofreadPromptPath = null, string projectActiveRevisePromptPath = null)
         {
             _library = library ?? new PromptLibrary();
             _aiSettings = settings;
@@ -1163,6 +1173,9 @@ namespace Supervertaler.Trados.Controls
             _activeProofreadPromptPath = !string.IsNullOrEmpty(projectActiveProofreadPromptPath)
                 ? projectActiveProofreadPromptPath
                 : settings?.SelectedProofreadPromptPath ?? "";
+            _activeRevisePromptPath = !string.IsNullOrEmpty(projectActiveRevisePromptPath)
+                ? projectActiveRevisePromptPath
+                : settings?.SelectedRevisePromptPath ?? "";
 
             // Build shortcut assignments from settings
             _shortcutAssignments = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -1200,6 +1213,7 @@ namespace Supervertaler.Trados.Controls
             settings.AutoTaggerInstruction = _autoTaggerInstruction;
             settings.SelectedPromptPath = _activePromptPath ?? "";
             settings.SelectedProofreadPromptPath = _activeProofreadPromptPath ?? "";
+            settings.SelectedRevisePromptPath = _activeRevisePromptPath ?? "";
 
             // Save shortcut slot assignments from _shortcutAssignments
             var slots = new Dictionary<string, string>();
@@ -2854,8 +2868,9 @@ namespace Supervertaler.Trados.Controls
             if (prompt == null) return;
 
             // Toggle within the prompt's own mode: a Proofread prompt is the
-            // active proofreading prompt, anything else the translation one.
-            var proofread = IsProofread(prompt);
+            // active proofreading prompt, a Revise prompt the Revise one,
+            // anything else the translation one.
+            var mode = ModeOf(prompt);
             var current = ActiveFor(prompt);
             // Turning off the active prompt means the built-in instructions alone,
             // stored as such: "" would bring the mode's default prompt back, so
@@ -2863,7 +2878,9 @@ namespace Supervertaler.Trados.Controls
             var next = !string.IsNullOrEmpty(current)
                 && PromptPaths.Match(prompt.RelativePath, current) /* marker-tolerant, #100 */
                 ? BatchPromptChoice.BuiltInOnly : prompt.RelativePath;
-            if (proofread) _activeProofreadPromptPath = next; else _activePromptPath = next;
+            if (mode == BatchMode.Proofread) _activeProofreadPromptPath = next;
+            else if (mode == BatchMode.Revise) _activeRevisePromptPath = next;
+            else _activePromptPath = next;
 
             RefreshTree();
             ActivePromptChanged?.Invoke(this, next ?? "");

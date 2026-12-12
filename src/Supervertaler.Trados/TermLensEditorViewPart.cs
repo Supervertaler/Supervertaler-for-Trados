@@ -1689,13 +1689,13 @@ namespace Supervertaler.Trados
             try
             {
                 if (_settings.AiSettings == null) return;
-                foreach (var proofread in new[] { false, true })
+                foreach (var mode in new[] { BatchMode.Translate, BatchMode.Proofread, BatchMode.Revise })
                 {
-                    var wanted = ps?.GetBatchPrompt(proofread) ?? "";
-                    var current = _settings.AiSettings.GetBatchPrompt(proofread);
+                    var wanted = ps?.GetBatchPrompt(mode) ?? "";
+                    var current = _settings.AiSettings.GetBatchPrompt(mode);
                     if (string.Equals(current, wanted, StringComparison.Ordinal)) continue;
-                    _settings.AiSettings.SetBatchPrompt(proofread, wanted);
-                    DiagnosticLog.Log("Prompt", "project " + (projectName ?? "?") + ": " + (proofread ? "proofread" : "translate")
+                    _settings.AiSettings.SetBatchPrompt(mode, wanted);
+                    DiagnosticLog.Log("Prompt", "project " + (projectName ?? "?") + ": " + mode.ToString().ToLowerInvariant()
                         + " prompt '" + current + "' -> '" + (wanted.Length > 0 ? wanted : "(default)") + "'"
                         + (wanted.Length > 0 ? "" : " (none recorded for this project; the previous project's is not carried over)"));
                 }

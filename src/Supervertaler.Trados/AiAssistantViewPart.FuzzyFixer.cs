@@ -325,10 +325,10 @@ namespace Supervertaler.Trados
                     try { ps = Settings.ProjectSettings.Load(projectPath); }
                     catch { }
                 }
-                BatchPromptChoice.Stored(ai, ps, false, out var storedPrompt, out _);
+                BatchPromptChoice.Stored(ai, ps, Models.BatchMode.Translate, out var storedPrompt, out _);
                 customPrompt = PromptContentFor(
                     TermLensEditorViewPart.GetPromptLibrary() ?? new PromptLibrary(),
-                    storedPrompt, false, sourceLang, targetLang);
+                    storedPrompt, Models.BatchMode.Translate, sourceLang, targetLang);
             }
             catch (Exception ex)
             {
