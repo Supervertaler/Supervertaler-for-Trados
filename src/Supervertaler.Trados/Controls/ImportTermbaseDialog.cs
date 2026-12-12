@@ -99,120 +99,124 @@ namespace Supervertaler.Trados.Controls
             return new List<TermbaseInfo>();
         }
 
+        // One TableLayoutPanel, every row and control sized by its own text, so the
+        // dialog lays itself out at any display scaling (213: until then every
+        // control sat at a pixel position worked out for 100%, and at 150% the rows
+        // ran into each other and Import and Cancel were cut off).
         private void BuildUi()
         {
             Icon = IconHelper.AppIcon;
-            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleMode = AutoScaleMode.None;
             Text = "Import termbase";
             Font = new Font("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(640, 600);
             BackColor = Color.White;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
             Color labelColor = Color.FromArgb(80, 80, 80);
-            int margin = 16;
-            int width = ClientSize.Width - margin * 2;
-            int y = margin;
+            // The content's width at 100%, scaled to the display; everything wraps inside it.
+            int width = DialogScale.Pixels(608);
 
-            var lblHeader = new Label
+            var root = new TableLayoutPanel
+            {
+                ColumnCount = 2,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(DialogScale.Pixels(16)),
+                GrowStyle = TableLayoutPanelGrowStyle.AddRows
+            };
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, width / 2));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, width - width / 2));
+            void Full(Control c) { root.Controls.Add(c); root.SetColumnSpan(c, 2); }
+            Label Caption(string text, int top) => new Label { Text = text, AutoSize = true, ForeColor = labelColor, Margin = new Padding(0, DialogScale.Pixels(top), 0, DialogScale.Pixels(3)) };
+
+            Full(new Label
             {
                 Text = $"Source: {_tb.Name}  ({_tb.Format.ToUpperInvariant()}) – "
                      + $"{_tb.ConceptCount} entries, {_tb.Languages.Count} languages",
-                Location = new Point(margin, y),
                 AutoSize = true,
                 MaximumSize = new Size(width, 0),
                 Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(40, 40, 40)
-            };
-            Controls.Add(lblHeader);
-            y += 30;
+                ForeColor = Color.FromArgb(40, 40, 40),
+                Margin = new Padding(0, 0, 0, DialogScale.Pixels(8))
+            });
 
             // ---- Languages (auto-detected from the file) ----
-            int half = (width - 8) / 2;
-            Controls.Add(new Label { Text = "Store as source:", Location = new Point(margin, y), AutoSize = true, ForeColor = labelColor });
-            Controls.Add(new Label { Text = "Store as target:", Location = new Point(margin + half + 8, y), AutoSize = true, ForeColor = labelColor });
-            y += 20;
-
-            _cboSource = new ComboBox { Location = new Point(margin, y), Width = half, DropDownStyle = ComboBoxStyle.DropDownList };
-            _cboTarget = new ComboBox { Location = new Point(margin + half + 8, y), Width = half, DropDownStyle = ComboBoxStyle.DropDownList };
+            root.Controls.Add(Caption("Store as source:", 0));
+            root.Controls.Add(Caption("Store as target:", 0));
+            _cboSource = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
+            _cboTarget = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
             _cboSource.SelectedIndexChanged += (s, e) => { UpdateCodeLabels(); UpdateExample(); UpdatePreview(); };
             _cboTarget.SelectedIndexChanged += (s, e) => { UpdateCodeLabels(); UpdateExample(); UpdatePreview(); };
-            Controls.Add(_cboSource);
-            Controls.Add(_cboTarget);
-            y += 26;
+            root.Controls.Add(_cboSource);
+            root.Controls.Add(_cboTarget);
 
-            _lblSourceCode = new Label { Location = new Point(margin, y), AutoSize = true, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f) };
-            _lblTargetCode = new Label { Location = new Point(margin + half + 8, y), AutoSize = true, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f) };
-            Controls.Add(_lblSourceCode);
-            Controls.Add(_lblTargetCode);
-            y += 22;
+            _lblSourceCode = new Label { AutoSize = true, MaximumSize = new Size(width / 2, 0), ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, DialogScale.Pixels(2), 0, 0) };
+            _lblTargetCode = new Label { AutoSize = true, MaximumSize = new Size(width - width / 2, 0), ForeColor = Color.Gray, Font = new Font("Segoe UI", 8f), Margin = new Padding(0, DialogScale.Pixels(2), 0, 0) };
+            root.Controls.Add(_lblSourceCode);
+            root.Controls.Add(_lblTargetCode);
 
             // Example row so the user can confirm which side is which language.
-            // AutoSize (single line) so descenders aren't clipped at higher DPI scaling.
             _lblExample = new Label
             {
-                Location = new Point(margin, y),
                 AutoSize = true,
+                MaximumSize = new Size(width, 0),
                 ForeColor = Color.FromArgb(50, 90, 50),
-                Font = new Font("Segoe UI", 8.5f)
+                Font = new Font("Segoe UI", 8.5f),
+                Margin = new Padding(0, DialogScale.Pixels(6), 0, 0)
             };
-            Controls.Add(_lblExample);
-            y += 26;
+            Full(_lblExample);
 
-            // AutoSize + MaximumSize wraps at the dialog width and grows to fit, so the
-            // note is never clipped regardless of display scaling.
-            var lblMatchNote = new Label
+            Full(new Label
             {
                 Text = "Matching works in both directions automatically – this only sets how "
                      + "entries are stored and displayed.",
-                Location = new Point(margin, y),
                 AutoSize = true,
                 MaximumSize = new Size(width, 0),
                 ForeColor = Color.Gray,
-                Font = new Font("Segoe UI", 8f)
-            };
-            Controls.Add(lblMatchNote);
-            y += lblMatchNote.Height + 10;
+                Font = new Font("Segoe UI", 8f),
+                Margin = new Padding(0, DialogScale.Pixels(4), 0, 0)
+            });
 
             // ---- Destination ----
-            Controls.Add(new Label { Text = "Destination termbase:", Location = new Point(margin, y), AutoSize = true, ForeColor = labelColor });
-            y += 22;
-
-            _rdoNew = new RadioButton { Text = "Create new:", Location = new Point(margin, y), AutoSize = true, Checked = true };
-            _txtNewName = new TextBox { Location = new Point(margin + 110, y - 2), Width = width - 110, Text = UniqueName(_tb.Name), BackColor = Color.FromArgb(250, 250, 250) };
+            Full(Caption("Destination termbase:", 12));
+            var dest = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, Margin = new Padding(0) };
+            dest.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            dest.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            _rdoNew = new RadioButton { Text = "Create new:", AutoSize = true, Checked = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
+            _txtNewName = new TextBox { Dock = DockStyle.Fill, Text = UniqueName(_tb.Name), BackColor = Color.FromArgb(250, 250, 250), Margin = new Padding(0, DialogScale.Pixels(2), 0, DialogScale.Pixels(2)) };
             _rdoNew.CheckedChanged += (s, e) => UpdateDestinationEnabled();
-            Controls.Add(_rdoNew);
-            Controls.Add(_txtNewName);
-            y += 28;
-
-            _rdoExisting = new RadioButton { Text = "Import into:", Location = new Point(margin, y), AutoSize = true, Enabled = _existing.Count > 0 };
-            _cboExisting = new ComboBox { Location = new Point(margin + 110, y - 2), Width = width - 110, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false };
+            _rdoExisting = new RadioButton { Text = "Import into:", AutoSize = true, Enabled = _existing.Count > 0, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
+            _cboExisting = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false, Margin = new Padding(0, DialogScale.Pixels(2), 0, DialogScale.Pixels(2)) };
             _rdoExisting.CheckedChanged += (s, e) => UpdateDestinationEnabled();
             foreach (var tbi in _existing)
                 _cboExisting.Items.Add($"{tbi.Name}  ({tbi.SourceLang} → {tbi.TargetLang})");
             if (_existing.Count > 0) _cboExisting.SelectedIndex = 0;
-            Controls.Add(_rdoExisting);
-            Controls.Add(_cboExisting);
-            y += 32;
+            dest.Controls.Add(_rdoNew);
+            dest.Controls.Add(_txtNewName);
+            dest.Controls.Add(_rdoExisting);
+            dest.Controls.Add(_cboExisting);
+            Full(dest);
 
             // ---- Field mapping ----
-            Controls.Add(new Label { Text = "Field mapping:", Location = new Point(margin, y), AutoSize = true, ForeColor = labelColor });
-            y += 20;
-
+            Full(Caption("Field mapping:", 12));
             _grid = new DataGridView
             {
-                Location = new Point(margin, y),
                 Width = width,
-                Height = 190,
+                Height = DialogScale.Pixels(190),
+                Margin = new Padding(0),
                 AllowUserToAddRows = false,
                 AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false,
                 RowHeadersVisible = false,
                 AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
                 ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+                // Rows as tall as their text: a fixed row height clips it at high scaling.
+                AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
                 SelectionMode = DataGridViewSelectionMode.CellSelect,
                 BackgroundColor = Color.White,
                 BorderStyle = BorderStyle.FixedSingle,
@@ -222,39 +226,30 @@ namespace Supervertaler.Trados.Controls
             // aren't clipped at higher DPI scaling.
             _grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(3, 4, 3, 4);
             _grid.DefaultCellStyle.Padding = new Padding(3, 2, 3, 2);
-            _grid.RowTemplate.Height = 26;
-            var colField = new DataGridViewTextBoxColumn { HeaderText = "MultiTerm field", ReadOnly = true, FillWeight = 30, MinimumWidth = 120 };
-            var colSample = new DataGridViewTextBoxColumn { HeaderText = "Example", ReadOnly = true, FillWeight = 38, MinimumWidth = 120 };
-            var colTarget = new DataGridViewComboBoxColumn { HeaderText = "Import as", FillWeight = 32, MinimumWidth = 150, FlatStyle = FlatStyle.Flat };
+            var colField = new DataGridViewTextBoxColumn { HeaderText = "MultiTerm field", ReadOnly = true, FillWeight = 30, MinimumWidth = DialogScale.Pixels(120) };
+            var colSample = new DataGridViewTextBoxColumn { HeaderText = "Example", ReadOnly = true, FillWeight = 38, MinimumWidth = DialogScale.Pixels(120) };
+            var colTarget = new DataGridViewComboBoxColumn { HeaderText = "Import as", FillWeight = 32, MinimumWidth = DialogScale.Pixels(150), FlatStyle = FlatStyle.Flat };
             foreach (var choice in TargetChoices) colTarget.Items.Add(choice.Label);
             _grid.Columns.AddRange(colField, colSample, colTarget);
-            Controls.Add(_grid);
-            y += 200;
+            Full(_grid);
 
-            _lblPreview = new Label { Location = new Point(margin, y), AutoSize = true, MaximumSize = new Size(width, 0), ForeColor = Color.FromArgb(60, 60, 60) };
-            Controls.Add(_lblPreview);
+            _lblPreview = new Label { AutoSize = true, MaximumSize = new Size(width, 0), ForeColor = Color.FromArgb(60, 60, 60), Margin = new Padding(0, DialogScale.Pixels(8), 0, 0) };
+            Full(_lblPreview);
 
             // ---- Buttons ----
-            _btnImport = new Button
-            {
-                Text = "Import",
-                Location = new Point(ClientSize.Width - 170, ClientSize.Height - 40),
-                Width = 75,
-                FlatStyle = FlatStyle.System
-            };
+            _btnImport = new Button { Text = "Import", AutoSize = true, FlatStyle = FlatStyle.System, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
             _btnImport.Click += OnImportClick;
-            var btnCancel = new Button
-            {
-                Text = "Cancel",
-                DialogResult = DialogResult.Cancel,
-                Location = new Point(ClientSize.Width - 88, ClientSize.Height - 40),
-                Width = 75,
-                FlatStyle = FlatStyle.System
-            };
-            Controls.Add(_btnImport);
-            Controls.Add(btnCancel);
+            var btnCancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.System, Margin = new Padding(0) };
+            // Buttons that size to their text keep at least the usual 75 x 23, scaled.
+            foreach (var b in new[] { _btnImport, btnCancel }) b.MinimumSize = new Size(DialogScale.Pixels(75), DialogScale.Pixels(23));
+            var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0, DialogScale.Pixels(16), 0, 0) };
+            buttons.Controls.Add(btnCancel);
+            buttons.Controls.Add(_btnImport);
+            Full(buttons);
             AcceptButton = _btnImport;
             CancelButton = btnCancel;
+
+            Controls.Add(root);
         }
 
         private void PopulateLanguages()

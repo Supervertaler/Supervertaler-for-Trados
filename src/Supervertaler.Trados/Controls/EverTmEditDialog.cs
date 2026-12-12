@@ -80,7 +80,7 @@ namespace Supervertaler.Trados.Controls
 
             var note = new Label
             {
-                Dock = DockStyle.Top, Height = 34, Padding = new Padding(12, 8, 12, 0), ForeColor = Color.FromArgb(70, 70, 70),
+                Dock = DockStyle.Top, Height = 48, Padding = new Padding(12, 8, 12, 0), ForeColor = Color.FromArgb(70, 70, 70),
                 Text = "Changes EverTM only: never your Studio TMs or files. Every copy of this translation becomes the edited one, and the old text won't come back from an import. Several values: separate them with \";\".",
             };
             var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 44, ColumnCount = 3, Padding = new Padding(12, 6, 12, 8) };
@@ -100,6 +100,8 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(note);
             Controls.Add(bottom);
             Shown += (s, e) => { _target.Focus(); _target.SelectionStart = _target.TextLength; };
+            // The sizes above are at 100%; this scales them to the display.
+            Supervertaler.Trados.Core.DialogScale.Apply(this);
         }
 
         static string When(DateTime? utc, string user) =>

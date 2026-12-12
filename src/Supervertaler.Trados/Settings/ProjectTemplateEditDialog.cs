@@ -27,6 +27,9 @@ namespace Supervertaler.Trados.Settings
             Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, AllowUserToResizeRows = false,
             RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.CellSelect, BackgroundColor = SystemColors.Window,
             AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, EditMode = DataGridViewEditMode.EditOnEnter,
+            // Header and rows as tall as their text, at every display scaling.
+            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
+            AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells,
         };
         readonly string _path;
         readonly TemplateProfile _template;
@@ -103,6 +106,8 @@ namespace Supervertaler.Trados.Settings
             body.Controls.Add(note);
             body.Controls.Add(buttons);
             Controls.Add(body);
+            // The sizes above are at 100%; this scales them to the display.
+            DialogScale.Apply(this);
         }
 
         /// <summary>True once the template was saved.</summary>
