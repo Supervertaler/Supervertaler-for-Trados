@@ -19,6 +19,7 @@
 
 ### Fixed
 - **The "Signed Copy Available" and "Update Available" dialogues now fit their text and buttons at any display scaling.** At high Windows scaling (250% on a 4K laptop) the window stayed tiny, its text was cut off after one line and the buttons could not be seen.
+- **The Open folder... link for TMX backups can be seen and clicked again.** On the Batch Operations tab it was hidden behind "Auto-backup translations to TMX", at every display scaling. On the Import/Export tab, the Format label is no longer cut off at 125% and above, and on both tabs the Log label no longer runs into the log box.
 - **FigureLens now fills in "What the document says" when the captions open with "Fig. 1", "Fig. 2" and so on.** Every row of figures.md showed "–" for such captions. The captions are now also read from the source segments, so they come through even when the original document cannot be found, and figures.md says so plainly when the text describes none of the figures.
 
 ## [18.20.212 / 19.20.212] – 2026-12-10

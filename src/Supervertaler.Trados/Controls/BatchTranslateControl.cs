@@ -879,10 +879,25 @@ namespace Supervertaler.Trados.Controls
             y += Px(26);
 
             // ─── TMX Backup ──────────────────────────────────────
+            // The tick box and its "Open folder…" link share one row that lines
+            // them up itself. The link used to be placed at the tick box's Right
+            // before AutoSize had widened it, so it sat under the tick box's text,
+            // hidden and unclickable, at every scaling (#142).
+            var tmxRow = new FlowLayoutPanel
+            {
+                Location = new Point(leftMargin, y),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                WrapContents = false,
+                FlowDirection = FlowDirection.LeftToRight,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
             _chkTmxBackup = new CheckBox
             {
                 Text = "Auto-backup translations to TMX",
-                Location = new Point(leftMargin, y),
+                Margin = Padding.Empty,
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = Color.FromArgb(80, 80, 80),
@@ -894,21 +909,22 @@ namespace Supervertaler.Trados.Controls
                 "If Trados crashes mid-run, you can import the backup TMX into\r\n" +
                 "any TM and recover the completed translations.\r\n\r\n" +
                 "The file is also useful for populating TMs in other CAT tools.");
-            Controls.Add(_chkTmxBackup);
+            tmxRow.Controls.Add(_chkTmxBackup);
 
             _lnkOpenBackupFolder = new LinkLabel
             {
                 Text = "Open folder\u2026",
                 AutoSize = true,
                 Font = bodyFont,
-                LinkColor = Color.FromArgb(0, 102, 204)
+                LinkColor = Color.FromArgb(0, 102, 204),
+                Margin = new Padding(Px(8), Px(2), 0, 0)
             };
-            _lnkOpenBackupFolder.Location = new Point(_chkTmxBackup.Right + Px(8), y + Px(2));
             _lnkOpenBackupFolder.LinkClicked += (s, ev) =>
                 OpenBackupFolderRequested?.Invoke(this, EventArgs.Empty);
             tmxTip.SetToolTip(_lnkOpenBackupFolder,
                 "Opens the folder where backup TMX files are stored.");
-            Controls.Add(_lnkOpenBackupFolder);
+            tmxRow.Controls.Add(_lnkOpenBackupFolder);
+            Controls.Add(tmxRow);
             y += Px(24);
 
             // ─── Log ────────────────────────────────────────────
@@ -921,7 +937,9 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = labelColor
             };
             Controls.Add(_lblLog);
-            y += Px(18);
+            // From the label's own height: a fixed 18 px put the log box over the
+            // foot of "Log:" at 100% and 125% (#142).
+            y += _lblLog.PreferredHeight + Px(2);
 
             _txtLog = new TextBox
             {

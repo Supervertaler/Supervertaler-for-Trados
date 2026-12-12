@@ -198,8 +198,9 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "Format:",
                 Location = new Point(leftMargin, y + UiScale.Pixels(4)),
-                AutoSize = false,
-                Width = UiScale.Pixels(70),
+                // AutoSize: a fixed size kept the default 23 px height at every
+                // scaling and cut the word off from 125% up (#142).
+                AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
@@ -650,7 +651,9 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = labelColor
             };
             Controls.Add(_lblLog);
-            y += UiScale.Pixels(18);
+            // From the label's own height: a fixed 18 px put the log box over the
+            // foot of "Log:" at 100% and 125% (#142).
+            y += _lblLog.PreferredHeight + UiScale.Pixels(2);
 
             // Log textbox. Fixed minimum height instead of stretching to
             // fill the bottom — with the panel set to AutoScroll, anchoring
