@@ -7694,6 +7694,8 @@ namespace Supervertaler.Trados
             // wraps the whole body.
             SafeInvoke(async () =>
             {
+                string autoPromptLabel = null;
+                var handedToChat = false;
                 try
                 {
                 if (_activeDocument == null)
@@ -7761,6 +7763,14 @@ namespace Supervertaler.Trados
                     AddErrorMessage(keyProblem);
                     return;
                 }
+
+                // The chat's status bar names the chat's model, and AutoPrompt runs on
+                // its own (AI Settings > "AutoPrompt:"). Named here for the whole run;
+                // put back by the finally below if the run stops before it reaches the
+                // chat, and by SetThinking(false) when the chat request ends. Clipboard
+                // Mode calls no model, so the label stays as it is.
+                autoPromptLabel = clipboard ? null : AutoPromptModelLabel(model);
+                if (autoPromptLabel != null) _control.Value.ShowTaskModel(autoPromptLabel);
 
                 // Gather language pair
                 var sourceLang = GetDocumentSourceLanguage();
@@ -8060,8 +8070,17 @@ namespace Supervertaler.Trados
                 // large glossaries and TM pairs can exceed 16K tokens.
                 // showAsStatus: true → display as assistant-styled (gray) bubble since the
                 // user clicked a button, not typed this message themselves
-                _control.Value.SubmitMessage(metaPrompt, displayText, maxTokens: 32768, feature: PromptLogFeature.PromptGeneration,
+                // Named again: a chat answer that ended while the dialogs above were
+                // open put the chat's model back.
+                if (autoPromptLabel != null) _control.Value.ShowTaskModel(autoPromptLabel);
+                var sent = _control.Value.SubmitMessage(metaPrompt, displayText, maxTokens: 32768, feature: PromptLogFeature.PromptGeneration,
                     showAsStatus: true);
+                // From here the chat request owns the label (SetThinking(false) puts it
+                // back) - unless the request stopped before it began (no key, cost
+                // question declined), in which case the chat is not thinking.
+                handedToChat = sent && _control.Value.IsThinking;
+                if (!sent)
+                    AddErrorMessage("The chat is still answering. Wait for it to finish (or click Stop), then run AutoPrompt again.");
                 }
                 catch (Exception ex)
                 {
@@ -8069,8 +8088,21 @@ namespace Supervertaler.Trados
                     try { Core.DiagnosticLog.WriteAlways("AutoPrompt", "Generation failed: " + ex); } catch { }
                     AddErrorMessage("Prompt generation failed: " + ex.Message);
                 }
+                finally
+                {
+                    // Every way out before the chat took over: an error return, a
+                    // cancelled dialog, an exception, Clipboard Mode.
+                    if (autoPromptLabel != null && !handedToChat)
+                    {
+                        try { _control.Value.ClearTaskModel(); } catch { /* panel gone */ }
+                    }
+                }
             });
         }
+
+        /// <summary>The chat status bar's text while AutoPrompt runs.</summary>
+        internal static string AutoPromptModelLabel(string model) =>
+            string.IsNullOrWhiteSpace(model) ? null : "AutoPrompt: " + model.Trim();
 
         /// <summary>
         /// Collects source/target pairs from human-confirmed segments to use as

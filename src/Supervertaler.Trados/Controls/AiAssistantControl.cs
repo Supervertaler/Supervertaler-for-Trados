@@ -1990,6 +1990,11 @@ namespace Supervertaler.Trados.Controls
 
         public void SetThinking(bool isThinking)
         {
+            // Every chat request ends here (answer, error, Stop, a declined cost
+            // question), so this is where a task's model label goes back to the
+            // chat's own.
+            if (!isThinking) ClearTaskModel();
+
             // Idempotent: if we are already in the requested state, just
             // make sure the button/input state is consistent and return
             // without touching the thinking bubble. Without this guard,
@@ -2151,9 +2156,44 @@ namespace Supervertaler.Trados.Controls
             _currentProvider = provider;
             _currentModel = model;
             RefreshPdfChips();
-            _lblStatus.Text = !string.IsNullOrEmpty(provider) && !string.IsNullOrEmpty(model)
-                ? $"{provider} / {model}"
-                : "";
+            RefreshStatusLabel();
+        }
+
+        // A task that runs on a model of its own (AutoPrompt: AI Settings >
+        // "AutoPrompt:") names that model in the status bar while it runs. The
+        // chat's own provider and model stay in _currentProvider/_currentModel,
+        // so a settings change meanwhile is shown once the task is over.
+        private string _taskModelText;
+
+        /// <summary>Shows <paramref name="text"/> in the status bar instead of the
+        /// chat's model until <see cref="ClearTaskModel"/> or the end of the chat
+        /// request (<see cref="SetThinking(bool)"/> false).</summary>
+        public void ShowTaskModel(string text)
+        {
+            _taskModelText = string.IsNullOrEmpty(text) ? null : text;
+            RefreshStatusLabel();
+        }
+
+        /// <summary>Puts the chat's own provider and model back in the status bar.</summary>
+        public void ClearTaskModel()
+        {
+            if (_taskModelText == null) return;
+            _taskModelText = null;
+            RefreshStatusLabel();
+        }
+
+        /// <summary>What the status bar shows now (for tests).</summary>
+        internal string StatusLabelText => _lblStatus.Text;
+
+        /// <summary>True while a chat request is running.</summary>
+        public bool IsThinking => _isThinking;
+
+        private void RefreshStatusLabel()
+        {
+            _lblStatus.Text = _taskModelText
+                ?? (!string.IsNullOrEmpty(_currentProvider) && !string.IsNullOrEmpty(_currentModel)
+                    ? $"{_currentProvider} / {_currentModel}"
+                    : "");
         }
 
         /// <summary>
@@ -2210,11 +2250,13 @@ namespace Supervertaler.Trados.Controls
         /// sent to the AI. Use this when <paramref name="text"/> contains a large {{PROJECT}}
         /// expansion that would clutter the chat history.
         /// </summary>
-        public void SubmitMessage(string text, string displayText, string promptName = null,
+        /// Returns false when nothing was sent because a request is already running
+        /// or the text is empty.
+        public bool SubmitMessage(string text, string displayText, string promptName = null,
             int? maxTokens = null, bool showAsStatus = false, Supervertaler.Core.Models.PromptLogFeature? feature = null)
         {
-            if (_isThinking) return;
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (_isThinking) return false;
+            if (string.IsNullOrWhiteSpace(text)) return false;
 
             // Switch to the Chat tab so the response is visible
             _tabControl.SelectedIndex = 0;
@@ -2226,6 +2268,7 @@ namespace Supervertaler.Trados.Controls
             _pendingFeature = feature;
             _txtInput.Text = text;
             DoSend();
+            return true;
         }
 
         /// <summary>
