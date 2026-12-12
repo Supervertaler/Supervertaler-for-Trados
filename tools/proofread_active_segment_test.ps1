@@ -792,10 +792,10 @@ public static class ProofreadSegmentTest
         var terms = new List<TermEntry>();
         var term = new TermEntry(); term.SourceTerm = "valve"; term.TargetTerm = "klep"; terms.Add(term);
         var term2 = new TermEntry(); term2.SourceTerm = "tap"; term2.TargetTerm = "tapkraan"; term2.Forbidden = true; terms.Add(term2);
-        var termBlock = (string)Call(Prompt, "TermbaseBlock", terms, true);
+        var termBlock = (string)Call(Prompt, "TermbaseBlock", terms, true, null);
         Check(termBlock.StartsWith("# TERMBASE") && termBlock.Contains("- valve") && termBlock.Contains("klep") && termBlock.Contains("DO NOT USE: tapkraan"),
             "A the termbase section on its own");
-        Check(Call(Prompt, "TermbaseBlock", new List<TermEntry>(), true) == null && Call(Prompt, "TermbaseBlock", null, true) == null,
+        Check(Call(Prompt, "TermbaseBlock", new List<TermEntry>(), true, null) == null && Call(Prompt, "TermbaseBlock", null, true, null) == null,
             "A no terms: no termbase section");
         var sysWith = (string)Call(Prompt, "BuildSystemPrompt", "English", "Dutch", terms, OwnPrompt, null, true, Bank, false);
         var sysWithout = (string)Call(Prompt, "BuildSystemPrompt", "English", "Dutch", new List<TermEntry>(), OwnPrompt, null, true, Bank, false);

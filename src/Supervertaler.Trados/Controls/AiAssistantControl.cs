@@ -886,6 +886,11 @@ namespace Supervertaler.Trados.Controls
                         topic = HelpSystem.Topics.AiProofreader;
                         label = "AI Proofreader Help";
                     }
+                    else if (_batchTranslateControl.CurrentMode == BatchMode.Revise)
+                    {
+                        topic = HelpSystem.Topics.Revise;
+                        label = "Revise Help";
+                    }
                     else
                     {
                         topic = HelpSystem.Topics.BatchTranslate;
@@ -948,7 +953,9 @@ namespace Supervertaler.Trados.Controls
                                 ? HelpSystem.Topics.ClipboardMode
                                 : _batchTranslateControl.CurrentMode == BatchMode.Proofread
                                     ? HelpSystem.Topics.AiProofreader
-                                    : HelpSystem.Topics.BatchTranslate; break;
+                                    : _batchTranslateControl.CurrentMode == BatchMode.Revise
+                                        ? HelpSystem.Topics.Revise
+                                        : HelpSystem.Topics.BatchTranslate; break;
                     case 2: topic = HelpSystem.Topics.ImportExport; break;
                     case 3: topic = HelpSystem.Topics.Reports; break;
                     case 4: topic = HelpSystem.Topics.SuperSearch; break;

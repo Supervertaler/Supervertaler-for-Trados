@@ -92,16 +92,16 @@ public static class BatchPromptPickTest {
     // BatchPromptChoice is internal: reached by reflection, the code under test unchanged.
     static Type Choice;
     static void Remember(AiSettings ai, ProjectSettings ps, bool proofread, string path) {
-        Choice.GetMethod("Remember").Invoke(null, new object[] { ai, ps, proofread, path });
+        Choice.GetMethod("Remember").Invoke(null, new object[] { ai, ps, (proofread ? Supervertaler.Trados.Models.BatchMode.Proofread : Supervertaler.Trados.Models.BatchMode.Translate), path });
     }
     static void Stored(AiSettings ai, ProjectSettings ps, bool proofread, out string selected, out string active) {
-        var args = new object[] { ai, ps, proofread, null, null };
+        var args = new object[] { ai, ps, (proofread ? Supervertaler.Trados.Models.BatchMode.Proofread : Supervertaler.Trados.Models.BatchMode.Translate), null, null };
         Choice.GetMethod("Stored").Invoke(null, args);
         selected = (string)args[3]; active = (string)args[4];
     }
     static string BuiltInOnly { get { return (string)Choice.GetField("BuiltInOnly").GetValue(null); } }
     static string DefaultPath(List<PromptTemplate> prompts, bool proofread) {
-        return (string)Choice.GetMethod("DefaultPath").Invoke(null, new object[] { prompts, proofread });
+        return (string)Choice.GetMethod("DefaultPath").Invoke(null, new object[] { prompts, (proofread ? Supervertaler.Trados.Models.BatchMode.Proofread : Supervertaler.Trados.Models.BatchMode.Translate) });
     }
 
     static PromptTemplate P(string name, string rel, string cat, bool isDefault) {
@@ -174,7 +174,7 @@ public static class BatchPromptPickTest {
         {
             var ps = ProjectSettings.Load(ProjectPath);
             var panel = new PromptManagerPanel();
-            panel.PopulateFromSettings(global.AiSettings, new PromptLibrary(), ps.ActivePromptPath, ps.ActiveProofreadPromptPath);
+            panel.PopulateFromSettings(global.AiSettings, new PromptLibrary(), ps.ActivePromptPath, ps.ActiveProofreadPromptPath, ps.ActiveRevisePromptPath);
             panel.ApplyToSettings(global.AiSettings);
             ProjectSettings.Save(ProjectPath, global.ExtractProjectSettings(ProjectPath, ProjectName));
             panel.Dispose();
@@ -246,7 +246,7 @@ public static class BatchPromptPickTest {
             // Old rebuild: the global choice only (here never set by a pick) and no
             // project entry - what Settings OK led to before the fix.
             var old = new TermLensSettings(); old.AiSettings = new AiSettings();
-            _batch.SetPrompts(prompts, old.AiSettings.GetBatchPrompt(false), "Translate", ProjectName, null, DefaultPath(prompts, false));
+            _batch.SetPrompts(prompts, old.AiSettings.GetBatchPrompt(Supervertaler.Trados.Models.BatchMode.Translate), "Translate", ProjectName, null, DefaultPath(prompts, false));
             Check(Shown.StartsWith("Default Translation Prompt"), "without a stored pick the rebuild shows the default - the reported reset");
         }
 

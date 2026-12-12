@@ -248,8 +248,9 @@ namespace Supervertaler.Trados
             Dictionary<string, ISegmentPair> index, out string refusal)
         {
             refusal = null;
+            var revise = _currentReport?.Revise == true;
             var text = ProofreadFindingComment.Text(issue, model,
-                withLabel: _settings?.AiSettings?.ProofreadCommentLabel != false);
+                withLabel: _settings?.AiSettings?.ProofreadCommentLabel != false, revise: revise);
             if (text == null)
             {
                 refusal = "the finding has no text.";
@@ -275,7 +276,7 @@ namespace Supervertaler.Trados
                     return FindingCommentOutcome.NotAdded;
                 }
 
-                if (ProofreadFindingComment.AlreadyOn(EnumerateSegmentComments(pair).Select(c => c?.Text), text))
+                if (ProofreadFindingComment.AlreadyOn(EnumerateSegmentComments(pair).Select(c => c?.Text), text, revise))
                     return FindingCommentOutcome.AlreadyThere;
 
                 // Checked: Studio can throw after it has added the comment.

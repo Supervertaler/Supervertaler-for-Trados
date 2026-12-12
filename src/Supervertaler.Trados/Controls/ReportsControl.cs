@@ -484,9 +484,16 @@ namespace Supervertaler.Trados.Controls
 
             _issueCount = report.IssueCount;
             var totalChecked = report.TotalSegmentsChecked;
+            _revise = report.Revise;
 
-            // Update count label
-            _lblIssueCount.Text = $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found in {totalChecked} segment{(totalChecked != 1 ? "s" : "")}";
+            // Update count label. A Revise report holds proposed changes, and
+            // says which segments got no answer: they were not looked at, so
+            // they are not "unchanged".
+            var notAnswered = report.NotAnswered?.Count ?? 0;
+            _lblIssueCount.Text = _revise
+                ? $"{_issueCount} change{(_issueCount != 1 ? "s" : "")} proposed in {totalChecked} segment{(totalChecked != 1 ? "s" : "")}"
+                  + (notAnswered > 0 ? $" \u2013 {notAnswered} not answered" : "")
+                : $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found in {totalChecked} segment{(totalChecked != 1 ? "s" : "")}";
             // Force re-position after text change
             OnControlResize(this, EventArgs.Empty);
 
@@ -495,11 +502,26 @@ namespace Supervertaler.Trados.Controls
                 + (report.TargetOnly ? " \u2013 translation only" : "");
             _lblFooter.Text = _footerBase;
             _footerTip.SetToolTip(_lblFooter, "");
+            if (_revise && notAnswered > 0)
+            {
+                // The numbers, so they can be found and run again (Filtered
+                // segments scope). Capped: the label is one line.
+                var shown = string.Join(", ", report.NotAnswered.Take(30));
+                if (notAnswered > 30) shown += ", \u2026";
+                _footerBase += $" \u2013 not answered: {shown}";
+                _lblFooter.Text = _footerBase;
+                _footerTip.SetToolTip(_lblFooter, "The AI gave no usable answer for these segments, so they were not revised. " +
+                    "Run Revise again on them.\r\n\r\n" + string.Join(", ", report.NotAnswered));
+            }
             if (_btnSave != null) _btnSave.Enabled = true;   // #105
 
             if (_issueCount == 0)
             {
-                ShowEmptyText("No issues found \u2013 all segments look good!");
+                ShowEmptyText(_revise
+                    ? (notAnswered > 0
+                        ? "No changes proposed. Some segments got no answer: see the line at the bottom."
+                        : "No changes needed \u2013 the AI found nothing to revise.")
+                    : "No issues found \u2013 all segments look good!");
                 UpdateApplyAllButton();
                 return;
             }
@@ -509,7 +531,7 @@ namespace Supervertaler.Trados.Controls
             {
                 _checkedCount = _issueCount;
                 UpdateIssueCountLabel();
-                ShowEmptyText("All issues addressed \u2013 well done!");
+                ShowEmptyText(_revise ? "All proposals handled." : "All issues addressed \u2013 well done!");
                 UpdateApplyAllButton();
                 return;
             }
@@ -667,12 +689,16 @@ namespace Supervertaler.Trados.Controls
         private const int CardBlockGap = 2;
         private const int CardBottomPad = 6;
 
-        private static string[] CardTexts(ProofreadingIssue issue, RowInfo info) => new[]
+        /// <summary>True while the tab shows a Revise report: its cards are
+        /// proposed changes, worded as such.</summary>
+        private bool _revise;
+
+        private string[] CardTexts(ProofreadingIssue issue, RowInfo info) => new[]
         {
             issue.IssueDescription ?? "",
             string.IsNullOrEmpty(issue.Evidence) ? null : "Evidence: " + issue.Evidence,
             string.IsNullOrEmpty(issue.Suggestion) ? null : "Suggestion: " + issue.Suggestion,
-            issue.CorrectedTarget == null ? null : "Correction: " + ForTextBox(issue.CorrectedTarget),
+            issue.CorrectedTarget == null ? null : (_revise ? "Revised: " : "Correction: ") + ForTextBox(issue.CorrectedTarget),
             info.Status,
         };
 
@@ -1329,7 +1355,7 @@ namespace Supervertaler.Trados.Controls
 
             // Show empty state if all issues addressed
             if (_checkedCount >= _issueCount)
-                ShowEmptyText("All issues addressed \u2013 well done!");
+                ShowEmptyText(_revise ? "All proposals handled." : "All issues addressed \u2013 well done!");
         }
 
         /// <summary>The empty-list text, which fills the panel - so only while
@@ -1686,7 +1712,9 @@ namespace Supervertaler.Trados.Controls
         private void UpdateIssueCountLabel()
         {
             if (_checkedCount > 0)
-                _lblIssueCount.Text = $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found – {_checkedCount} addressed";
+                _lblIssueCount.Text = _revise
+                    ? $"{_issueCount} change{(_issueCount != 1 ? "s" : "")} proposed – {_checkedCount} handled"
+                    : $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found – {_checkedCount} addressed";
             // Text is set in SetResults initially; only update when checked count changes
             OnControlResize(this, EventArgs.Empty);
         }

@@ -5,7 +5,8 @@
 # no two visible sibling controls overlap, no control runs past the pane's right edge,
 # no label, check box, radio button, link or button is smaller than its own text, and
 # the log box keeps a usable height. Batch Operations is checked in
-# Translate, Proofread and Clipboard Mode, and once more after Proofread and back,
+# Translate, Proofread, Revise and Clipboard Mode, once more after Proofread and back
+# and after Revise then Proofread (three radios, 213),
 # so the TMX row ("Auto-backup translations to TMX" + "Open folder...") is seen after
 # it was hidden. Import/Export is checked as usual, with a merged document of 12 files
 # (the file list rows in order, panel-wide, scrolling), and in a short pane (it scrolls).
@@ -101,7 +102,7 @@ try {
     $scales = if ($DpiAware) { @([double]($dpi / 96.0)) } else { @(1.0, 1.25, 1.5, 2.0, 2.5) }
 
     $tabs = @(
-        @{ Type = 'BatchTranslateControl'; States = @('translate', 'proofread', 'clipboard', 'proofread-and-back') },
+        @{ Type = 'BatchTranslateControl'; States = @('translate', 'proofread', 'clipboard', 'proofread-and-back', 'revise', 'revise-then-proofread') },
         @{ Type = 'ImportExportControl';   States = @('default', 'multifile', 'short') },
         @{ Type = 'ReportsControl';        States = @('default') }
     )
@@ -127,6 +128,8 @@ try {
                 $form.Show(); [Windows.Forms.Application]::DoEvents()
                 if ($state -like 'proofread*') { $ctlT.GetField('_rbProofread', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
                 if ($state -eq 'proofread-and-back') { $ctlT.GetField('_rbTranslate', $Any).GetValue($ctl).Checked = $true }
+                if ($state -like 'revise*') { $ctlT.GetField('_rbRevise', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
+                if ($state -eq 'revise-then-proofread') { $ctlT.GetField('_rbProofread', $Any).GetValue($ctl).Checked = $true }
                 if ($state -eq 'clipboard') { $ctlT.GetField('_chkClipboardMode', $Any).GetValue($ctl).Checked = $true }
                 if ($state -eq 'multifile') {
                     # A merged document of 12 files: more rows than the file panel shows.

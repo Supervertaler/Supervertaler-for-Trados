@@ -24,6 +24,12 @@ namespace Supervertaler.Trados.Core
         /// first "): ". One line only: the label never spans one.</summary>
         private static readonly Regex Label = new Regex(@"^AI proofreader(?: \(.*?\))?: ", RegexOptions.CultureInvariant);
 
+        /// <summary>The same for a Revise proposal applied with "Also add as
+        /// Trados comments": "AI revision (model): " and the Change line. Its
+        /// own label, so a Revise comment and a proofreading comment on one
+        /// segment never stand in for each other.</summary>
+        private static readonly Regex ReviseLabel = new Regex(@"^AI revision(?: \(.*?\))?: ", RegexOptions.CultureInvariant);
+
         /// <summary>
         /// The comment for <paramref name="issue"/>, or null when it has nothing to
         /// say (a segment the proofreader passed, or a finding with no issue text).
@@ -35,7 +41,7 @@ namespace Supervertaler.Trados.Core
         /// turns CR LF into LF on the next open - so a comment written with CR LF
         /// would no longer read as the same comment after a save.</para>
         /// </summary>
-        public static string Text(ProofreadingIssue issue, string model, bool withLabel)
+        public static string Text(ProofreadingIssue issue, string model, bool withLabel, bool revise = false)
         {
             if (issue == null || issue.IsOk) return null;
             var description = Clean(issue.IssueDescription);
@@ -47,7 +53,8 @@ namespace Supervertaler.Trados.Core
 
             if (!withLabel) return text;
             model = Clean(model).Replace('\n', ' ');
-            return (model.Length > 0 ? "AI proofreader (" + model + "): " : "AI proofreader: ") + text;
+            var who = revise ? "AI revision" : "AI proofreader";
+            return (model.Length > 0 ? who + " (" + model + "): " : who + ": ") + text;
         }
 
         /// <summary>
@@ -69,21 +76,23 @@ namespace Supervertaler.Trados.Core
         /// document is what the reviser sees, and it survives a restart, an undo
         /// and a comment deleted by hand, which a flag would not.
         /// </summary>
-        public static bool AlreadyOn(IEnumerable<string> existing, string text)
+        public static bool AlreadyOn(IEnumerable<string> existing, string text, bool revise = false)
         {
             if (existing == null || text == null) return false;
+            var label = revise ? ReviseLabel : Label;
             var wanted = Body(text);
             foreach (var e in existing)
             {
                 var clean = Clean(e);
-                if (Label.IsMatch(clean) || string.Equals(Body(clean), wanted, StringComparison.Ordinal))
+                if (label.IsMatch(clean) || string.Equals(Body(clean), wanted, StringComparison.Ordinal))
                     return true;
             }
             return false;
         }
 
         /// <summary>A comment's text without the label, if it has one.</summary>
-        private static string Body(string comment) => Label.Replace(Clean(comment), "", 1).Trim();
+        private static string Body(string comment) =>
+            ReviseLabel.Replace(Label.Replace(Clean(comment), "", 1), "", 1).Trim();
 
         /// <summary>Line ends as LF, no blank edges.</summary>
         private static string Clean(string s) =>

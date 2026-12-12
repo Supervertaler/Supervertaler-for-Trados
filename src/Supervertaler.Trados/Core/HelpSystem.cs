@@ -80,6 +80,7 @@ namespace Supervertaler.Trados.Core
             public const string FuzzyFixer          = "trados/fuzzyfixer/";
             public const string ExampleProject      = "trados/example-project/";
             public const string AiProofreader       = "trados/ai-proofreader/";
+            public const string Revise              = "trados/revise/";
             public const string Reports             = "trados/reports/";
             public const string ClipboardMode       = "trados/clipboard-mode/";
             public const string GeneratePrompt      = "trados/generate-prompt/";

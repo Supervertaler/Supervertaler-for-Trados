@@ -107,7 +107,7 @@ public static class ActivePromptTest {
         return ok;
     }
     static void Remember(AiSettings ai, ProjectSettings ps, bool proofread, string path) {
-        Choice.GetMethod("Remember").Invoke(null, new object[] { ai, ps, proofread, path });
+        Choice.GetMethod("Remember").Invoke(null, new object[] { ai, ps, (proofread ? Supervertaler.Trados.Models.BatchMode.Proofread : Supervertaler.Trados.Models.BatchMode.Translate), path });
     }
     static string BuiltInOnly { get { return (string)Choice.GetField("BuiltInOnly").GetValue(null); } }
 

@@ -73,6 +73,12 @@ namespace Supervertaler.Trados
         // Clipboard Mode state
         private List<BatchSegment> _clipboardSegments;
 
+        // The mode the waiting clipboard request was copied in, and whether it
+        // left the source out: Paste reads the reply the way the copy asked for
+        // it, whatever the tab shows by then.
+        private BatchMode _clipboardMode;
+        private bool _clipboardTargetOnly;
+
         // True while the clipboard request waiting for its reply is an AutoPrompt
         // request rather than a batch one: Paste from Clipboard then saves a prompt.
         // The last copy decides; a failed paste leaves it waiting.
@@ -12179,7 +12185,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 // Collect segments based on mode and scope
                 List<BatchSegment> segments;
-                if (batchControl.CurrentMode == BatchMode.Proofread)
+                if (batchControl.CurrentMode != BatchMode.Translate)
                 {
                     var proofScope = batchControl.GetSelectedProofreadScope();
                     segments = CollectProofreadSegments(proofScope);
@@ -12200,6 +12206,19 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 var clipLimit = batchControl.GetMaxSegments();
                 if (clipLimit > 0 && segments.Count > clipLimit)
                     segments = segments.Take(clipLimit).ToList();
+
+                // Revise: the reply's answers are matched back by segment number,
+                // and Studio numbers every file of a merged document from 1. One
+                // clipboard request holds the whole scope, so it must not hold
+                // one number twice (the API run splits its requests instead).
+                if (batchControl.CurrentMode == BatchMode.Revise
+                    && BatchProofreader.Batches(segments, int.MaxValue).Count > 1)
+                {
+                    batchControl.AppendLog("This scope covers several files of a merged document, whose segment numbers repeat, " +
+                        "so one clipboard reply could not be matched back to its segments. Filter the document to one file, " +
+                        "or run Revise without Clipboard Mode. Nothing was copied.", true);
+                    return;
+                }
 
                 // Get termbase terms (filtered by AI-disabled list)
                 // Fallback-served MultiTerm termbases only answer per-segment lookups, so
@@ -12241,6 +12260,22 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 // document context the API path uses, so the clipboard text really
                 // is "what would be sent to the AI". Translate mode keeps its
                 // source-only document context (target text doesn't exist yet).
+                if (batchControl.CurrentMode == BatchMode.Revise)
+                {
+                    var problem = RevisePromptProblem(customPromptContent);
+                    if (problem != null)
+                    {
+                        batchControl.AppendLog(problem, true);
+                        return;
+                    }
+                    CopyClipboardText(batchControl, segments, "revision",
+                        ClipboardRelay.FormatForRevise(
+                            segments, sourceLang, targetLang, customPromptContent, termbaseTerms,
+                            includeDocContext ? CollectBilingualDocumentContext() : null,
+                            includeTermMeta, targetOnly));
+                    return;
+                }
+
                 if (batchControl.CurrentMode == BatchMode.Proofread)
                 {
                     var bilingualDocSegments = includeDocContext
@@ -12283,6 +12318,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
             // Kept for Paste from Clipboard, which maps the reply's numbers back onto them.
             _clipboardSegments = segments;
+            _clipboardMode = batchControl.CurrentMode;
+            _clipboardTargetOnly = batchControl.TargetOnly;
             _clipboardAutoPromptPending = false;   // a batch copy replaces a waiting AutoPrompt request
             batchControl.SetPasteWaitsForPrompt(false);
             batchControl.EnablePasteButton(true);
@@ -13789,7 +13826,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 // Set where the run's bank block is fetched (the API paths), for the header.
                 string bankProblem = null;
                 RestatedCheck previewKnown = null;
-                if (batchControl.CurrentMode == BatchMode.Proofread)
+                if (batchControl.CurrentMode != BatchMode.Translate)
                 {
                     var proofScope = batchControl.GetSelectedProofreadScope();
                     segments = CollectProofreadSegments(proofScope);
@@ -13847,7 +13884,42 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 var maxDocSegs = aiSettings?.DocumentContextMaxSegments ?? 500;
 
                 string promptText;
-                if (batchControl.CurrentMode == BatchMode.Proofread)
+                if (batchControl.CurrentMode == BatchMode.Revise)
+                {
+                    var problem = RevisePromptProblem(customPromptContent);
+                    if (problem != null)
+                    {
+                        batchControl.AppendLog(problem, true);
+                        return;
+                    }
+                    var bilingualDocSegments = includeDocContext ? CollectBilingualDocumentContext() : null;
+                    if (batchControl.IsClipboardMode)
+                    {
+                        promptText = ClipboardRelay.FormatForRevise(segments, sourceLang, targetLang,
+                            customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly);
+                    }
+                    else
+                    {
+                        var kbResult = KbResultNow(KbContextForTranslation(GetProjectName(), sourceLang, targetLang));
+                        bankProblem = kbResult?.SelectionProblem;
+                        var system = RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms,
+                            customPromptContent, bilingualDocSegments, includeTermMeta, kbResult?.Block, targetOnly);
+                        var batchSize = Core.MemoryGuard.EffectiveBatchSize(aiSettings?.BatchSize ?? 0);
+                        var firstBatch = BatchProofreader.Batches(segments, batchSize);
+                        var previewCount = firstBatch.Count > 0 ? firstBatch[0].end : 0;
+                        promptText = system
+                            + Environment.NewLine + Environment.NewLine
+                            + "════════ USER MESSAGE ════════"
+                            + Environment.NewLine + Environment.NewLine
+                            + BatchProofreader.UserPromptFor(segments, 0, previewCount, targetOnly, revise: true);
+                        if (segments.Count > previewCount)
+                            promptText += Environment.NewLine + Environment.NewLine
+                                + "(" + segments.Count + " segments are in scope; this is the first request of "
+                                + firstBatch.Count + ", carrying " + previewCount + " of them. The system prompt "
+                                + "above is identical in every request.)";
+                    }
+                }
+                else if (batchControl.CurrentMode == BatchMode.Proofread)
                 {
                     var bilingualDocSegments = includeDocContext
                         ? CollectBilingualDocumentContext()
@@ -14029,6 +14101,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             int segmentCount, string promptText, string bankProblem = null)
         {
             var modeLabel = batchControl.CurrentMode == BatchMode.Translate ? "translation"
+                : batchControl.CurrentMode == BatchMode.Revise
+                    ? (batchControl.TargetOnly ? "revision, translation only" : "revision")
                 : batchControl.TargetOnly ? "proofreading, translation only" : "proofreading";
             var title = $"Prompt preview \u2013 {modeLabel} ({segmentCount} segments)";
             // The scope is split into several requests, and this shows ONE of
@@ -14113,7 +14187,14 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 var targetLang = GetDocumentTargetLanguage();
 
-                if (batchControl.CurrentMode == BatchMode.Translate)
+                if (_clipboardMode == BatchMode.Revise)
+                {
+                    // Revise: the reply becomes proposals on the Reports tab, as an
+                    // API run's does. Nothing is written here. A reply with no answer
+                    // that can be read keeps the request waiting, to paste again.
+                    if (!PasteReviseReply(batchControl, text)) return;
+                }
+                else if (_clipboardMode == BatchMode.Translate)
                 {
                     // Parse translations
                     var parsed = ClipboardRelay.ParseTranslationResponse(
@@ -14398,6 +14479,11 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     return;
                 }
 
+                // Revise runs through here too: Proofread's scope, run and Reports
+                // tab, with its own prompt and reply (Core/RevisePrompt).
+                var revise = batchControl.CurrentMode == BatchMode.Revise;
+                var noun = revise ? "revise" : "proofread";
+
                 // Collect segments based on proofread scope
                 var proofScope = batchControl.GetSelectedProofreadScope();
                 var segments = CollectProofreadSegments(proofScope);
@@ -14406,13 +14492,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 var maxSeg = batchControl.GetMaxSegments();
                 if (maxSeg > 0 && segments.Count > maxSeg)
                 {
-                    batchControl.AppendLog($"Limit: proofreading first {maxSeg} of {segments.Count} segments.");
+                    batchControl.AppendLog($"Limit: {(revise ? "revising" : "proofreading")} first {maxSeg} of {segments.Count} segments.");
                     segments = segments.GetRange(0, maxSeg);
                 }
 
                 if (segments.Count == 0)
                 {
-                    batchControl.AppendLog("No segments to proofread.", true);
+                    batchControl.AppendLog($"No segments to {noun}.", true);
                     return;
                 }
 
@@ -14445,6 +14531,18 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 var customPromptContent = ResolveCustomPromptContent(sourceLang, targetLang, runMode);
 
+                // Revise has no task of its own: the prompt is the task. Nothing is
+                // sent without one that says what to change.
+                if (revise)
+                {
+                    var reviseRefusal = RevisePromptProblem(customPromptContent);
+                    if (reviseRefusal != null)
+                    {
+                        batchControl.AppendLog(reviseRefusal, true);
+                        return;
+                    }
+                }
+
                 // Collect FULL bilingual document context (source + target for every
                 // segment in the document, no truncation). The proofreader needs both
                 // sides to verify cross-document target consistency – source-only
@@ -14464,14 +14562,15 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 {
                     // Named in its findings' Trados comments ("AI proofreader (…):").
                     Model = string.IsNullOrWhiteSpace(model) ? null : (LlmModels.FindModel(model)?.DisplayName ?? model),
-                    TargetOnly = targetOnly
+                    TargetOnly = targetOnly,
+                    Revise = revise
                 };
                 _currentReport = report;
 
                 // Start proofreading
                 batchControl.SetRunning(true);
                 batchControl.AppendLog(
-                    $"Starting proofreading: {segments.Count} segments, provider={provider}, model={model}, " +
+                    $"Starting {(revise ? "Revise" : "proofreading")}: {segments.Count} segments, provider={provider}, model={model}, " +
                     $"batch size={Core.MemoryGuard.BatchSizeForLog(aiSettings.BatchSize)}" +
                     (targetOnly ? ", translation only (no source, no termbase)" : "") +
                     (docSegments == null ? ", no document context"
@@ -14519,7 +14618,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             segments, sourceLang, targetLang,
                             aiSettings, termbaseTerms, batchSize, ct,
                             customPromptContent,
-                            docSegments, kbContext, targetOnly);
+                            docSegments, kbContext, targetOnly, revise: revise);
                     }
                     catch (OperationCanceledException)
                     {
@@ -14531,6 +14630,24 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     }
                 });
             });
+        }
+
+        /// <summary>
+        /// Why a Revise run cannot start with <paramref name="promptContent"/> (the
+        /// chosen prompt, variables filled in), or null. Revise has no built-in
+        /// task, so no prompt means nothing to ask, and the shipped Default Revise
+        /// Prompt is a template until the change is described in it. Shared by the
+        /// run and Copy to Clipboard.
+        /// </summary>
+        internal static string RevisePromptProblem(string promptContent)
+        {
+            if (string.IsNullOrWhiteSpace(promptContent))
+                return "Revise needs a prompt that describes the change to make. Choose one in the Prompt list, " +
+                       "or describe the change in the Default Revise Prompt (Settings > Library, Revise folder).";
+            if (promptContent.IndexOf(PromptLibrary.RevisePlaceholder, StringComparison.Ordinal) >= 0)
+                return "The Revise prompt still holds the example text (\u201c" + PromptLibrary.RevisePlaceholder + "\u201d). " +
+                       "Describe the change you want in it (Settings > Library, Revise folder), or choose another prompt. Nothing was sent.";
+            return null;
         }
 
         /// <summary>
@@ -14557,12 +14674,30 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         {
             SafeInvoke(() =>
             {
+                var batchControl = _control.Value.BatchTranslateControl;
+
+                // Revise: a segment with no answer is neither unchanged nor revised.
+                // It goes on the report's own list, which the Reports tab shows,
+                // and not among the issues, where it would count as unchanged.
+                if (_currentReport?.Revise == true)
+                {
+                    if (e.Issue == null) return;
+                    if (e.NoVerdict)
+                    {
+                        _currentReport.NotAnswered.Add(e.Issue.Label);
+                        return;
+                    }
+                    _currentReport.Issues.Add(e.Issue);
+                    if (!e.Issue.IsOk)
+                        batchControl.AppendLog($"\u270E Seg {e.Issue.Label}: {Truncate(e.Issue.IssueDescription, 80)}");
+                    return;
+                }
+
                 if (_currentReport != null && e.Issue != null)
                 {
                     _currentReport.Issues.Add(e.Issue);
                 }
 
-                var batchControl = _control.Value.BatchTranslateControl;
                 if (e.Issue != null)
                 {
                     if (e.Issue.IsOk)
@@ -14578,6 +14713,70 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             });
         }
 
+        /// <summary>
+        /// Clipboard Mode, Revise: reads the pasted reply into a new report and
+        /// shows it on the Reports tab, through the same reading as an API run
+        /// (<see cref="BatchProofreader.ApplyReviseReply"/>). Returns false, and
+        /// changes nothing, when no answer at all could be read. UI thread.
+        /// </summary>
+        private bool PasteReviseReply(Controls.BatchTranslateControl batchControl, string text)
+        {
+            if (_batchProofreader != null || _applyAll != null)
+            {
+                batchControl.AppendLog("A run or an Apply all is in progress. Paste again when it has finished.", true);
+                return false;
+            }
+
+            var report = new ProofreadingReport { Revise = true, TargetOnly = _clipboardTargetOnly };
+            var reader = new BatchProofreader();
+            reader.SegmentProofread += (s, ev) =>
+            {
+                if (ev.Issue == null) return;
+                if (ev.NoVerdict) report.NotAnswered.Add(ev.Issue.Label);
+                else report.Issues.Add(ev.Issue);
+            };
+            var (ok, revised, unread) = reader.ApplyReviseReply(text, _clipboardSegments, 0, _clipboardSegments.Count);
+            if (ok + revised == 0)
+            {
+                batchControl.AppendLog("No answer could be read from the clipboard. Copy the AI's whole reply, which should " +
+                    "start with [SEGMENT ...] lines, and click \u201cPaste from Clipboard\u201d again.", true);
+                return false;
+            }
+
+            report.TotalSegmentsChecked = _clipboardSegments.Count;
+            _currentReport = report;
+            PublishReport(report);
+            batchControl.AppendLog($"Pasted: {revised} change{(revised != 1 ? "s" : "")} proposed, {ok} unchanged" +
+                (unread > 0 ? $", {unread} not answered (listed on the Reports tab)" : "") +
+                (revised > 0 ? ". Review them on the Reports tab: nothing is written until you apply them." : "."),
+                unread > 0);
+            return true;
+        }
+
+        /// <summary>A finished report onto the Reports tab and to disk (#105).
+        /// UI thread.</summary>
+        private void PublishReport(ProofreadingReport report)
+        {
+            _control.Value.ReportsControl.SetResults(report);
+            _control.Value.UpdateReportsBadge(report.IssueCount);
+
+            report.DocumentName = GetActiveFileNameSafe();
+            report.DocumentPath = GetActiveFilePathSafe();
+            report.SourceLang = GetDocumentSourceLanguage();
+            report.TargetLang = GetDocumentTargetLanguage();
+            ProofreadingReportWriter.TrySaveState(report);
+            var savedPath = ProofreadingReportWriter.TrySave(report,
+                report.DocumentName, report.SourceLang, report.TargetLang);
+            if (savedPath != null)
+            {
+                _control.Value.ReportsControl.ShowSavedPath(savedPath);
+                try { _control.Value.BatchTranslateControl.AppendLog("Report saved to " + savedPath, false); } catch { }
+            }
+
+            if (report.IssueCount > 0 || report.NotAnswered.Count > 0)
+                _control.Value.SwitchToReportsTab();
+        }
+
         private void OnProofreadCompleted(object sender, ProofreadCompletedEventArgs e)
         {
             SafeInvoke(() =>
@@ -14586,39 +14785,23 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 {
                     _currentReport.Duration = e.Elapsed;
                     _currentReport.TotalSegmentsChecked = e.TotalChecked;
-
-                    _control.Value.ReportsControl.SetResults(_currentReport);
-                    _control.Value.UpdateReportsBadge(_currentReport.IssueCount);
-
-                    // #105: every completed run goes to disk, so a report that leaves
-                    // the tab - cleared, or lost with the panel's state - is never gone.
-                    _currentReport.DocumentName = GetActiveFileNameSafe();
-                    _currentReport.DocumentPath = GetActiveFilePathSafe();
-                    _currentReport.SourceLang = GetDocumentSourceLanguage();
-                    _currentReport.TargetLang = GetDocumentTargetLanguage();
-                    ProofreadingReportWriter.TrySaveState(_currentReport);
-                    var savedPath = ProofreadingReportWriter.TrySave(_currentReport,
-                        _currentReport.DocumentName, _currentReport.SourceLang, _currentReport.TargetLang);
-                    if (savedPath != null)
-                    {
-                        _control.Value.ReportsControl.ShowSavedPath(savedPath);
-                        try { _control.Value.BatchTranslateControl.AppendLog("Report saved to " + savedPath, false); } catch { }
-                    }
-
-                    if (_currentReport.IssueCount > 0)
-                    {
-                        _control.Value.SwitchToReportsTab();
-                    }
+                    PublishReport(_currentReport);
                 }
 
-                _control.Value.BatchTranslateControl.ReportProofreadCompleted(
-                    e.TotalChecked, e.IssueCount, e.OkCount,
-                    e.Elapsed, e.Cancelled);
+                if (_currentReport?.Revise == true)
+                    _control.Value.BatchTranslateControl.ReportReviseCompleted(
+                        e.TotalChecked, e.IssueCount, e.OkCount, e.NotAnsweredCount,
+                        e.Elapsed, e.Cancelled);
+                else
+                    _control.Value.BatchTranslateControl.ReportProofreadCompleted(
+                        e.TotalChecked, e.IssueCount, e.OkCount,
+                        e.Elapsed, e.Cancelled);
 
                 // "Also add issues as Trados comments". The box cannot change during
                 // a run, so it reads as it did when the run started. A stopped run
-                // adds what it found.
-                if (_currentReport != null && _control.Value.BatchTranslateControl.AddAsComments)
+                // adds what it found. Not for Revise: a proposal is not a finding,
+                // and its comment goes on the segment only when it is applied.
+                if (_currentReport != null && !_currentReport.Revise && _control.Value.BatchTranslateControl.AddAsComments)
                     StartFindingComments(_currentReport);
             });
 

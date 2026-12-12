@@ -108,20 +108,27 @@ namespace Supervertaler.Trados
 
             if (pending.Count == 0)
             {
-                MessageBox.Show(form, "None of the open findings has a correction that can be applied.",
+                MessageBox.Show(form, report.Revise
+                        ? "None of the open proposals can be applied (each card says why)."
+                        : "None of the open findings has a correction that can be applied.",
                     "Supervertaler \u2013 Apply all", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
             bool tracking = TrackingSuspension.IsTracking(_activeDocument) == true;
-            var question =
-                $"Write the AI's correction into {pending.Count} segment{(pending.Count == 1 ? "" : "s")}?\n\n" +
-                "Each segment that changes is set to Draft. " +
+            var question = (report.Revise
+                    ? $"Write the revised translation into {pending.Count} segment{(pending.Count == 1 ? "" : "s")}?\n\n" +
+                      "Each segment that changes is set to Draft, also one that was Translated, Approved or Signed off: " +
+                      "confirm them again once you have checked the changes. "
+                    : $"Write the AI's correction into {pending.Count} segment{(pending.Count == 1 ? "" : "s")}?\n\n" +
+                      "Each segment that changes is set to Draft. ") +
                 (tracking
                     ? "Track Changes is on, so each fix is recorded as tracked changes."
                     : "Track Changes is off, so the fixes are written as plain edits.") +
                 (_control.Value.BatchTranslateControl.AddAsComments
-                    ? " Each fix also gets its finding as a Trados comment (\"Also add issues as Trados comments\" is ticked on Batch Operations)."
+                    ? (report.Revise
+                        ? " Each change also gets its reason as a Trados comment (ticked on Batch Operations)."
+                        : " Each fix also gets its finding as a Trados comment (\"Also add issues as Trados comments\" is ticked on Batch Operations).")
                     : "") +
                 "\n\nA segment that has changed since it was checked is left alone, and its card says so." +
                 (skipped > 0

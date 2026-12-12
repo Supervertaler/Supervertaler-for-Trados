@@ -199,6 +199,28 @@ namespace Supervertaler.Trados.Core
             return sb.ToString().TrimEnd();
         }
 
+        /// <summary>
+        /// Revise, Clipboard Mode: the whole request in one text, the system
+        /// prompt as an API run sends it (Core/RevisePrompt, no memory bank, as
+        /// for the other modes here), then every segment in scope in the same
+        /// [SEGMENT NNNN] format, so Paste reads the reply with the same parser.
+        /// </summary>
+        public static string FormatForRevise(
+            List<BatchSegment> segments, string sourceLang, string targetLang,
+            string customPromptContent, List<TermEntry> termbaseTerms,
+            List<(string source, string target)> documentSegments,
+            bool includeTermMetadata, bool targetOnly)
+        {
+            var sb = new StringBuilder(segments.Count * 400 + 4096);
+            sb.AppendLine(RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms, customPromptContent,
+                documentSegments, includeTermMetadata, null, targetOnly));
+            sb.AppendLine();
+            sb.AppendLine("---");
+            sb.AppendLine();
+            sb.Append(BatchProofreader.UserPromptFor(segments, 0, segments.Count, targetOnly, revise: true));
+            return sb.ToString().TrimEnd();
+        }
+
         // ─── Translate: parse clipboard response ─────────────────────
 
         /// <summary>

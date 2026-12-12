@@ -28,6 +28,10 @@ namespace Supervertaler.Trados.Core
         public int TotalChecked { get; set; }
         public int IssueCount { get; set; }
         public int OkCount { get; set; }
+        /// <summary>Revise: segments sent but given no usable answer (left out
+        /// of the reply, unreadable, or in a request that failed). Counted in
+        /// neither <see cref="IssueCount"/> nor <see cref="OkCount"/>.</summary>
+        public int NotAnsweredCount { get; set; }
         public TimeSpan Elapsed { get; set; }
         public bool Cancelled { get; set; }
     }
@@ -66,12 +70,16 @@ namespace Supervertaler.Trados.Core
             List<(string source, string target)> documentSegments = null,
             string kbContext = null,
             bool targetOnly = false,
-            string requestLead = null)
+            string requestLead = null,
+            bool revise = false,
+            Func<string, string, CancellationToken, Task<string>> send = null)
         {
             var sw = Stopwatch.StartNew();
             int totalChecked = 0;
             int issueCount = 0;
             int okCount = 0;
+            int notAnswered = 0;
+            var verb = revise ? "Revising" : "Proofreading";
 
             if (segments == null || segments.Count == 0)
             {
@@ -87,10 +95,13 @@ namespace Supervertaler.Trados.Core
             // and the memory bank, which the translation is checked against.
             var includeDoc = aiSettings?.IncludeDocumentContext != false;
             var includeTermMeta = aiSettings?.IncludeTermMetadata != false;
-            var systemPrompt = ProofreadingPrompt.BuildSystemPrompt(
-                sourceLang, targetLang, termbaseTerms, customPromptContent,
-                includeDoc ? documentSegments : null,
-                includeTermMeta, kbContext, targetOnly);
+            var systemPrompt = revise
+                ? RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms, customPromptContent,
+                    includeDoc ? documentSegments : null, includeTermMeta, kbContext, targetOnly)
+                : ProofreadingPrompt.BuildSystemPrompt(
+                    sourceLang, targetLang, termbaseTerms, customPromptContent,
+                    includeDoc ? documentSegments : null,
+                    includeTermMeta, kbContext, targetOnly);
 
             // Resolve provider settings
             var provider = aiSettings.SelectedProvider ?? LlmModels.ProviderOpenAi;
@@ -113,8 +124,9 @@ namespace Supervertaler.Trados.Core
                 apiKey = TradosApiKeys.For(provider, aiSettings, out keyProblem);
 
             // No key to use stops the run before any request, with the reason as its
-            // one error - a provider is never sent a blank key.
-            if (apiKey == null && provider != LlmModels.ProviderOllama)
+            // one error - a provider is never sent a blank key. (A test's own
+            // send function needs none.)
+            if (send == null && apiKey == null && provider != LlmModels.ProviderOllama)
             {
                 RaiseProgress(0, segments.Count, keyProblem, true, sw.Elapsed);
                 Completed?.Invoke(this, new ProofreadCompletedEventArgs { Elapsed = sw.Elapsed });
@@ -131,9 +143,9 @@ namespace Supervertaler.Trados.Core
             var batches = Batches(segments, batchSize);
             int totalBatches = batches.Count;
 
-            RaiseProgress(0, segments.Count, "Starting proofreading...", false, TimeSpan.Zero);
+            RaiseProgress(0, segments.Count, revise ? "Starting Revise..." : "Starting proofreading...", false, TimeSpan.Zero);
 
-            using (var client = new LlmClient(provider, model, apiKey, baseUrl, maxTokens,
+            using (var client = send != null ? null : new LlmClient(provider, model, apiKey, baseUrl, maxTokens,
                 ollamaTimeoutMinutes: aiSettings.OllamaTimeoutMinutes))
             {
                 for (int batchNum = 0; batchNum < totalBatches; batchNum++)
@@ -146,7 +158,7 @@ namespace Supervertaler.Trados.Core
                     int batchCount = endIdx - startIdx;
 
                     RaiseProgress(startIdx, segments.Count,
-                        $"Proofreading batch {batchNum + 1}/{totalBatches} " +
+                        $"{verb} batch {batchNum + 1}/{totalBatches} " +
                         $"(segments {startIdx + 1}\u2013{endIdx})...",
                         false, sw.Elapsed);
 
@@ -155,16 +167,36 @@ namespace Supervertaler.Trados.Core
                         var batchSw = Stopwatch.StartNew();
 
                         var userPrompt = BatchTranslator.WithLead(requestLead,
-                            UserPromptFor(segments, startIdx, endIdx, targetOnly));
+                            UserPromptFor(segments, startIdx, endIdx, targetOnly, revise));
 
                         // Call LLM. enablePromptCaching: the system prompt (instructions + termbase +
                         // memory bank + bilingual document context) is byte-stable across all batches
                         // in this proofread run. Anthropic and OpenRouter→Anthropic add explicit cache_control markers;
                         // OpenAI/DeepSeek/Gemini 2.5+ benefit from implicit automatic caching.
-                        var response = await client.SendPromptAsync(
-                            userPrompt, systemPrompt, maxTokens, cancellationToken,
-                            feature: PromptLogFeature.Proofread,
-                            enablePromptCaching: true);
+                        var response = send != null
+                            ? await send(systemPrompt, userPrompt, cancellationToken)
+                            : await client.SendPromptAsync(
+                                userPrompt, systemPrompt, maxTokens, cancellationToken,
+                                feature: revise ? PromptLogFeature.Revise : PromptLogFeature.Proofread,
+                                enablePromptCaching: true);
+
+                        if (revise)
+                        {
+                            var (ok, revised, unread) = ApplyReviseReply(response, segments, startIdx, endIdx);
+                            okCount += ok; issueCount += revised; notAnswered += unread;
+                            totalChecked += batchCount;
+                            batchSw.Stop();
+                            RaiseProgress(endIdx, segments.Count,
+                                $"\u2713 Batch {batchNum + 1} complete: {revised} revised, {ok} unchanged" +
+                                (unread > 0 ? $", {unread} not answered" : "") +
+                                $" ({batchSw.Elapsed.TotalSeconds:F1}s)", false, sw.Elapsed);
+                            if (unread > 0)
+                                RaiseProgress(endIdx, segments.Count,
+                                    $"Batch {batchNum + 1}: the AI's reply gave no usable answer for {unread} of {batchCount} segments. " +
+                                    "They are not revised and are listed on the Reports tab. Run Revise on them again, or try another model.",
+                                    true, sw.Elapsed);
+                            continue;
+                        }
 
                         // Parse response
                         var parsed = ProofreadingPrompt.ParseBatchResponse(
@@ -278,7 +310,15 @@ namespace Supervertaler.Trados.Core
                     }
                     catch (Exception ex)
                     {
-                        // Log the batch error and continue to next batch
+                        // Log the batch error and continue to next batch. In
+                        // Revise every segment of it is "not answered", so the
+                        // report lists them rather than count them unchanged.
+                        if (revise)
+                        {
+                            for (int i = startIdx; i < endIdx; i++)
+                                RaiseNotAnswered(segments[i]);
+                            notAnswered += batchCount;
+                        }
                         totalChecked += batchCount;
                         RaiseProgress(endIdx, segments.Count,
                             $"\u2717 Batch {batchNum + 1} failed: {ex.Message}",
@@ -294,6 +334,7 @@ namespace Supervertaler.Trados.Core
                 TotalChecked = totalChecked,
                 IssueCount = issueCount,
                 OkCount = okCount,
+                NotAnsweredCount = notAnswered,
                 Elapsed = sw.Elapsed,
                 Cancelled = cancellationToken.IsCancellationRequested
             });
@@ -311,7 +352,7 @@ namespace Supervertaler.Trados.Core
         /// source out (<see cref="ProofreadingPrompt.BuildTargetOnlySystemPrompt"/>).
         /// </summary>
         internal static string UserPromptFor(IList<BatchSegment> segments, int startIdx, int endIdx,
-            bool targetOnly = false)
+            bool targetOnly = false, bool revise = false)
         {
             var promptSegments = new List<(int number, string source, string target)>(endIdx - startIdx);
             for (int i = startIdx; i < endIdx; i++)
@@ -324,7 +365,87 @@ namespace Supervertaler.Trados.Core
             }
             // A batch holds one file (Batches), so it can say which.
             var file = endIdx > startIdx ? segments[startIdx].File : null;
-            return ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file);
+            return revise
+                ? RevisePrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file)
+                : ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file);
+        }
+
+        /// <summary>
+        /// Revise: reads one request's reply and raises one SegmentProofread per
+        /// segment of it. Returns how many were unchanged, revised, and not
+        /// answered. A REVISED answer becomes a proposal (an issue whose
+        /// CorrectedTarget Apply writes) only when its text differs from the
+        /// target; one with no text, or no answer at all, is not answered. A
+        /// number the request did not hold is ignored. Shared by the API run
+        /// and Paste from Clipboard, so both read a reply the same way.
+        /// </summary>
+        internal (int ok, int revised, int notAnswered) ApplyReviseReply(
+            string response, IList<BatchSegment> segments, int startIdx, int endIdx)
+        {
+            var answers = new Dictionary<int, RevisePrompt.Answer>();
+            foreach (var a in RevisePrompt.ParseBatchResponse(response))
+                answers[a.Number] = a;   // a repeated number: the last answer stands
+
+            int ok = 0, revised = 0, unread = 0;
+            for (int i = startIdx; i < endIdx; i++)
+            {
+                var seg = segments[i];
+                if (!answers.TryGetValue(seg.Index + 1, out var answer)
+                    || (answer.Revised && string.IsNullOrWhiteSpace(answer.Text)))
+                {
+                    RaiseNotAnswered(seg);
+                    unread++;
+                    continue;
+                }
+
+                var issue = IssueFor(seg);
+                var corrected = answer.Revised ? ProofreadCorrection.Normalise(seg.ExistingTarget, answer.Text) : null;
+                if (corrected == null)
+                {
+                    issue.IsOk = true;
+                    ok++;
+                }
+                else
+                {
+                    issue.IsOk = false;
+                    issue.IssueDescription = string.IsNullOrWhiteSpace(answer.Change) ? "Revised." : answer.Change;
+                    issue.CorrectedTarget = corrected;
+                    revised++;
+                }
+                SegmentProofread?.Invoke(this, new ProofreadSegmentEventArgs { SegmentIndex = seg.Index, Issue = issue });
+            }
+            return (ok, revised, unread);
+        }
+
+        private void RaiseNotAnswered(BatchSegment seg)
+        {
+            var issue = IssueFor(seg);
+            issue.IsOk = true;   // nothing to apply; the report lists it apart
+            SegmentProofread?.Invoke(this, new ProofreadSegmentEventArgs
+            {
+                SegmentIndex = seg.Index, Issue = issue, NoVerdict = true
+            });
+        }
+
+        private static ProofreadingIssue IssueFor(BatchSegment seg)
+        {
+            string puId = null, segId = null;
+            if (seg.SegmentPairRef is string[] refArr && refArr.Length >= 2)
+            {
+                puId = refArr[0];
+                segId = refArr[1];
+            }
+            return new ProofreadingIssue
+            {
+                SegmentIndex = seg.Index,
+                SegmentNumber = seg.Index + 1,
+                FileName = seg.File,
+                SourceText = seg.SourceText,
+                TargetText = seg.ExistingTarget,
+                SegmentPairRef = seg.SegmentPairRef,
+                ParagraphUnitId = puId,
+                SegmentId = segId
+            };
         }
 
         /// <summary>

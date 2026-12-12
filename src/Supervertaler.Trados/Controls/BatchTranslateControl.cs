@@ -37,6 +37,7 @@ namespace Supervertaler.Trados.Controls
         private Panel _modePanel;
         private RadioButton _rbTranslate;
         private RadioButton _rbProofread;
+        private RadioButton _rbRevise;
         private BatchMode _currentMode = BatchMode.Translate;
 
         // Configuration
@@ -228,7 +229,7 @@ namespace Supervertaler.Trados.Controls
         /// the source (<see cref="Core.ProofreadingPrompt.BuildTargetOnlySystemPrompt"/>).
         /// Not saved: every Studio session starts with the full check, so a box
         /// left ticked cannot quietly skip the accuracy check on the next job.</summary>
-        public bool TargetOnly => _currentMode == BatchMode.Proofread && (_chkTargetOnly?.Checked ?? false);
+        public bool TargetOnly => _currentMode != BatchMode.Translate && (_chkTargetOnly?.Checked ?? false);
 
         /// <summary>Whether the user wants translated segments auto-backed-up to a TMX file.</summary>
         public bool IsTmxBackupEnabled => _chkTmxBackup?.Checked ?? true;
@@ -308,11 +309,38 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = labelColor,
                 FlatStyle = FlatStyle.Flat
             };
+            // Revise: the step between Translate and Proofread. The prompt
+            // describes a change to make to existing translations; each change
+            // comes back as a proposal on the Reports tab, written only by Apply.
+            _rbRevise = new RadioButton
+            {
+                Text = "Revise",
+                AutoSize = true,
+                MinimumSize = new Size(0, Px(22)),
+                Font = bodyFont,
+                ForeColor = labelColor,
+                FlatStyle = FlatStyle.Flat
+            };
+            var reviseTip = new ToolTip { AutoPopDelay = 20000 };
+            reviseTip.SetToolTip(_rbRevise,
+                "Make a change you describe to translations that already exist: a form of\r\n" +
+                "address, a spelling convention, a client rule that changed, a term whose\r\n" +
+                "change also changes the grammar.\r\n\r\n" +
+                "Your prompt (Revise folder of the Library) says what to change. Each change\r\n" +
+                "comes back as a proposal on the Reports tab. Nothing is written to the\r\n" +
+                "document until you click Apply or Apply all; with Track Changes on, it is\r\n" +
+                "written as tracked changes.");
             _rbTranslate.Margin = new Padding(0, Px(2), Px(20), 0);
             _rbProofread.Margin = new Padding(0, Px(2), Px(20), 0);
+            _rbRevise.Margin = new Padding(0, Px(2), Px(20), 0);
+            // With three radios, Translate's own event no longer sees every
+            // switch (Proofread to Revise leaves it unticked throughout).
+            _rbProofread.CheckedChanged += OnModeChanged;
+            _rbRevise.CheckedChanged += OnModeChanged;
 
             _modePanel.Controls.Add(_rbTranslate);
             _modePanel.Controls.Add(_rbProofread);
+            _modePanel.Controls.Add(_rbRevise);
 
             // ─── Clipboard Mode ──────────────────────────────────
             _chkClipboardMode = new CheckBox
@@ -992,9 +1020,16 @@ namespace Supervertaler.Trados.Controls
 
         private void OnModeChanged(object sender, EventArgs e)
         {
-            if (!_rbTranslate.Checked && !_rbProofread.Checked) return;
+            // Every radio raises this twice on a switch (one unticked, one ticked):
+            // act on the ticked one only.
+            var rb = sender as RadioButton;
+            if (rb != null && !rb.Checked) return;
+            if (!_rbTranslate.Checked && !_rbProofread.Checked && !_rbRevise.Checked) return;
 
-            _currentMode = _rbTranslate.Checked ? BatchMode.Translate : BatchMode.Proofread;
+            _currentMode = _rbTranslate.Checked ? BatchMode.Translate
+                : _rbRevise.Checked ? BatchMode.Revise
+                : BatchMode.Proofread;
+            var checking = _currentMode != BatchMode.Translate;   // Proofread or Revise
 
             // Update scope dropdown items
             var prevScope = _cmbScope.SelectedIndex;
@@ -1002,17 +1037,23 @@ namespace Supervertaler.Trados.Controls
                 PopulateTranslateScopes();
             else
                 PopulateProofreadScopes();
+            // Revise usually goes over translations already revised and
+            // confirmed, and writes nothing until Apply: it starts on
+            // "Translated + approved/signed-off" (Michael, 12 Dec 2026).
+            if (_currentMode == BatchMode.Revise)
+                _cmbScope.SelectedIndex = 2;
 
             // Update action button text
             UpdateActionButtonText();
 
             // Show/hide mode-specific controls
-            _chkAddComments.Visible = _currentMode == BatchMode.Proofread;
-            // TM matches and Retry do nothing in a proofread; the translation-only
-            // box takes their place.
+            _chkAddComments.Visible = checking && !(_chkClipboardMode?.Checked ?? false);
+            UpdateAddCommentsText();
+            // TM matches and Retry do nothing in a proofread or a revision; the
+            // translation-only box takes their place.
             _chkSendTmMatches.Visible = _currentMode == BatchMode.Translate;
             _chkRetry.Visible = _currentMode == BatchMode.Translate;
-            _chkTargetOnly.Visible = _currentMode == BatchMode.Proofread;
+            _chkTargetOnly.Visible = checking;
 
             // AutoPrompt is a translation-prompt generator – it makes no
             // sense in Proofread mode. Previously we hid it entirely there,
@@ -1064,14 +1105,14 @@ namespace Supervertaler.Trados.Controls
         {
             if (_isRunning)
             {
-                _btnTranslate.Text = _currentMode == BatchMode.Translate
-                    ? "\u25A0  Stop translating"
+                _btnTranslate.Text = _currentMode == BatchMode.Translate ? "\u25A0  Stop translating"
+                    : _currentMode == BatchMode.Revise ? "\u25A0  Stop revising"
                     : "\u25A0  Stop proofreading";
             }
             else
             {
-                _btnTranslate.Text = _currentMode == BatchMode.Translate
-                    ? "\u25B6  Translate"
+                _btnTranslate.Text = _currentMode == BatchMode.Translate ? "\u25B6  Translate"
+                    : _currentMode == BatchMode.Revise ? "\u25B6  Revise"
                     : "\u25B6  Proofread";
             }
         }
@@ -1095,7 +1136,7 @@ namespace Supervertaler.Trados.Controls
             if (clip)
                 _chkAddComments.Visible = false;
             else
-                _chkAddComments.Visible = _currentMode == BatchMode.Proofread;
+                _chkAddComments.Visible = _currentMode != BatchMode.Translate;
 
             // TMX backup only applies to non-clipboard translate mode
             var showTmx = !clip && _currentMode == BatchMode.Translate;
@@ -1135,8 +1176,10 @@ namespace Supervertaler.Trados.Controls
             {
                 StopRequested?.Invoke(this, EventArgs.Empty);
             }
-            else if (_currentMode == BatchMode.Proofread)
+            else if (_currentMode != BatchMode.Translate)
             {
+                // Revise runs through the proofreading run (AiAssistantViewPart
+                // reads CurrentMode), with its own prompt and reply.
                 ProofreadRequested?.Invoke(this, EventArgs.Empty);
             }
             else
@@ -1269,7 +1312,7 @@ namespace Supervertaler.Trados.Controls
             // The two modes list different scopes at the same positions, so read the
             // one that is showing: through GetSelectedScope, Proofread's "All segments"
             // came out as Translate's "All unfinished segments".
-            if (_currentMode == BatchMode.Proofread)
+            if (_currentMode != BatchMode.Translate)
             {
                 var proofScope = GetSelectedProofreadScope();
                 _lblSegmentCount.Text =
@@ -1333,6 +1376,9 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         internal const string BuiltInItemTranslate = "(System Prompt only)";
         internal const string BuiltInItemProofread = "(Built-in checks only)";
+        /// <summary>Revise has no built-in task: this item stands for no prompt,
+        /// and a run with it is refused before anything is sent.</summary>
+        internal const string BuiltInItemRevise = "(No prompt \u2013 choose one)";
 
         /// <summary>The first item for the list as last filled.</summary>
         private string _builtInItem = BuiltInItemTranslate;
@@ -1340,7 +1386,7 @@ namespace Supervertaler.Trados.Controls
         private static bool IsBuiltInItem(object item)
         {
             var text = item as string;
-            return text == BuiltInItemTranslate || text == BuiltInItemProofread;
+            return text == BuiltInItemTranslate || text == BuiltInItemProofread || text == BuiltInItemRevise;
         }
 
         private ToolTip _promptTip;
@@ -1363,6 +1409,19 @@ namespace Supervertaler.Trados.Controls
         private void UpdatePromptTip()
         {
             if (_promptTip == null || _cmbPrompt == null) return;
+            if (_currentMode == BatchMode.Revise)
+            {
+                _promptTip.SetToolTip(_cmbPrompt,
+                    "The prompt from the Revise folder of your Library that describes the change to\r\n" +
+                    "make. Revise has no instructions of its own beyond the reply format, so the\r\n" +
+                    "prompt is the whole task.\r\n\r\n" +
+                    "\u2022 Default Revise Prompt \u2013 a template: describe the change in it (Settings >\r\n" +
+                    "   Library), or copy it and make one prompt per kind of change. A run with the\r\n" +
+                    "   template's example text still in it is refused.\r\n" +
+                    "\u2022 Your own prompts follow. A \u2714 marks the prompt set as active for this\r\n" +
+                    "   project in the Prompt Manager.");
+                return;
+            }
             var proofread = _currentMode == BatchMode.Proofread;
             _promptTip.SetToolTip(_cmbPrompt, proofread
                 ? "The prompt from your Library that is sent with Supervertaler's own proofreading\r\n" +
@@ -1424,8 +1483,9 @@ namespace Supervertaler.Trados.Controls
         {
             // The list is filled for one mode at a time (categoryFilter), so its
             // first item is named for that mode.
-            _builtInItem = CategoryBelongsTo(categoryFilter ?? "", "Proofread")
-                ? BuiltInItemProofread : BuiltInItemTranslate;
+            _builtInItem = CategoryBelongsTo(categoryFilter ?? "", "Proofread") ? BuiltInItemProofread
+                : CategoryBelongsTo(categoryFilter ?? "", "Revise") ? BuiltInItemRevise
+                : BuiltInItemTranslate;
             _cmbPrompt.Items.Clear();
             _cmbPrompt.Items.Add(_builtInItem);
             _promptList.Clear();
@@ -1627,6 +1687,40 @@ namespace Supervertaler.Trados.Controls
                 false);
         }
 
+        /// <summary>Reports the end of a Revise run.</summary>
+        public void ReportReviseCompleted(int sent, int revised, int unchanged, int notAnswered,
+            TimeSpan elapsed, bool cancelled)
+        {
+            SetRunning(false);
+            var status = cancelled ? "Cancelled" : "Complete";
+            AppendLog(
+                $"\u2013 {status}: {revised} change{(revised != 1 ? "s" : "")} proposed, {unchanged} unchanged" +
+                (notAnswered > 0 ? $", {notAnswered} not answered" : "") +
+                $" ({elapsed.TotalSeconds:F1}s)." +
+                (revised > 0 ? " Review them on the Reports tab: nothing is written until you apply them." : ""),
+                notAnswered > 0);
+        }
+
+        /// <summary>The comments box says what it does in the mode showing: a
+        /// proofread adds its findings at the end of the run, a revision adds
+        /// the reason for a change when the change is applied.</summary>
+        private void UpdateAddCommentsText()
+        {
+            if (_chkAddComments == null) return;
+            var revise = _currentMode == BatchMode.Revise;
+            _chkAddComments.Text = revise
+                ? "Add reasons as Trados comments"
+                : "Also add issues as Trados comments";
+            if (_addCommentsTip == null) _addCommentsTip = new ToolTip { AutoPopDelay = 20000 };
+            _addCommentsTip.SetToolTip(_chkAddComments, revise
+                ? "When you apply a proposed change on the Reports tab, the AI's reason for it\r\n" +
+                  "is added to the segment as a Trados comment. Nothing is added for a proposal\r\n" +
+                  "you do not apply."
+                : "At the end of the run, each issue found is added to its segment as a Trados\r\n" +
+                  "comment.");
+        }
+        private ToolTip _addCommentsTip;
+
         /// <summary>
         /// Toggles the UI between running and idle states.
         /// </summary>
@@ -1647,6 +1741,7 @@ namespace Supervertaler.Trados.Controls
             _cmbPrompt.Enabled = !running;
             _rbTranslate.Enabled = !running;
             _rbProofread.Enabled = !running;
+            _rbRevise.Enabled = !running;
             _chkClipboardMode.Enabled = !running;
             // Read when the run ends: it must say then what it said at the start.
             _chkAddComments.Enabled = !running;

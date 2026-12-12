@@ -167,19 +167,23 @@ namespace Supervertaler.Trados.Core
         /// memory bank included). The same text <see cref="BuildSystemPrompt"/>
         /// writes. Null when there are no terms.
         /// </summary>
-        internal static string TermbaseBlock(List<TermEntry> terms, bool includeTermMetadata = true)
+        internal static string TermbaseBlock(List<TermEntry> terms, bool includeTermMetadata = true,
+            string intro = null)
         {
             if (terms == null || terms.Count == 0) return null;
             var sb = new StringBuilder(1024);
-            AppendTermbase(sb, terms, includeTermMetadata);
+            AppendTermbase(sb, terms, includeTermMetadata, intro);
             return sb.ToString().TrimEnd();
         }
 
-        private static void AppendTermbase(StringBuilder sb, List<TermEntry> terms, bool includeTermMetadata)
+        /// <param name="intro">The line under the heading; null for the
+        /// proofreader's. Revise uses its own (<see cref="RevisePrompt"/>).</param>
+        private static void AppendTermbase(StringBuilder sb, List<TermEntry> terms, bool includeTermMetadata,
+            string intro = null)
         {
             sb.AppendLine("# TERMBASE");
             sb.AppendLine();
-            sb.AppendLine("Check that these approved terms are used correctly in the translations:");
+            sb.AppendLine(intro ?? "Check that these approved terms are used correctly in the translations:");
             sb.AppendLine();
             foreach (var term in terms)
             {

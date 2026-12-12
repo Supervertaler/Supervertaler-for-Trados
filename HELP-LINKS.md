@@ -37,6 +37,7 @@ These are the topic constants defined in `HelpSystem.Topics` and the documentati
 | `BatchOperations` | [/trados/batch-operations/](https://docs.supervertaler.com/trados/batch-operations/) | AiAssistantControl (? button when on Batch tab) |
 | `BatchTranslate` | [/trados/batch-translate/](https://docs.supervertaler.com/trados/batch-translate/) | – (not yet used in UI) |
 | `AiProofreader` | [/trados/ai-proofreader/](https://docs.supervertaler.com/trados/ai-proofreader/) | – (not yet used in UI) |
+| `Revise` | [/trados/revise/](https://docs.supervertaler.com/trados/revise/) | AiAssistantControl (? button and F1 on the Batch tab in Revise mode) |
 | `AiProofreaderReports` | [/trados/ai-proofreader/#reports-tab](https://docs.supervertaler.com/trados/ai-proofreader/#reports-tab) | Reports tab help link |
 | `ClipboardMode` | [/trados/clipboard-mode/](https://docs.supervertaler.com/trados/clipboard-mode/) | – (not yet used in UI) |
 | `GeneratePrompt` | [/trados/generate-prompt/](https://docs.supervertaler.com/trados/generate-prompt/) | – (not yet used in UI) |

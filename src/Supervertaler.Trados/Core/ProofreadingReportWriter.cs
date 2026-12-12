@@ -71,6 +71,8 @@ namespace Supervertaler.Trados.Core
             [DataMember] public IssueState[] Issues;
             [DataMember] public string Model;          // 18.20.201; absent in older files
             [DataMember] public bool TargetOnly;       // 18.20.201; absent (false) in older files
+            [DataMember] public bool Revise;           // 213; absent (false) in older files
+            [DataMember] public string[] NotAnswered;  // 213; Revise only
         }
 
         /// <summary>Writes the report's current state (dismissals included). Never throws.</summary>
@@ -90,6 +92,8 @@ namespace Supervertaler.Trados.Core
                     TotalSegmentsChecked = report.TotalSegmentsChecked,
                     Model = report.Model,
                     TargetOnly = report.TargetOnly,
+                    Revise = report.Revise,
+                    NotAnswered = report.NotAnswered?.ToArray(),
                     Issues = (report.Issues ?? new System.Collections.Generic.List<ProofreadingIssue>())
                         .Where(i => i != null)
                         .Select(i => new IssueState
@@ -158,7 +162,9 @@ namespace Supervertaler.Trados.Core
                     TotalSegmentsChecked = state.TotalSegmentsChecked,
                     Duration = TimeSpan.FromSeconds(state.DurationSeconds),
                     Model = state.Model,
-                    TargetOnly = state.TargetOnly
+                    TargetOnly = state.TargetOnly,
+                    Revise = state.Revise,
+                    NotAnswered = new System.Collections.Generic.List<string>(state.NotAnswered ?? new string[0])
                 };
                 DateTime ts;
                 if (DateTime.TryParse(state.Timestamp, null, System.Globalization.DateTimeStyles.RoundtripKind, out ts))
@@ -214,9 +220,10 @@ namespace Supervertaler.Trados.Core
                 doc = doc.Substring(0, doc.Length - ".sdlxliff".Length);
             foreach (var c in Path.GetInvalidFileNameChars()) doc = doc.Replace(c, '_');
             doc = doc.Trim();
+            var kind = report?.Revise == true ? " revision.md" : " proofreading.md";
             return string.IsNullOrEmpty(doc)
-                ? stamp + " proofreading.md"
-                : stamp + " " + doc + " proofreading.md";
+                ? stamp + kind
+                : stamp + " " + doc + kind;
         }
 
         public static string ToMarkdown(ProofreadingReport report, string documentName,
@@ -224,17 +231,22 @@ namespace Supervertaler.Trados.Core
         {
             var sb = new StringBuilder();
             var doc = string.IsNullOrWhiteSpace(documentName) ? "(document)" : documentName;
-            sb.Append("# Proofreading report \u2013 ").AppendLine(doc);
+            var revise = report.Revise;
+            sb.Append(revise ? "# Revision report \u2013 " : "# Proofreading report \u2013 ").AppendLine(doc);
             sb.AppendLine();
             sb.Append("- Document: ").AppendLine(doc);
             if (!string.IsNullOrEmpty(sourceLang) || !string.IsNullOrEmpty(targetLang))
                 sb.Append("- Languages: ").Append(sourceLang ?? "?").Append(" \u2192 ").AppendLine(targetLang ?? "?");
             sb.Append("- Run: ").Append(report.Timestamp.ToString("yyyy-MM-dd HH:mm:ss"))
               .Append(" (").Append(report.Duration.TotalSeconds.ToString("F1")).AppendLine(" s)");
-            sb.Append("- Segments checked: ").Append(report.TotalSegmentsChecked).AppendLine();
+            sb.Append(revise ? "- Segments sent: " : "- Segments checked: ").Append(report.TotalSegmentsChecked).AppendLine();
             if (report.TargetOnly)
-                sb.AppendLine("- Checked: the translation only, without the source (no accuracy or terminology check)");
-            sb.Append("- Issues: ").Append(report.IssueCount).AppendLine();
+                sb.AppendLine(revise
+                    ? "- Sent: the translation only, without the source"
+                    : "- Checked: the translation only, without the source (no accuracy or terminology check)");
+            sb.Append(revise ? "- Changes proposed: " : "- Issues: ").Append(report.IssueCount).AppendLine();
+            if (revise && report.NotAnswered != null && report.NotAnswered.Count > 0)
+                sb.Append("- Not answered (not revised): ").AppendLine(string.Join(", ", report.NotAnswered));
             sb.AppendLine();
 
             var issues = report.InDocumentOrder((report.Issues ?? Enumerable.Empty<ProofreadingIssue>())
@@ -243,7 +255,7 @@ namespace Supervertaler.Trados.Core
 
             if (issues.Count == 0)
             {
-                sb.AppendLine("No issues found.");
+                sb.AppendLine(revise ? "No changes proposed." : "No issues found.");
                 return sb.ToString();
             }
 
@@ -251,7 +263,7 @@ namespace Supervertaler.Trados.Core
             {
                 sb.Append("## Segment ").Append(i.Label).AppendLine();
                 sb.AppendLine();
-                Field(sb, "Issue", i.IssueDescription);
+                Field(sb, revise ? "Change" : "Issue", i.IssueDescription);
                 Field(sb, "Suggestion", i.Suggestion);
                 Field(sb, "Evidence", i.Evidence);
                 // The texts are as the proofreader was shown them, tags as <tN>
@@ -259,7 +271,7 @@ namespace Supervertaler.Trados.Core
                 // hides it, so they are left out here, as they always were.
                 Field(sb, "Source", SegmentTagHandler.StripTagPlaceholders(i.SourceText ?? ""));
                 Field(sb, "Target", SegmentTagHandler.StripTagPlaceholders(i.TargetText ?? ""));
-                Field(sb, "Correction", i.CorrectedTarget == null ? null
+                Field(sb, revise ? "Revised" : "Correction", i.CorrectedTarget == null ? null
                     : SegmentTagHandler.StripTagPlaceholders(i.CorrectedTarget)
                       + (i.Applied ? " (applied)" : ""));
                 sb.AppendLine();
