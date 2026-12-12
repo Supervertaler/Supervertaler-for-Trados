@@ -7,7 +7,11 @@
 # the log box keeps a usable height. Batch Operations is checked in
 # Translate, Proofread and Clipboard Mode, and once more after Proofread and back,
 # so the TMX row ("Auto-backup translations to TMX" + "Open folder...") is seen after
-# it was hidden. Pictures go to -Root.
+# it was hidden. Import/Export is checked as usual, with a merged document of 12 files
+# (the file list rows in order, panel-wide, scrolling), and in a short pane (it scrolls).
+# No control may be stretched tall, and no layout table may leave an empty band between
+# rows: both are what a row that measured its wrapped text wrong looks like.
+# Pictures go to -Root.
 #
 # Two kinds of run, as in update_dialog_scaling_test.ps1:
 #  - a DPI-unaware process (96 DPI) with UiScale set as a scaled screen sets it
@@ -98,7 +102,7 @@ try {
 
     $tabs = @(
         @{ Type = 'BatchTranslateControl'; States = @('translate', 'proofread', 'clipboard', 'proofread-and-back') },
-        @{ Type = 'ImportExportControl';   States = @('default') },
+        @{ Type = 'ImportExportControl';   States = @('default', 'multifile', 'short') },
         @{ Type = 'ReportsControl';        States = @('default') }
     )
     foreach ($tab in $tabs) {
@@ -116,13 +120,24 @@ try {
                 $form.Location = New-Object Drawing.Point(-9000, -9000)
                 $form.ShowInTaskbar = $false
                 $form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::None
-                $form.ClientSize = New-Object Drawing.Size([int]($paneW * $s), [int](640 * $s))
+                $paneH = if ($state -eq 'short') { 360 } else { 640 }
+                $form.ClientSize = New-Object Drawing.Size([int]($paneW * $s), [int]($paneH * $s))
                 $ctl.Dock = [Windows.Forms.DockStyle]::Fill
                 $form.Controls.Add($ctl)
                 $form.Show(); [Windows.Forms.Application]::DoEvents()
                 if ($state -like 'proofread*') { $ctlT.GetField('_rbProofread', $Any).GetValue($ctl).Checked = $true; [Windows.Forms.Application]::DoEvents() }
                 if ($state -eq 'proofread-and-back') { $ctlT.GetField('_rbTranslate', $Any).GetValue($ctl).Checked = $true }
                 if ($state -eq 'clipboard') { $ctlT.GetField('_chkClipboardMode', $Any).GetValue($ctl).Checked = $true }
+                if ($state -eq 'multifile') {
+                    # A merged document of 12 files: more rows than the file panel shows.
+                    $feT = $plugin.GetType('Supervertaler.Trados.Controls.ImportExportControl+FileEntry', $true)
+                    $files = [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($feT))
+                    for ($n = 1; $n -le 12; $n++) {
+                        $fe = [Activator]::CreateInstance($feT); $fe.FileId = "f$n"; $fe.FileName = "Acme-PROJ-001-part-$n.docx"; $fe.SegmentCount = 10 * $n
+                        $files.Add($fe)
+                    }
+                    $ctlT.GetMethod('SetFileList').Invoke($ctl, @($files, 'f2')) | Out-Null
+                }
                 $form.PerformLayout(); [Windows.Forms.Application]::DoEvents()
 
                 $pct = [int][Math]::Round($s * 100)
@@ -151,12 +166,37 @@ try {
                 $cut = New-Object Collections.ArrayList
                 foreach ($t in $texts) {
                     if (-not $t.Text) { continue }
-                    if ($t.AutoSize) { $p = $t.GetPreferredSize([Drawing.Size]::Empty) }
+                    # An AutoSize control stretched across a table cell wraps there: measure it at that width.
+                    $wraps = $t.AutoSize -and $t.Parent -is [Windows.Forms.TableLayoutPanel] -and
+                             ($t.Anchor -band [Windows.Forms.AnchorStyles]::Left) -and ($t.Anchor -band [Windows.Forms.AnchorStyles]::Right)
+                    if ($wraps) { $p = $t.GetPreferredSize((New-Object Drawing.Size($t.Width, 0))); $p = New-Object Drawing.Size([Math]::Min($p.Width, $t.Width), $p.Height) }
+                    elseif ($t.AutoSize) { $p = $t.GetPreferredSize([Drawing.Size]::Empty) }
                     else { $p = $t.GetPreferredSize((New-Object Drawing.Size($t.Width, 0))); $p = New-Object Drawing.Size($t.Width, $p.Height) }
                     if ($t.Width -lt $p.Width -or $t.Height -lt $p.Height) { [void]$cut.Add("$(Name $t) $($t.Width)x$($t.Height) < $($p.Width)x$($p.Height)") }
                 }
                 Check ($cut.Count -eq 0) "${tag}: no text cut off ($($cut.Count) of $($texts.Count))"
                 $cut | Select-Object -First 4 | ForEach-Object { Write-Host "       $_" }
+
+                # A row that measured wrong shows as a stretched control (its text centred in
+                # a tall empty box) or as an empty band between two rows of a layout table.
+                $tall = @($texts | Where-Object { $_.AutoSize -and $_.Height -gt [int](80 * $s) } | ForEach-Object { "$(Name $_) $($_.Height) px" })
+                Check ($tall.Count -eq 0) "${tag}: no label, button or tick box stretched tall ($($tall -join ', '))"
+                $bands = New-Object Collections.ArrayList
+                $queue = New-Object Collections.Queue; $queue.Enqueue($ctl)
+                while ($queue.Count -gt 0) {
+                    $parent = $queue.Dequeue()
+                    $kids = @($parent.Controls | Where-Object { $_.Visible -and $_.Height -gt 0 })
+                    if ($parent -is [Windows.Forms.TableLayoutPanel]) {
+                        $col0 = @($kids | Where-Object { $parent.GetColumn($_) -eq 0 } | Sort-Object Top)
+                        for ($i = 1; $i -lt $col0.Count; $i++) {
+                            $g = $col0[$i].Top - $col0[$i - 1].Bottom
+                            if ($g -gt [int](24 * $s)) { [void]$bands.Add("$(Name $col0[$i - 1]) .. $(Name $col0[$i]) $g px") }
+                        }
+                    }
+                    foreach ($k in $kids) { if ($k.Controls.Count -gt 0 -and -not ($k -is [Windows.Forms.ComboBox]) -and -not ($k -is [Windows.Forms.UpDownBase])) { $queue.Enqueue($k) } }
+                }
+                Check ($bands.Count -eq 0) "${tag}: no empty band between rows ($($bands.Count))"
+                $bands | Select-Object -First 4 | ForEach-Object { Write-Host "       $_" }
 
                 # Past the right edge: every visible control, in the tab's own coordinates.
                 $past = New-Object Collections.ArrayList
@@ -177,6 +217,22 @@ try {
                 if ($tab.Type -eq 'BatchTranslateControl') {
                     $log = $ctlT.GetField('_txtLog', $Any).GetValue($ctl)
                     Check ($log.Height -ge [int](40 * $s)) "${tag}: log box at least 40 px tall ($($log.Height))"
+                }
+                if ($tab.Type -eq 'ImportExportControl') {
+                    $log = $ctlT.GetField('_txtLog', $Any).GetValue($ctl)
+                    Check ($log.Height -ge [int](160 * $s) - 1) "${tag}: log box at least 160 px tall ($($log.Height))"
+                    if ($state -eq 'short') {
+                        $tbl = $ctl.Controls[0]
+                        Check ($tbl.VerticalScroll.Visible) "${tag}: a short pane scrolls"
+                    }
+                    if ($state -eq 'multifile') {
+                        $pnl = $ctlT.GetField('_pnlFiles', $Any).GetValue($ctl)
+                        $rows = @($ctlT.GetField('_fileCheckBoxes', $Any).GetValue($ctl))
+                        $inOrder = $true
+                        for ($n = 1; $n -lt $rows.Count; $n++) { if ($rows[$n].Top -le $rows[$n - 1].Top) { $inOrder = $false } }
+                        $fullWidth = @($rows | Where-Object { $_.Width -lt $pnl.ClientSize.Width - 1 }).Count -eq 0
+                        Check ($pnl.Visible -and $rows.Count -eq 12 -and $inOrder -and $fullWidth -and $pnl.VerticalScroll.Visible) ("${tag}: 12 file rows shown top-down in order, panel-wide, scrolling (first '{0}')" -f $rows[0].Text)
+                    }
                 }
 
                 if ($tab.Type -eq 'BatchTranslateControl') {

@@ -67,14 +67,6 @@ namespace Supervertaler.Trados.Controls
         // State.
         private int _totalSegments;
 
-        // The multi-file block is hidden for single-file documents (the usual
-        // case). Everything laid out below it moves up by the block's height
-        // then, instead of leaving an empty gap where it would be.
-        private readonly List<Control> _belowFiles = new List<Control>();
-        private readonly List<int> _belowFilesTop = new List<int>();
-        private int _filesBlockHeight;
-        private int _contentHeight;
-        private int _minLogHeight;
 
         // ─── Public events ────────────────────────────────────────────
 
@@ -128,17 +120,14 @@ namespace Supervertaler.Trados.Controls
             BackColor = Color.White;
             Font = new Font("Segoe UI", UiScale.FontSize(8.5f));
 
-            // Enable vertical scrolling so the tab still works on laptop-
-            // sized screens where the log textbox would otherwise be off
-            // the bottom of the panel. AutoScrollMinSize is set after all
-            // child controls are added (see the bottom of this method)
-            // so WinForms knows how tall the virtual canvas needs to be.
-            AutoScroll = true;
+            // No control on this tab has a computed position (#142): the rows are
+            // stacked by one TableLayoutPanel and every row sizes itself to its
+            // text. That table scrolls when the pane is too short for it, so the
+            // tab still works on a laptop screen. It is put together at the end
+            // of this method, after the controls.
 
             var bodyFont = new Font("Segoe UI", UiScale.FontSize(8.5f));
             var labelColor = Color.FromArgb(60, 60, 60);
-            int leftMargin = UiScale.Pixels(12);
-            int y = UiScale.Pixels(10);
 
             // ─── Header ──────────────────────────────────────────────
             // The panel-level "?" button at the very top-right of the
@@ -149,26 +138,18 @@ namespace Supervertaler.Trados.Controls
             var lblHeader = new Label
             {
                 Text = "Import/Export",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(11f), FontStyle.Bold),
                 ForeColor = Color.FromArgb(20, 20, 20)
             };
-            Controls.Add(lblHeader);
-            y += UiScale.Pixels(28);
 
             var lblBlurb = new Label
             {
                 Text = "Export bilingual files for proofreaders or clients, then re-import edits back into Trados.",
-                Location = new Point(leftMargin, y),
-                AutoSize = false,
-                Width = UiScale.Pixels(540),
-                Height = UiScale.Pixels(32),
+                AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
-            Controls.Add(lblBlurb);
-            y += UiScale.Pixels(36);
 
             // Tag-handling hint. Inline formatting (bold, italic, field
             // codes, page numbers) is serialised as numbered <t1>...</t1>
@@ -183,32 +164,24 @@ namespace Supervertaler.Trados.Controls
                 Text = "Inline formatting shows as <b>...</b>, <i>...</i>, <u>...</u> markers " +
                        "(or <t1>...</t1> for field codes / page numbers). Reorder markers around " +
                        "your translation; remove a pair to drop that formatting.",
-                Location = new Point(leftMargin, y),
-                AutoSize = false,
-                Width = UiScale.Pixels(540),
-                Height = UiScale.Pixels(56),
+                AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(8f), FontStyle.Italic),
                 ForeColor = Color.FromArgb(60, 90, 140)
             };
-            Controls.Add(lblTagCaveat);
-            y += UiScale.Pixels(60);
 
             // ─── Format row ──────────────────────────────────────────
             var lblFormat = new Label
             {
                 Text = "Format:",
-                Location = new Point(leftMargin, y + UiScale.Pixels(4)),
                 // AutoSize: a fixed size kept the default 23 px height at every
                 // scaling and cut the word off from 125% up (#142).
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
-            Controls.Add(lblFormat);
 
             _cmbFormat = new ComboBox
             {
-                Location = new Point(leftMargin + UiScale.Pixels(72), y),
                 Width = UiScale.Pixels(220),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = bodyFont
@@ -218,8 +191,6 @@ namespace Supervertaler.Trados.Controls
             _cmbFormat.Items.Add("HTML report (.html, read-only)");
             _cmbFormat.SelectedIndex = 0;
             SizeDropDownToFitItems(_cmbFormat);
-            Controls.Add(_cmbFormat);
-            y += UiScale.Pixels(30);
 
             // Layout is no longer user-selectable: each format has exactly one
             // layout (DOCX/HTML → 5-column Bilingual Table; Text → bracketed
@@ -231,19 +202,12 @@ namespace Supervertaler.Trados.Controls
             // exported file can be edited and round-tripped back into Trados.
             _lblRoundTripStatus = new Label
             {
-                Location = new Point(leftMargin + UiScale.Pixels(72), y),
-                AutoSize = false,
-                // Wide + tall enough for the longest message to wrap to ~3 lines
-                // without clipping (the box has AutoSize off, so it clips text
-                // that overflows its bounds — see the earlier truncation bug).
-                Width = UiScale.Pixels(540),
-                Height = UiScale.Pixels(46),
+                // Wraps to the width of its cell, as tall as the message needs.
+                AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(8f))
             };
-            Controls.Add(_lblRoundTripStatus);
             _cmbFormat.SelectedIndexChanged += (s, e) => UpdateRoundTripStatus();
             UpdateRoundTripStatus();
-            y += UiScale.Pixels(50);
 
             // ─── Strict tag-integrity check ──────────────────────────
             // Default ON: re-import refuses to apply a segment when the
@@ -251,10 +215,9 @@ namespace Supervertaler.Trados.Controls
             // tags — applying it would create a Trados QA failure (source
             // tags must appear in target). Power users can toggle this off
             // when they're intentionally stripping tags.
-            _chkStrictTagCheck = new CheckBox
+            _chkStrictTagCheck = new WrappingCheckBox
             {
                 Text = "Refuse to apply edits that drop source-required tags (recommended)",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -269,8 +232,6 @@ namespace Supervertaler.Trados.Controls
                 "When OFF: tag-mismatched edits are applied verbatim with a per-segment " +
                 "warning in the log. Only turn this off if you're intentionally " +
                 "stripping tags and you know the consequences.");
-            Controls.Add(_chkStrictTagCheck);
-            y += UiScale.Pixels(24);
 
             // v4.20.18: include locked segments toggle. Default ON
             // matches pre-v4.20.18 behaviour (everything exported). When
@@ -280,10 +241,9 @@ namespace Supervertaler.Trados.Controls
             // When ON, locked rows get a 🔒 prefix in the Status column
             // so the proofreader can see at a glance which ones won't
             // round-trip back to Trados.
-            _chkIncludeLocked = new CheckBox
+            _chkIncludeLocked = new WrappingCheckBox
             {
                 Text = "Include locked segments (🔒 marked in Status column)",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -298,18 +258,15 @@ namespace Supervertaler.Trados.Controls
                 "When OFF: locked segments are skipped entirely. Useful on large " +
                 "projects where most segments are locked-approved and the proofreader " +
                 "should only see what's actually still editable.");
-            Controls.Add(_chkIncludeLocked);
-            y += UiScale.Pixels(24);
 
             // Whether your Trados comments travel with the file. Both answers are
             // ordinary - a reviewer answering queries needs them, a client
             // receiving a deliverable usually should not see working notes - so
             // this is a plain choice, not a warning. Default ON: comments in a
             // bilingual file are much of the reason for sending one.
-            _chkIncludeComments = new CheckBox
+            _chkIncludeComments = new WrappingCheckBox
             {
                 Text = "Include Trados comments",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -326,8 +283,6 @@ namespace Supervertaler.Trados.Controls
                 "for them.\r\n\r\n" +
                 "Either way, comments are not read back on re-import - only the " +
                 "target text is.");
-            Controls.Add(_chkIncludeComments);
-            y += UiScale.Pixels(24);
 
             // v4.20.24: confirmation-status filter. A row of checkboxes —
             // one per Trados ConfirmationLevel — that lets the user
@@ -339,13 +294,10 @@ namespace Supervertaler.Trados.Controls
             var lblStatuses = new Label
             {
                 Text = "Statuses to include in export:",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(9f), FontStyle.Bold),
                 ForeColor = labelColor
             };
-            Controls.Add(lblStatuses);
-            y += UiScale.Pixels(20);
 
             // Two rows of 3 checkboxes. Order matches the Trados
             // ConfirmationLevel enum's natural progression — unconfirmed
@@ -360,28 +312,12 @@ namespace Supervertaler.Trados.Controls
             };
             _statusCheckBoxes = new System.Collections.Generic.List<CheckBox>();
 
-            // The column has to fit the widest label. These checkboxes are
-            // AutoSize, so each is as wide as its own text: with a fixed column
-            // width the long one ("Approved (translation)") overran into the next
-            // column and clipped the checkbox sitting there. Measuring keeps that
-            // right whatever the labels say and at any DPI scaling.
-            int colWidth = UiScale.Pixels(180);
-            foreach (var label in statusLabels)
-            {
-                var needed = TextRenderer.MeasureText(label, bodyFont).Width
-                             + UiScale.Pixels(34);   // checkbox glyph + gap
-                if (needed > colWidth) colWidth = needed;
-            }
-            int rowHeight = UiScale.Pixels(22);
             for (int i = 0; i < statusEnumNames.Length; i++)
             {
-                int col = i % 3;
-                int row = i / 3;
                 var cb = new CheckBox
                 {
                     Text = statusLabels[i],
                     Tag = statusEnumNames[i],   // raw enum name for comparison
-                    Location = new Point(leftMargin + col * colWidth, y + row * rowHeight),
                     AutoSize = true,
                     Checked = true,
                     Font = bodyFont,
@@ -390,10 +326,16 @@ namespace Supervertaler.Trados.Controls
                     FlatStyle = FlatStyle.System,
                     UseVisualStyleBackColor = true
                 };
-                Controls.Add(cb);
                 _statusCheckBoxes.Add(cb);
             }
-            y += rowHeight * 2 + UiScale.Pixels(6);
+            // Every box as wide as the widest, its own measured size, so they
+            // line up in columns as they flow; a narrow pane wraps them onto
+            // more lines (#142).
+            int statusWidth = 0;
+            foreach (var cb in _statusCheckBoxes)
+                statusWidth = Math.Max(statusWidth, cb.PreferredSize.Width);
+            foreach (var cb in _statusCheckBoxes)
+                cb.MinimumSize = new Size(statusWidth + UiScale.Pixels(16), 0);
 
             // ─── Multi-file controls (hidden when single-file) ───────
             // Trados projects can have many files; users can also open
@@ -401,18 +343,14 @@ namespace Supervertaler.Trados.Controls
             // active document contains more than one file, we surface a
             // checklist + output-mode chooser. Single-file documents
             // hide all of this and behave like before.
-            int filesBlockTop = y;
             _lblFilesHeading = new Label
             {
                 Text = "Files to export:",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(9f), FontStyle.Bold),
                 ForeColor = labelColor,
                 Visible = false
             };
-            Controls.Add(_lblFilesHeading);
-            y += UiScale.Pixels(20);
 
             // Panel of CheckBox rows (replaces CheckedListBox in v4.20.8 —
             // CheckedListBox's distinct "highlighted" vs "checked" states
@@ -421,23 +359,17 @@ namespace Supervertaler.Trados.Controls
             // exceeds the visible area.
             _pnlFiles = new Panel
             {
-                Location = new Point(leftMargin, y),
-                Width = UiScale.Pixels(540),
                 Height = UiScale.Pixels(110),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                 AutoScroll = true,
                 BorderStyle = BorderStyle.FixedSingle,
                 BackColor = SystemColors.Window,
                 Visible = false
             };
-            Controls.Add(_pnlFiles);
-            y += _pnlFiles.Height + UiScale.Pixels(4);
 
             // Quick-select buttons row.
             _btnSelectActive = new Button
             {
                 Text = "Active only",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(90), UiScale.Pixels(24)),
@@ -451,12 +383,10 @@ namespace Supervertaler.Trados.Controls
                 "Select only the file your cursor is currently on in the Trados editor. " +
                 "Quick way to export just the one file you're actively translating from " +
                 "a multi-file merged document, without unchecking the others manually.");
-            Controls.Add(_btnSelectActive);
 
             _btnSelectAll = new Button
             {
                 Text = "All",
-                Location = new Point(_btnSelectActive.Right + UiScale.Pixels(6), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(60), UiScale.Pixels(24)),
@@ -465,12 +395,10 @@ namespace Supervertaler.Trados.Controls
                 Visible = false
             };
             _btnSelectAll.Click += (s, e) => CheckAllFiles(true);
-            Controls.Add(_btnSelectAll);
 
             _btnSelectNone = new Button
             {
                 Text = "None",
-                Location = new Point(_btnSelectAll.Right + UiScale.Pixels(6), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(60), UiScale.Pixels(24)),
@@ -479,74 +407,46 @@ namespace Supervertaler.Trados.Controls
                 Visible = false
             };
             _btnSelectNone.Click += (s, e) => CheckAllFiles(false);
-            Controls.Add(_btnSelectNone);
-            y += UiScale.Pixels(32);
 
             // Output mode radios.
             _lblOutputMode = new Label
             {
                 Text = "Output:",
-                Location = new Point(leftMargin, y + UiScale.Pixels(2)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
                 Visible = false
             };
-            Controls.Add(_lblOutputMode);
 
             _rbCombineOne = new RadioButton
             {
                 Text = "Combine into one file",
-                Location = new Point(leftMargin + UiScale.Pixels(60), y),
                 AutoSize = true,
                 Font = bodyFont,
                 Checked = true,
                 Visible = false
             };
-            Controls.Add(_rbCombineOne);
 
             _rbSeparatePerFile = new RadioButton
             {
                 Text = "Separate file per file",
-                // .Right at construction time hasn't been widened by
-                // AutoSize yet, so we'd end up overlapping the previous
-                // radio. Use a fixed offset that's wide enough for the
-                // "Combine into one file" label at typical font/dpi.
-                Location = new Point(leftMargin + UiScale.Pixels(60) + UiScale.Pixels(190), y),
                 AutoSize = true,
                 Font = bodyFont,
                 Visible = false
             };
-            Controls.Add(_rbSeparatePerFile);
-
-            // Belt-and-suspenders: once Combine has been auto-sized,
-            // re-anchor Separate to flush-right of it. Same pattern as
-            // the Copy/Paste fix in BatchTranslateControl.
-            _rbCombineOne.SizeChanged += (s, e) =>
-            {
-                _rbSeparatePerFile.Location = new Point(
-                    _rbCombineOne.Right + UiScale.Pixels(16),
-                    _rbSeparatePerFile.Location.Y);
-            };
-            y += UiScale.Pixels(28);
-            _filesBlockHeight = y - filesBlockTop;
-            int firstBelowFiles = Controls.Count;
 
             // ─── Segment count + action buttons ──────────────────────
             _lblSegmentCount = new Label
             {
                 Text = "Segments: 0",
-                Location = new Point(leftMargin, y + UiScale.Pixels(4)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
-            Controls.Add(_lblSegmentCount);
 
             _btnExport = new Button
             {
                 Text = "📤  Export",
-                Location = new Point(leftMargin + UiScale.Pixels(150), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(110), UiScale.Pixels(28)),
@@ -554,12 +454,10 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnExport.Click += (s, e) => RaiseExport();
-            Controls.Add(_btnExport);
 
             _btnImport = new Button
             {
                 Text = "📥  Re-import…",
-                Location = new Point(_btnExport.Right + UiScale.Pixels(8), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(140), UiScale.Pixels(28)),
@@ -567,44 +465,33 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnImport.Click += (s, e) => OnImportButton();
-            Controls.Add(_btnImport);
-            y += UiScale.Pixels(40);
 
             // ─── History heading + list ──────────────────────────────
             _lblHistoryHeading = new Label
             {
                 Text = "Recent exports",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(9f), FontStyle.Bold),
                 ForeColor = labelColor
             };
-            Controls.Add(_lblHistoryHeading);
-            y += UiScale.Pixels(22);
 
             _lvHistory = new ListView
             {
-                Location = new Point(leftMargin, y),
-                Width = UiScale.Pixels(540),
                 Height = UiScale.Pixels(150),
                 View = View.Details,
                 FullRowSelect = true,
                 MultiSelect = false,
                 GridLines = false,
                 HeaderStyle = ColumnHeaderStyle.Nonclickable,
-                Font = bodyFont,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                Font = bodyFont
             };
             _lvHistory.Columns.Add("When", UiScale.Pixels(130));
             _lvHistory.Columns.Add("Format", UiScale.Pixels(70));
             _lvHistory.Columns.Add("File", UiScale.Pixels(330));
-            Controls.Add(_lvHistory);
-            y += _lvHistory.Height + UiScale.Pixels(6);
 
             _btnOpenFile = new Button
             {
                 Text = "Open file",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(90), UiScale.Pixels(26)),
@@ -612,12 +499,10 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnOpenFile.Click += (s, e) => OnOpenFileClicked();
-            Controls.Add(_btnOpenFile);
 
             _btnOpenFolder = new Button
             {
                 Text = "Open folder",
-                Location = new Point(_btnOpenFile.Right + UiScale.Pixels(8), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(100), UiScale.Pixels(26)),
@@ -625,12 +510,10 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnOpenFolder.Click += (s, e) => OnOpenFolderClicked();
-            Controls.Add(_btnOpenFolder);
 
             _btnReImportSelected = new Button
             {
                 Text = "Re-import this",
-                Location = new Point(_btnOpenFolder.Right + UiScale.Pixels(8), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(UiScale.Pixels(110), UiScale.Pixels(26)),
@@ -638,36 +521,19 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnReImportSelected.Click += (s, e) => OnReImportSelectedClicked();
-            Controls.Add(_btnReImportSelected);
-            y += UiScale.Pixels(34);
 
             // ─── Log ─────────────────────────────────────────────────
             _lblLog = new Label
             {
                 Text = "Log:",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
-            Controls.Add(_lblLog);
-            // From the label's own height: a fixed 18 px put the log box over the
-            // foot of "Log:" at 100% and 125% (#142).
-            y += _lblLog.PreferredHeight + UiScale.Pixels(2);
-
-            // Log textbox. Fixed minimum height instead of stretching to
-            // fill the bottom — with the panel set to AutoScroll, anchoring
-            // to Bottom would compute the wrong height (Bottom would mean
-            // bottom-of-viewport, but the panel's content extends beyond
-            // the viewport on smaller screens). OnResize keeps the textbox
-            // wide enough to fill the available horizontal space; the
-            // height is fixed at 160 px so the panel below can scroll.
-            int logH = UiScale.Pixels(160);
-            _minLogHeight = logH;
+            // Log textbox: fills what the rows above leave, and never gets
+            // shorter than 160 px - a short pane scrolls instead.
             _txtLog = new TextBox
             {
-                Location = new Point(leftMargin, y),
-                Height = logH,
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
@@ -676,44 +542,122 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(60, 60, 60),
                 BorderStyle = BorderStyle.FixedSingle,
                 WordWrap = true,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(0, UiScale.Pixels(160))
             };
-            Controls.Add(_txtLog);
-            y += logH + UiScale.Pixels(8);
 
-            for (int i = firstBelowFiles; i < Controls.Count; i++)
+            // ─── Layout (#142) ───────────────────────────────────────
+            // One column of rows. Each row is as tall as its tallest visible
+            // control, so the multi-file rows take no room while they are hidden
+            // (single-file documents). Rows of several controls flow left to
+            // right and wrap in a narrow pane, centred on their line.
+            var gap = new Padding(UiScale.Pixels(3));
+            var layout = new TableLayoutPanel
             {
-                _belowFiles.Add(Controls[i]);
-                _belowFilesTop.Add(Controls[i].Top);
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                Padding = new Padding(UiScale.Pixels(9), UiScale.Pixels(7), UiScale.Pixels(9), UiScale.Pixels(5)),
+                BackColor = Color.White,
+                AutoScroll = true,
+                GrowStyle = TableLayoutPanelGrowStyle.AddRows
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+            void Row(Control c, Padding? margin = null, bool fill = false)
+            {
+                if (!(c is FlowLayoutPanel) && !(c is TableLayoutPanel))
+                {
+                    c.Margin = margin ?? gap;
+                    // Full width: a wrapping label wraps there; a list fills it.
+                    c.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+                }
+                layout.RowStyles.Add(fill
+                    ? new RowStyle(SizeType.Percent, 100f)
+                    : new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(c, 0, layout.RowStyles.Count - 1);
             }
-            _contentHeight = y;
-            ApplyFilesBlockLayout(false);
+
+            FlowLayoutPanel Flow(IEnumerable<Control> items)
+            {
+                var f = new FlowLayoutPanel
+                {
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    WrapContents = true,
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Margin = Padding.Empty,
+                    Padding = Padding.Empty,
+                    BackColor = Color.Transparent
+                };
+                foreach (var item in items)
+                {
+                    item.Margin = gap;
+                    item.Anchor = AnchorStyles.Left;
+                    f.Controls.Add(item);
+                }
+                return f;
+            }
+
+            // Format and the re-import note below it share a label column.
+            var formatGrid = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 2,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            formatGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            formatGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            formatGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            formatGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            lblFormat.Anchor = AnchorStyles.Left;
+            lblFormat.Margin = new Padding(gap.Left, gap.Top, UiScale.Pixels(12), gap.Bottom);
+            // The list keeps its width and gives way in a narrow pane.
+            _cmbFormat.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _cmbFormat.MinimumSize = new Size(UiScale.Pixels(80), 0);
+            _cmbFormat.MaximumSize = new Size(UiScale.Pixels(280), 0);
+            _cmbFormat.Margin = gap;
+            _lblRoundTripStatus.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _lblRoundTripStatus.Margin = gap;
+            formatGrid.Controls.Add(lblFormat, 0, 0);
+            formatGrid.Controls.Add(_cmbFormat, 1, 0);
+            formatGrid.Controls.Add(_lblRoundTripStatus, 1, 1);
+
+            Row(lblHeader, new Padding(gap.Left, gap.Top, gap.Right, UiScale.Pixels(6)));
+            Row(lblBlurb);
+            Row(lblTagCaveat, new Padding(gap.Left, gap.Top, gap.Right, UiScale.Pixels(8)));
+            Row(formatGrid);
+            Row(_chkStrictTagCheck);
+            Row(_chkIncludeLocked);
+            Row(_chkIncludeComments);
+            Row(lblStatuses, new Padding(gap.Left, UiScale.Pixels(8), gap.Right, gap.Bottom));
+            // At most three to a line, as the old two rows of three.
+            var statusRow = Flow(_statusCheckBoxes);
+            statusRow.MaximumSize = new Size(3 * (_statusCheckBoxes[0].MinimumSize.Width + gap.Horizontal), 0);
+            Row(statusRow);
+            Row(_lblFilesHeading, new Padding(gap.Left, UiScale.Pixels(8), gap.Right, gap.Bottom));
+            Row(_pnlFiles);
+            Row(Flow(new Control[] { _btnSelectActive, _btnSelectAll, _btnSelectNone }));
+            Row(Flow(new Control[] { _lblOutputMode, _rbCombineOne, _rbSeparatePerFile }));
+            var actionRow = Flow(new Control[] { _lblSegmentCount, _btnExport, _btnImport });
+            actionRow.Margin = new Padding(0, UiScale.Pixels(6), 0, UiScale.Pixels(6));
+            Row(actionRow);
+            Row(_lblHistoryHeading);
+            Row(_lvHistory);
+            Row(Flow(new Control[] { _btnOpenFile, _btnOpenFolder, _btnReImportSelected }));
+            Row(_lblLog);
+            Row(_txtLog, null, fill: true);
+            _txtLog.Anchor = AnchorStyles.None;
+            _txtLog.Dock = DockStyle.Fill;
+            _lblSegmentCount.Margin = new Padding(gap.Left, gap.Top, UiScale.Pixels(24), gap.Bottom);
+            _lblOutputMode.Margin = new Padding(gap.Left, gap.Top, UiScale.Pixels(12), gap.Bottom);
+            _rbCombineOne.Margin = new Padding(gap.Left, gap.Top, UiScale.Pixels(16), gap.Bottom);
+            Controls.Add(layout);
 
             ResumeLayout(false);
-
-            Resize += OnResize;
-            OnResize(this, EventArgs.Empty);
-        }
-
-        private void OnResize(object sender, EventArgs e)
-        {
-            if (_txtLog == null) return;
-            // Subtract a bit extra to leave room for the vertical scrollbar
-            // that AutoScroll may show when the panel is too small for its
-            // content.
-            int rightPad = UiScale.Pixels(40);
-            int wAvail = Math.Max(UiScale.Pixels(100), Width - rightPad);
-
-            _lvHistory.Width = wAvail;
-            _txtLog.Width = wAvail;
-
-            // The log takes whatever height is left below it, so a tall pane
-            // has no empty band at the bottom. It never shrinks below its
-            // minimum; a short pane scrolls instead (AutoScrollMinSize already
-            // counts the minimum height).
-            int logTop = _txtLog.Top - AutoScrollPosition.Y;     // layout position, scroll removed
-            int fill = ClientSize.Height - logTop - UiScale.Pixels(8);
-            _txtLog.Height = Math.Max(_minLogHeight, fill);
         }
 
         // ─── Public API ───────────────────────────────────────────────
@@ -799,22 +743,20 @@ namespace Supervertaler.Trados.Controls
                 var list = files == null ? new List<FileEntry>() : new List<FileEntry>(files);
                 bool multi = list.Count > 1;
 
+                // Each row docks to the top of the panel and is as wide as the
+                // panel; the panel scrolls when there are more than fit (#142).
                 int rowH = UiScale.Pixels(22);
-                int rowY = UiScale.Pixels(2);
-                int rowX = UiScale.Pixels(4);
-                int rowW = Math.Max(UiScale.Pixels(200), _pnlFiles.Width - UiScale.Pixels(24));
                 foreach (var f in list)
                 {
                     var cb = new CheckBox
                     {
                         Text = f?.ToString() ?? "",
                         Tag = f,
-                        Location = new Point(rowX, rowY),
-                        Width = Math.Max(UiScale.Pixels(200), rowW),
+                        Dock = DockStyle.Top,
                         Height = rowH,
+                        Padding = new Padding(UiScale.Pixels(4), 0, 0, 0),
                         AutoEllipsis = true,
                         Checked = true,                   // default: every file checked
-                        Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
                         Font = _pnlFiles.Font,
                         UseVisualStyleBackColor = true,
                         // No tab-stop = no keyboard focus rectangle. Combined
@@ -826,10 +768,12 @@ namespace Supervertaler.Trados.Controls
                         FlatStyle = FlatStyle.System
                     };
                     cb.CheckedChanged += OnFileCheckChanged;
-                    _pnlFiles.Controls.Add(cb);
                     _fileCheckBoxes.Add(cb);
-                    rowY += rowH;
                 }
+                // Docked rows stack from the last added up, so add them in
+                // reverse to show the first file at the top.
+                for (int i = _fileCheckBoxes.Count - 1; i >= 0; i--)
+                    _pnlFiles.Controls.Add(_fileCheckBoxes[i]);
 
                 _lblFilesHeading.Visible = multi;
                 _pnlFiles.Visible = multi;
@@ -839,26 +783,7 @@ namespace Supervertaler.Trados.Controls
                 _lblOutputMode.Visible = multi;
                 _rbCombineOne.Visible = multi;
                 _rbSeparatePerFile.Visible = multi;
-                ApplyFilesBlockLayout(multi);
             });
-        }
-
-        /// <summary>Places everything below the multi-file block: right under the
-        /// status checkboxes when the block is hidden, under the block when it is
-        /// shown. Also tells AutoScroll how tall the content is (width 0 = no
-        /// horizontal scrolling).</summary>
-        private void ApplyFilesBlockLayout(bool multi)
-        {
-            int shift = multi ? 0 : -_filesBlockHeight;
-            // Child positions are relative to the scrolled view, so add the
-            // current scroll offset (0 or negative) to the layout position.
-            int scroll = AutoScrollPosition.Y;
-            SuspendLayout();
-            for (int i = 0; i < _belowFiles.Count; i++)
-                _belowFiles[i].Top = _belowFilesTop[i] + shift + scroll;
-            AutoScrollMinSize = new Size(0, _contentHeight + shift);
-            ResumeLayout(false);
-            OnResize(this, EventArgs.Empty);   // the log's fill height depends on where it now starts
         }
 
         private void OnFileCheckChanged(object sender, EventArgs e)
