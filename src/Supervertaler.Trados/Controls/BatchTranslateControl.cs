@@ -239,7 +239,6 @@ namespace Supervertaler.Trados.Controls
         public BatchTranslateControl()
         {
             BuildUI();
-            Resize += (s, e) => LayoutPromptRow();
         }
 
         private void BuildUI()
@@ -263,11 +262,10 @@ namespace Supervertaler.Trados.Controls
             // Local helper: shorter than UiScale.Pixels at every call site.
             int Px(int p) => UiScale.Pixels(p);
 
-            // Standard column positions used throughout the panel.
-            int leftMargin = Px(12);
-            int labelColumn = Px(100); // x-position where value controls (combo, etc.) start
-
-            var y = Px(10);
+            // No control on this tab has a computed position (#142): the rows are
+            // stacked by one TableLayoutPanel and every row sizes itself to its
+            // text, so nothing overlaps at any scaling or pane width. The layout
+            // is put together at the end of this method, after the controls.
 
             // ─── Header ────────────────────────────────────────
             _lblHeader = new Label
@@ -275,28 +273,23 @@ namespace Supervertaler.Trados.Controls
                 Text = "Batch Operations",
                 Font = headerFont,
                 ForeColor = Color.FromArgb(50, 50, 50),
-                Location = new Point(leftMargin, y),
                 AutoSize = true
             };
-            Controls.Add(_lblHeader);
-            y += Px(26);
 
             // ─── Mode Toggle ──────────────────────────────────
-            _modePanel = new Panel
+            // One radio after the other, each as wide as its text; a further
+            // mode is one more radio added to this panel.
+            _modePanel = new FlowLayoutPanel
             {
-                Location = new Point(leftMargin, y),
-                // AutoSize so the panel always fits the radios; a fixed height
-                // clipped the radio text at high DPI + Windows text scaling.
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(Px(300), Px(26)),
+                WrapContents = true,
                 BackColor = Color.Transparent
             };
 
             _rbTranslate = new RadioButton
             {
                 Text = "Translate",
-                Location = new Point(0, Px(2)),
                 AutoSize = true,
                 MinimumSize = new Size(0, Px(22)),
                 Font = bodyFont,
@@ -309,31 +302,22 @@ namespace Supervertaler.Trados.Controls
             _rbProofread = new RadioButton
             {
                 Text = "Proofread",
-                // Position is computed dynamically below from _rbTranslate's
-                // measured width – at high DPI / large font sizes the
-                // "Translate" label can exceed any fixed offset and overlap
-                // the second radio button. PreferredSize gives the AutoSize
-                // measurement before the control is added to its parent.
                 AutoSize = true,
                 MinimumSize = new Size(0, Px(22)),
                 Font = bodyFont,
                 ForeColor = labelColor,
                 FlatStyle = FlatStyle.Flat
             };
-            _rbProofread.Location = new Point(
-                _rbTranslate.PreferredSize.Width + Px(20),
-                Px(2));
+            _rbTranslate.Margin = new Padding(0, Px(2), Px(20), 0);
+            _rbProofread.Margin = new Padding(0, Px(2), Px(20), 0);
 
             _modePanel.Controls.Add(_rbTranslate);
             _modePanel.Controls.Add(_rbProofread);
-            Controls.Add(_modePanel);
-            y += Px(28);
 
             // ─── Clipboard Mode ──────────────────────────────────
             _chkClipboardMode = new CheckBox
             {
                 Text = "Clipboard Mode",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -349,14 +333,11 @@ namespace Supervertaler.Trados.Controls
                 "copy the reply and click Paste from Clipboard.\r\n\r\n" +
                 "AutoPrompt: copies its request too. Paste the chat’s reply back with\r\n" +
                 "Paste prompt from Clipboard, and the prompt is checked and saved.");
-            Controls.Add(_chkClipboardMode);
-            y += Px(24);
 
             // ─── TM matches (#110, #116) ────
             _chkSendTmMatches = new CheckBox
             {
                 Text = "Send TM matches to the AI",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -379,12 +360,10 @@ namespace Supervertaler.Trados.Controls
                 "This box is for Batch Translate and Translate active segment (Alt+T). Chat,\r\n" +
                 "QuickLauncher and AutoPrompt have a box of their own: “Include TM matches in\r\n" +
                 "AI context” in Settings → AI Settings.");
-            Controls.Add(_chkSendTmMatches);
 
             _chkTargetOnly = new CheckBox
             {
                 Text = "Translation only (no source)",
-                Location = _chkSendTmMatches.Location,
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -401,9 +380,7 @@ namespace Supervertaler.Trados.Controls
                 "Without the source it cannot check accuracy, omissions or terminology, so\r\n" +
                 "no termbase is sent either. Untick it for the full check.\r\n\r\n" +
                 "Not remembered: Studio always starts with the full check.");
-            Controls.Add(_chkTargetOnly);
 
-            y += Px(24);
 
             // ─── Document context (208) ────
             // Under the TM-matches row, in Translate and in Proofread mode alike.
@@ -411,7 +388,6 @@ namespace Supervertaler.Trados.Controls
             _chkIncludeDocument = new CheckBox
             {
                 Text = DocumentContextLabel,
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -432,15 +408,12 @@ namespace Supervertaler.Trados.Controls
                 "own, on the Chat tab.\r\n\r\n" +
                 "AutoPrompt is not affected: it always reads the whole document, because\r\n" +
                 "the document is what it writes the prompt from.");
-            Controls.Add(_chkIncludeDocument);
 
-            y += Px(24);
 
             // ─── Retry option ────
             _chkRetry = new CheckBox
             {
                 Text = "Retry segments left empty",
-                Location = new Point(leftMargin + Px(2), y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor,
@@ -449,21 +422,17 @@ namespace Supervertaler.Trados.Controls
             var retryTip = new ToolTip { AutoPopDelay = 10000, InitialDelay = 300 };
             retryTip.SetToolTip(_chkRetry,
                 "Re-translate any segments the model leaves empty, in extra passes.\r\n");
-            Controls.Add(_chkRetry);
-            y += Px(26);
 
             // ─── Scope ─────────────────────────────────────────
             _lblScopeLabel = new Label
             {
                 Text = "Scope:",
-                Location = new Point(leftMargin, y + Px(3)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
             _cmbScope = new ComboBox
             {
-                Location = new Point(labelColumn, y),
                 // Wider so "Empty segments only" isn't clipped at high DPI.
                 Width = Px(260),
                 DropDownStyle = ComboBoxStyle.DropDownList,
@@ -481,20 +450,16 @@ namespace Supervertaler.Trados.Controls
                 "   so confirmed/signed-off work is left untouched\n" +
                 "• Filtered segments – whatever Trados' display filter currently shows\n" +
                 "• Filtered (empty only) – empty segments within the display filter");
-            Controls.Add(_lblScopeLabel);
-            Controls.Add(_cmbScope);
 
             _lblMaxSegLabel = new Label
             {
                 Text = "Limit:",
-                Location = new Point(_cmbScope.Right + Px(12), y + Px(3)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
             _nudMaxSegments = new NumericUpDown
             {
-                Location = new Point(_lblMaxSegLabel.Right + Px(4), y),
                 Width = Px(60),
                 Minimum = 0,
                 Maximum = 99999,
@@ -510,22 +475,18 @@ namespace Supervertaler.Trados.Controls
                 "Maximum number of segments to process.\r\n" +
                 "0 = no limit (process all matching segments).\r\n" +
                 "Useful for testing prompts on a small subset.");
-            Controls.Add(_lblMaxSegLabel);
-            Controls.Add(_nudMaxSegments);
 
             // Batch size, beside Limit: it is chosen per run as often as Scope is,
             // and used to be reachable only through Settings (14 Nov 2026).
             _lblBatchSizeLabel = new Label
             {
                 Text = "Batch size:",
-                Location = new Point(_nudMaxSegments.Right + Px(12), y + Px(3)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
             _nudBatchSize = new NumericUpDown
             {
-                Location = new Point(_lblBatchSizeLabel.Left + _lblBatchSizeLabel.PreferredWidth + Px(4), y),
                 Width = Px(50),
                 Minimum = 5,
                 Maximum = MaxBatchSize,
@@ -545,22 +506,17 @@ namespace Supervertaler.Trados.Controls
             var batchSizeTip = new ToolTip { AutoPopDelay = 10000, InitialDelay = 300 };
             batchSizeTip.SetToolTip(_nudBatchSize, batchSizeText);
             batchSizeTip.SetToolTip(_lblBatchSizeLabel, batchSizeText);
-            Controls.Add(_lblBatchSizeLabel);
-            Controls.Add(_nudBatchSize);
-            y += Px(28);
 
             // ─── Prompt ──────────────────────────────────────────
             _lblPromptLabel = new Label
             {
                 Text = "Prompt:",
-                Location = new Point(leftMargin, y + Px(3)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
             _cmbPrompt = new ComboBox
             {
-                Location = new Point(labelColumn, y),
                 Width = Px(200),
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = bodyFont,
@@ -577,14 +533,11 @@ namespace Supervertaler.Trados.Controls
                 IsBuiltInItem);
             _promptTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 300 };
             UpdatePromptTip();
-            Controls.Add(_lblPromptLabel);
-            Controls.Add(_cmbPrompt);
 
             // ─── Generate Prompt link ────────────────────────────
             _lnkGeneratePrompt = new LinkLabel
             {
                 Text = "AutoPrompt\u2026",
-                Location = new Point(_cmbPrompt.Right + Px(8), y + Px(2)),
                 AutoSize = true,
                 Font = bodyFont,
                 LinkColor = Color.FromArgb(0, 102, 204)
@@ -605,14 +558,11 @@ namespace Supervertaler.Trados.Controls
                 "reply and click \u201cPaste prompt from Clipboard\u201d. The prompt is checked,\r\n" +
                 "saved and made the active prompt. To generate it through the API\r\n" +
                 "instead, untick Clipboard Mode before clicking AutoPrompt.");
-            Controls.Add(_lnkGeneratePrompt);
-            y += Px(28);
 
             // ─── Provider ───────────────────────────────────────
             _lblProviderLabel = new Label
             {
                 Text = "Provider:",
-                Location = new Point(leftMargin, y + Px(1)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
@@ -620,7 +570,6 @@ namespace Supervertaler.Trados.Controls
             _lblProvider = new LinkLabel
             {
                 Text = "Not configured",
-                Location = new Point(labelColumn, y + Px(1)),
                 AutoSize = true,
                 Font = bodyFont,
                 LinkColor = Color.FromArgb(50, 50, 50),
@@ -628,40 +577,30 @@ namespace Supervertaler.Trados.Controls
                 VisitedLinkColor = Color.FromArgb(50, 50, 50)
             };
             _lblProvider.LinkClicked += OnProviderSelectorClicked;
-            Controls.Add(_lblProviderLabel);
-            Controls.Add(_lblProvider);
-            y += Px(22);
 
             // ─── AI Settings link ─────────────────────────────────
             _lnkAiSettings = new LinkLabel
             {
                 Text = "AI Settings\u2026",
-                Location = new Point(labelColumn, y),
                 AutoSize = true,
                 Font = bodyFont,
                 LinkColor = Color.FromArgb(0, 102, 204)
             };
             _lnkAiSettings.LinkClicked += (s, ev) =>
                 OpenAiSettingsRequested?.Invoke(this, EventArgs.Empty);
-            Controls.Add(_lnkAiSettings);
-            y += Px(20);
 
             // ─── Segment count ──────────────────────────────────
             _lblSegmentCount = new Label
             {
                 Text = "Segments: \u2013",
-                Location = new Point(leftMargin, y + Px(1)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = Color.FromArgb(100, 100, 100)
             };
-            Controls.Add(_lblSegmentCount);
-            y += Px(28);
 
             // ─── Progress bar ───────────────────────────────────
             _progressBar = new ProgressBar
             {
-                Location = new Point(leftMargin, y),
                 Height = Px(18),
                 Width = Px(320),
                 Minimum = 0,
@@ -672,21 +611,16 @@ namespace Supervertaler.Trados.Controls
             _lblProgress = new Label
             {
                 Text = "",
-                Location = new Point(Px(340), y + Px(1)),
                 AutoSize = true,
                 Font = new Font("Segoe UI", UiScale.FontSize(7.5f)),
                 ForeColor = Color.FromArgb(100, 100, 100),
                 Anchor = AnchorStyles.Top | AnchorStyles.Right
             };
-            Controls.Add(_progressBar);
-            Controls.Add(_lblProgress);
-            y += Px(28);
 
             // ─── Translate / Stop button ────────────────────────
             _btnTranslate = new Button
             {
                 Text = "\u25B6  Translate",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(Px(120), Px(28)),
@@ -695,37 +629,17 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont
             };
             _btnTranslate.Click += OnActionClick;
-            Controls.Add(_btnTranslate);
 
             _chkAddComments = new CheckBox
             {
                 Text = "Also add issues as Trados comments",
-                Location = new Point(Px(140), y + Px(4)),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = Color.FromArgb(80, 80, 80),
                 Checked = false,
                 Visible = false // only shown in Proofread mode
             };
-            Controls.Add(_chkAddComments);
 
-            // Keep the checkbox to the right of the action button at all times.
-            // The button is AutoSize and its text changes between "Translate" and
-            // "Proofread" (different widths), so a hardcoded x=140 was clipping
-            // the checkbox text behind the wider "Proofread" caption.
-            //
-            // Capture the action-row Y to a local — `y` is incremented as the rest
-            // of BuildUI lays out subsequent controls, and the lambda fires LATER
-            // (when the button's Text/SizeChanged) so closing over `y` directly
-            // would read whatever stale value `y` had landed on by then. That
-            // produced the bug where the checkbox jumped down into the log area
-            // the first time the user switched to Proofread mode.
-            int actionRowY = y;
-            _btnTranslate.SizeChanged += (s, ev) =>
-            {
-                _chkAddComments.Location = new Point(_btnTranslate.Right + Px(8), actionRowY + Px(4));
-                RepositionPreviewPromptLink();
-            };
 
             // ─── Preview prompt link ───────────────────────────────
             // Shows a read-only dialog with EXACTLY what would be sent to the AI
@@ -738,7 +652,6 @@ namespace Supervertaler.Trados.Controls
                 Text = "👁  Preview prompt",
                 AutoSize = true,
                 Font = bodyFont,
-                Location = new Point(_btnTranslate.Right + Px(8), actionRowY + Px(7))
             };
             _lnkPreviewPrompt.LinkClicked += (s, ev) =>
                 PreviewPromptRequested?.Invoke(this, EventArgs.Empty);
@@ -749,7 +662,6 @@ namespace Supervertaler.Trados.Controls
                 "termbase entries, language-specific checks, and the full bilingual\r\n" +
                 "document context for proofread), plus the numbered segment list.\r\n" +
                 "Useful for inspecting before triggering an actual call.");
-            Controls.Add(_lnkPreviewPrompt);
 
             // ─── SuperBench link (#107) ─────────────────────────────
             // Sits to the right of Preview prompt and follows it wherever the
@@ -759,7 +671,6 @@ namespace Supervertaler.Trados.Controls
                 Text = "\u2696  SuperBench\u2026",
                 AutoSize = true,
                 Font = bodyFont,
-                Location = new Point(_lnkPreviewPrompt.Right + Px(12), _lnkPreviewPrompt.Top)
             };
             _lnkSuperBench.LinkClicked += (s, ev) => SuperBenchRequested?.Invoke(this, EventArgs.Empty);
             var benchTip = new ToolTip();
@@ -767,16 +678,12 @@ namespace Supervertaler.Trados.Controls
                 "Translate the first segments of this document with three models under\r\n" +
                 "exactly these batch settings, and have a judge compare them blind.\r\n" +
                 "Nothing is written to the document.");
-            _lnkPreviewPrompt.LocationChanged += (s, ev) =>
-                _lnkSuperBench.Location = new Point(_lnkPreviewPrompt.Right + Px(12), _lnkPreviewPrompt.Top);
             _lnkPreviewPrompt.VisibleChanged += (s, ev) => _lnkSuperBench.Visible = _lnkPreviewPrompt.Visible;
-            Controls.Add(_lnkSuperBench);
 
             // ─── Clipboard Mode buttons (hidden by default) ─────
             _btnCopyToClipboard = new Button
             {
                 Text = "\uD83D\uDCCB  Copy to Clipboard",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(Px(140), Px(28)),
@@ -787,16 +694,10 @@ namespace Supervertaler.Trados.Controls
             };
             _btnCopyToClipboard.Click += (s, ev) =>
                 CopyToClipboardRequested?.Invoke(this, EventArgs.Empty);
-            Controls.Add(_btnCopyToClipboard);
 
             _btnPasteFromClipboard = new Button
             {
                 Text = "\uD83D\uDCCB  Paste from Clipboard",
-                // Initial Location uses the Copy button's *current* Right \u2014
-                // which is still the un-AutoSized width at construction
-                // time, so the real position is set by the SizeChanged
-                // handler below the moment AutoSize widens Copy.
-                Location = new Point(_btnCopyToClipboard.Right + Px(8), y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowOnly,
                 MinimumSize = new Size(Px(150), Px(28)),
@@ -808,34 +709,10 @@ namespace Supervertaler.Trados.Controls
             };
             _btnPasteFromClipboard.Click += (s, ev) =>
                 PasteFromClipboardRequested?.Invoke(this, EventArgs.Empty);
-            Controls.Add(_btnPasteFromClipboard);
 
-            // When AutoSize widens the Copy button (after layout, after font
-            // metrics are real), reposition Paste so it sits flush-right of
-            // Copy with the same 8 px gap regardless of DPI or font size.
-            // Same pattern as the _btnTranslate.SizeChanged handler above.
-            int clipboardRowY = y;
-            _btnCopyToClipboard.SizeChanged += (s, ev) =>
-            {
-                _btnPasteFromClipboard.Location = new Point(
-                    _btnCopyToClipboard.Right + Px(8), clipboardRowY);
-                RepositionPreviewPromptLink();
-            };
-            // When Paste itself resizes, the Preview prompt link needs to
-            // move along with it (Preview prompt sits to the right of the
-            // rightmost visible action-row control).
-            _btnPasteFromClipboard.SizeChanged += (s, ev) => RepositionPreviewPromptLink();
-
-            y += Px(38);
 
             // ─── Reference numerals link ─────────────────────
-            // Its own row, deliberately. The action row above already holds
-            // Translate and the Preview prompt link,
-            // and RepositionPreviewPromptLink() pushes Preview past whichever
-            // is widest - so a fourth item lands off the right edge of a docked
-            // panel and renders as "...numerals". Left-aligned here, it cannot
-            // be clipped at any panel width.
-            //
+            // Its own row, deliberately: the action row above is full enough.
             // Same species as Preview prompt otherwise: instant, no API call,
             // tells you about the document rather than changing it. Patent-
             // shaped, but harmless elsewhere - a document with no parenthesised
@@ -845,7 +722,6 @@ namespace Supervertaler.Trados.Controls
                 Text = "Reference numbers - like \"(12)\"",
                 AutoSize = true,
                 Font = bodyFont,
-                Location = new Point(leftMargin, y)
             };
             _lnkNumerals.LinkClicked += (s, ev) =>
                 ReferenceNumeralsRequested?.Invoke(this, EventArgs.Empty);
@@ -855,8 +731,6 @@ namespace Supervertaler.Trados.Controls
                 "with how often each is used and the sentence that first mentions it. Common in\r\n" +
                 "patents, manuals and technical specifications; a document without them just\r\n" +
                 "says so. Reads the whole document, makes no AI call, and opens in the Chat tab.");
-            Controls.Add(_lnkNumerals);
-            y += Px(22);
 
             // #84: one link for the whole figure pipeline. The panel behind it
             // shows the folder, what the documents contain and the three stages
@@ -866,7 +740,6 @@ namespace Supervertaler.Trados.Controls
                 Text = "FigureLens\u2026",
                 AutoSize = true,
                 Font = bodyFont,
-                Location = new Point(leftMargin, y)
             };
             _lnkImages.LinkClicked += (s, ev) => ImagesRequested?.Invoke(this, EventArgs.Empty);
             var imagesTip = new ToolTip();
@@ -874,9 +747,7 @@ namespace Supervertaler.Trados.Controls
                 "FigureLens: the AI sees the text of your documents, not the pictures in them. Take\r\n" +
                 "the images out of the project's source documents into a folder, and give the AI a\r\n" +
                 "description of what each one shows. Opens a panel that explains each step.");
-            Controls.Add(_lnkImages);
 
-            y += Px(26);
 
             // ─── TMX Backup ──────────────────────────────────────
             // The tick box and its "Open folder…" link share one row that lines
@@ -885,7 +756,6 @@ namespace Supervertaler.Trados.Controls
             // hidden and unclickable, at every scaling (#142).
             var tmxRow = new FlowLayoutPanel
             {
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 WrapContents = false,
@@ -924,26 +794,17 @@ namespace Supervertaler.Trados.Controls
             tmxTip.SetToolTip(_lnkOpenBackupFolder,
                 "Opens the folder where backup TMX files are stored.");
             tmxRow.Controls.Add(_lnkOpenBackupFolder);
-            Controls.Add(tmxRow);
-            y += Px(24);
 
             // ─── Log ────────────────────────────────────────────
             _lblLog = new Label
             {
                 Text = "Log:",
-                Location = new Point(leftMargin, y),
                 AutoSize = true,
                 Font = bodyFont,
                 ForeColor = labelColor
             };
-            Controls.Add(_lblLog);
-            // From the label's own height: a fixed 18 px put the log box over the
-            // foot of "Log:" at 100% and 125% (#142).
-            y += _lblLog.PreferredHeight + Px(2);
-
             _txtLog = new TextBox
             {
-                Location = new Point(leftMargin, y),
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
@@ -952,26 +813,179 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(60, 60, 60),
                 BorderStyle = BorderStyle.FixedSingle,
                 WordWrap = true,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+                Dock = DockStyle.Fill,
+                MinimumSize = new Size(0, Px(40))
             };
-            Controls.Add(_txtLog);
+
+            // ─── Layout (#142) ──────────────────────────────────
+            // One column of rows. Each row is as tall as its tallest visible
+            // control; a row whose controls are all hidden (Proofread, Clipboard
+            // Mode) takes no room. Rows of several controls flow left to right
+            // and wrap in a narrow pane; the label/value rows share one grid so
+            // the values line up. Controls in a flow are centred on their line
+            // (Anchor = Left), so a link sits level with the button beside it.
+            var gap = new Padding(Px(3));
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                Padding = new Padding(Px(9), Px(7), Px(9), Px(5)),
+                BackColor = Color.White,
+                GrowStyle = TableLayoutPanelGrowStyle.AddRows
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+
+            void Row(Control c, SizeType height = SizeType.AutoSize)
+            {
+                if (!(c is FlowLayoutPanel) && !(c is TableLayoutPanel)) c.Margin = gap;
+                layout.RowStyles.Add(height == SizeType.Percent
+                    ? new RowStyle(SizeType.Percent, 100f)
+                    : new RowStyle(SizeType.AutoSize));
+                layout.Controls.Add(c, 0, layout.RowStyles.Count - 1);
+            }
+
+            FlowLayoutPanel Flow(params Control[] items)
+            {
+                var f = new FlowLayoutPanel
+                {
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    WrapContents = true,
+                    Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                    Margin = Padding.Empty,
+                    Padding = Padding.Empty,
+                    BackColor = Color.Transparent
+                };
+                foreach (var item in items)
+                {
+                    item.Margin = gap;
+                    item.Anchor = AnchorStyles.Left;
+                    f.Controls.Add(item);
+                }
+                return f;
+            }
+
+            // Scope, Limit, Prompt, Provider: labels in the first column, values
+            // in the second.
+            var grid = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                GrowStyle = TableLayoutPanelGrowStyle.AddRows
+            };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            void GridRow(Control label, Control value)
+            {
+                grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                var r = grid.RowStyles.Count - 1;
+                if (label != null)
+                {
+                    label.Margin = new Padding(gap.Left, gap.Top, Px(12), gap.Bottom);
+                    label.Anchor = AnchorStyles.Left;
+                    grid.Controls.Add(label, 0, r);
+                }
+                if (!(value is FlowLayoutPanel) && !(value is TableLayoutPanel)) value.Margin = gap;
+                grid.Controls.Add(value, 1, r);
+            }
+
+            // The scope list fills its cell up to a sensible width, and gives
+            // way in a narrow pane.
+            _cmbScope.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _cmbScope.MinimumSize = new Size(Px(80), 0);
+            _cmbScope.MaximumSize = new Size(Px(360), 0);
+            GridRow(_lblScopeLabel, _cmbScope);
+            GridRow(_lblMaxSegLabel, Flow(_nudMaxSegments, _lblBatchSizeLabel, _nudBatchSize));
+
+            // The prompt list takes the room AutoPrompt leaves.
+            var promptCell = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            promptCell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            promptCell.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            promptCell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _cmbPrompt.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _cmbPrompt.MinimumSize = new Size(Px(80), 0);
+            _cmbPrompt.Margin = gap;
+            _lnkGeneratePrompt.Anchor = AnchorStyles.Left;
+            _lnkGeneratePrompt.Margin = new Padding(Px(5), gap.Top, gap.Right, gap.Bottom);
+            promptCell.Controls.Add(_cmbPrompt, 0, 0);
+            promptCell.Controls.Add(_lnkGeneratePrompt, 1, 0);
+            GridRow(_lblPromptLabel, promptCell);
+
+            _lblProvider.Anchor = AnchorStyles.Left;
+            GridRow(_lblProviderLabel, _lblProvider);
+            _lnkAiSettings.Anchor = AnchorStyles.Left;
+            GridRow(null, _lnkAiSettings);
+
+            // The progress bar fills the row; the count sits after it.
+            var progressRow = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 2,
+                RowCount = 1,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            progressRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            progressRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _progressBar.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _progressBar.Margin = gap;
+            _lblProgress.Anchor = AnchorStyles.Left;
+            _lblProgress.Margin = new Padding(Px(5), gap.Top, gap.Right, gap.Bottom);
+            progressRow.Controls.Add(_progressBar, 0, 0);
+            progressRow.Controls.Add(_lblProgress, 1, 0);
+
+            // In Clipboard Mode Copy and Paste take Translate's place; in
+            // Proofread the comments box follows the button. Preview prompt and
+            // SuperBench come after whatever is showing.
+            var actionRow = Flow(_btnTranslate, _btnCopyToClipboard, _btnPasteFromClipboard,
+                _chkAddComments, _lnkPreviewPrompt, _lnkSuperBench);
+            actionRow.Margin = new Padding(0, Px(4), 0, Px(4));
+
+            tmxRow.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            tmxRow.WrapContents = true;
+            _chkTmxBackup.Margin = gap;
+            _chkTmxBackup.Anchor = AnchorStyles.Left;
+            _lnkOpenBackupFolder.Margin = new Padding(Px(5), gap.Top, gap.Right, gap.Bottom);
+            _lnkOpenBackupFolder.Anchor = AnchorStyles.Left;
+
+            _modePanel.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _modePanel.Margin = Padding.Empty;
+
+            Row(_lblHeader);
+            Row(_modePanel);
+            Row(_chkClipboardMode);
+            Row(Flow(_chkSendTmMatches, _chkTargetOnly));   // one or the other shows
+            Row(_chkIncludeDocument);
+            Row(_chkRetry);
+            Row(grid);
+            Row(_lblSegmentCount);
+            Row(progressRow);
+            Row(actionRow);
+            Row(_lnkNumerals);
+            Row(_lnkImages);
+            Row(tmxRow);
+            Row(_lblLog);
+            Row(_txtLog, SizeType.Percent);
+            _lblHeader.Margin = new Padding(gap.Left, gap.Top, gap.Right, Px(6));
+            Controls.Add(layout);
 
             ResumeLayout(false);
-
-            // Handle resize for responsive layout
-            Resize += OnResize;
-            OnResize(this, EventArgs.Empty);
-        }
-
-        private void OnResize(object sender, EventArgs e)
-        {
-            if (_txtLog == null) return;
-            var w = Width - UiScale.Pixels(24);
-            _txtLog.Width = Math.Max(UiScale.Pixels(100), w);
-            _txtLog.Height = Math.Max(UiScale.Pixels(40), Height - _txtLog.Top - UiScale.Pixels(8));
-
-            _progressBar.Width = Math.Max(UiScale.Pixels(100), w - UiScale.Pixels(80));
-            _lblProgress.Location = new Point(_progressBar.Right + UiScale.Pixels(8), _lblProgress.Top);
         }
 
         // ─── Mode Toggle ──────────────────────────────────────────
@@ -1014,7 +1028,6 @@ namespace Supervertaler.Trados.Controls
             var isTranslateMode = _currentMode == BatchMode.Translate && !(_chkClipboardMode?.Checked ?? false);
             _chkTmxBackup.Visible = isTranslateMode;
             _lnkOpenBackupFolder.Visible = isTranslateMode;
-            RepositionPreviewPromptLink();
 
             UpdatePromptTip();
 
@@ -1089,9 +1102,6 @@ namespace Supervertaler.Trados.Controls
             _chkTmxBackup.Visible = showTmx;
             _lnkOpenBackupFolder.Visible = showTmx;
 
-            // Preview prompt link sits after the rightmost visible control on the
-            // action row – position depends on which controls are showing.
-            RepositionPreviewPromptLink();
         }
 
         /// <summary>
@@ -1496,41 +1506,6 @@ namespace Supervertaler.Trados.Controls
         }
 
         /// <summary>
-        /// Repositions the "Preview prompt" link so it always sits after the rightmost
-        /// visible control on the action row. The rightmost control depends on mode:
-        ///   - Translate (non-clipboard): _btnTranslate.
-        ///   - Proofread (non-clipboard): _btnTranslate, plus _chkAddComments which
-        ///     extends further right when its "Also add issues as Trados comments"
-        ///     checkbox is showing.
-        ///   - Clipboard Mode: _btnTranslate is hidden and the two clipboard
-        ///     buttons (Copy + Paste) take its place. Without including them
-        ///     in this calculation the link stays at the old _btnTranslate.Right
-        ///     position and ends up overlapping the wider Copy to Clipboard
-        ///     button. Fixed by walking every action-row control and picking
-        ///     the largest .Right of those currently visible.
-        /// </summary>
-        private void RepositionPreviewPromptLink()
-        {
-            if (_lnkPreviewPrompt == null) return;
-
-            int rightEdge = 0;
-            if (_btnTranslate != null && _btnTranslate.Visible)
-                rightEdge = Math.Max(rightEdge, _btnTranslate.Right);
-            if (_btnCopyToClipboard != null && _btnCopyToClipboard.Visible)
-                rightEdge = Math.Max(rightEdge, _btnCopyToClipboard.Right);
-            if (_btnPasteFromClipboard != null && _btnPasteFromClipboard.Visible)
-                rightEdge = Math.Max(rightEdge, _btnPasteFromClipboard.Right);
-            if (_chkAddComments != null && _chkAddComments.Visible)
-                rightEdge = Math.Max(rightEdge, _chkAddComments.Right);
-
-            // Nothing visible on the action row (shouldn't happen in practice,
-            // but guard rather than write a negative X).
-            if (rightEdge <= 0) return;
-
-            _lnkPreviewPrompt.Location = new Point(rightEdge + UiScale.Pixels(12), _lnkPreviewPrompt.Location.Y);
-        }
-
-        /// <summary>
         /// Returns the currently selected prompt template, or null if "(None)" is selected.
         /// </summary>
         public PromptTemplate GetSelectedPrompt()
@@ -1551,20 +1526,6 @@ namespace Supervertaler.Trados.Controls
             // The first item is a choice, stored as such: "" means "never
             // chosen", which runs the mode's shipped default (Core/BatchPromptChoice).
             return BatchPromptChoice.BuiltInOnly;
-        }
-
-        /// <summary>
-        /// Lays out the prompt combo and AutoPrompt link so the combo fills
-        /// available width minus space reserved for the link.
-        /// </summary>
-        private void LayoutPromptRow()
-        {
-            if (_cmbPrompt == null || _lnkGeneratePrompt == null) return;
-            var linkWidth = _lnkGeneratePrompt.PreferredWidth + UiScale.Pixels(8);
-            var availableWidth = ClientSize.Width - _cmbPrompt.Left - linkWidth - UiScale.Pixels(8);
-            if (availableWidth < UiScale.Pixels(100)) availableWidth = UiScale.Pixels(100);
-            _cmbPrompt.Width = availableWidth;
-            _lnkGeneratePrompt.Left = _cmbPrompt.Right + UiScale.Pixels(8);
         }
 
         /// <summary>

@@ -1,8 +1,10 @@
 # The AI Assistant's Batch Operations, Import/Export and Reports tabs at 100-250% scaling (#142).
 #
 # Builds each tab from the BUILT plugin in a window placed off-screen, never on screen,
-# and checks: no two visible sibling controls overlap, and no label, check box, radio
-# button, link or button is smaller than its own text. Batch Operations is checked in
+# at three pane widths (narrow 300, usual 460, wide 900 logical pixels), and checks:
+# no two visible sibling controls overlap, no control runs past the pane's right edge,
+# no label, check box, radio button, link or button is smaller than its own text, and
+# the log box keeps a usable height. Batch Operations is checked in
 # Translate, Proofread and Clipboard Mode, and once more after Proofread and back,
 # so the TMX row ("Auto-backup translations to TMX" + "Open folder...") is seen after
 # it was hidden. Pictures go to -Root.
@@ -102,6 +104,7 @@ try {
     foreach ($tab in $tabs) {
         $ctlT = $plugin.GetType('Supervertaler.Trados.Controls.' + $tab.Type, $true)
         foreach ($s in $scales) {
+          foreach ($paneW in @(300, 460, 900)) {
             foreach ($state in $tab.States) {
                 # The current UiScale: pixels x SystemScale x UserFactor, fonts x UserFactor.
                 if ($DpiAware) { $fSys.SetValue($null, [single]$s); $fUser.SetValue($null, [single]1.0) }
@@ -113,7 +116,7 @@ try {
                 $form.Location = New-Object Drawing.Point(-9000, -9000)
                 $form.ShowInTaskbar = $false
                 $form.FormBorderStyle = [Windows.Forms.FormBorderStyle]::None
-                $form.ClientSize = New-Object Drawing.Size([int](460 * $s), [int](560 * $s))
+                $form.ClientSize = New-Object Drawing.Size([int]($paneW * $s), [int](640 * $s))
                 $ctl.Dock = [Windows.Forms.DockStyle]::Fill
                 $form.Controls.Add($ctl)
                 $form.Show(); [Windows.Forms.Application]::DoEvents()
@@ -123,7 +126,7 @@ try {
                 $form.PerformLayout(); [Windows.Forms.Application]::DoEvents()
 
                 $pct = [int][Math]::Round($s * 100)
-                $tag = "$($tab.Type.Replace('Control', '')) $state @${pct}%$(if ($DpiAware) {' (real DPI)'})"
+                $tag = "$($tab.Type.Replace('Control', '')) $state w$paneW @${pct}%$(if ($DpiAware) {' (real DPI)'})"
 
                 # Siblings in every container, containers included.
                 $overlaps = New-Object Collections.ArrayList
@@ -155,6 +158,27 @@ try {
                 Check ($cut.Count -eq 0) "${tag}: no text cut off ($($cut.Count) of $($texts.Count))"
                 $cut | Select-Object -First 4 | ForEach-Object { Write-Host "       $_" }
 
+                # Past the right edge: every visible control, in the tab's own coordinates.
+                $past = New-Object Collections.ArrayList
+                $stack = New-Object Collections.Stack; $stack.Push($ctl)
+                while ($stack.Count -gt 0) {
+                    $p = $stack.Pop()
+                    foreach ($k in $p.Controls) {
+                        if (-not $k.Visible -or $k.Width -le 0) { continue }
+                        $kr = $ctl.RectangleToClient($k.RectangleToScreen($k.ClientRectangle))
+                        $isContainer = $k.Controls.Count -gt 0 -and -not ($k -is [Windows.Forms.ComboBox]) -and -not ($k -is [Windows.Forms.UpDownBase])
+                        if ($isContainer) { $stack.Push($k) }
+                        elseif ($kr.Right -gt $ctl.ClientSize.Width + 1) { [void]$past.Add("$(Name $k) right $($kr.Right) > $($ctl.ClientSize.Width)") }
+                    }
+                }
+                Check ($past.Count -eq 0) "${tag}: nothing past the right edge ($($past.Count))"
+                $past | Select-Object -First 4 | ForEach-Object { Write-Host "       $_" }
+
+                if ($tab.Type -eq 'BatchTranslateControl') {
+                    $log = $ctlT.GetField('_txtLog', $Any).GetValue($ctl)
+                    Check ($log.Height -ge [int](40 * $s)) "${tag}: log box at least 40 px tall ($($log.Height))"
+                }
+
                 if ($tab.Type -eq 'BatchTranslateControl') {
                     $chk = $ctlT.GetField('_chkTmxBackup', $Any).GetValue($ctl)
                     $lnk = $ctlT.GetField('_lnkOpenBackupFolder', $Any).GetValue($ctl)
@@ -163,10 +187,11 @@ try {
                     if ($shown) {
                         $chkR = $ctl.RectangleToClient($chk.RectangleToScreen($chk.ClientRectangle))
                         $lnkR = $ctl.RectangleToClient($lnk.RectangleToScreen($lnk.ClientRectangle))
-                        $ok = $chk.Visible -and $lnk.Visible -and $lnkR.Left -ge $chkR.Right -and
-                              [Math]::Abs(($lnkR.Top + $lnkR.Bottom) - ($chkR.Top + $chkR.Bottom)) -le [int](8 * $s) -and
-                              $lnkR.Right -le $ctl.ClientSize.Width
-                        Check $ok ("${tag}: 'Open folder...' visible, right of the tick box, on its row (box {0}-{1}, link {2}-{3})" -f $chkR.Left, $chkR.Right, $lnkR.Left, $lnkR.Right)
+                        # Beside the tick box on its line, or - in a narrow pane - on the next line.
+                        $beside = $lnkR.Left -ge $chkR.Right -and [Math]::Abs(($lnkR.Top + $lnkR.Bottom) - ($chkR.Top + $chkR.Bottom)) -le [int](8 * $s)
+                        $below = $lnkR.Top -ge $chkR.Bottom
+                        $ok = $chk.Visible -and $lnk.Visible -and ($beside -or $below) -and $lnkR.Right -le $ctl.ClientSize.Width
+                        Check $ok ("${tag}: 'Open folder...' visible, beside or below the tick box (box {0},{1}-{2},{3}, link {4},{5}-{6},{7})" -f $chkR.Left, $chkR.Top, $chkR.Right, $chkR.Bottom, $lnkR.Left, $lnkR.Top, $lnkR.Right, $lnkR.Bottom)
                     } else {
                         Check (-not $chk.Visible -and -not $lnk.Visible) "${tag}: TMX row hidden"
                     }
@@ -174,9 +199,10 @@ try {
 
                 $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
                 $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
-                $bmp.Save((Join-Path $Root ("{0}-{1}-{2}{3}.png" -f $tab.Type, $state, $pct, $(if ($DpiAware) {'-real'})))); $bmp.Dispose()
+                $bmp.Save((Join-Path $Root ("{0}-{1}-w{2}-{3}{4}.png" -f $tab.Type, $state, $paneW, $pct, $(if ($DpiAware) {'-real'})))); $bmp.Dispose()
                 $form.Close(); $form.Dispose()
             }
+          }
         }
     }
 }
