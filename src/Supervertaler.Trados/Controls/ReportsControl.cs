@@ -36,7 +36,6 @@ namespace Supervertaler.Trados.Controls
         private const int ClearButtonMinWidth = 64;
         private const int ClearButtonMinHeight = 26;
         private const int ClearButtonHorizontalPadding = 16;
-        private const int ClearButtonVerticalPadding = 8;
 
         // Header row (absolute positioned, like BatchTranslateControl)
         private Label _lblHeader;
@@ -52,7 +51,6 @@ namespace Supervertaler.Trados.Controls
         private Label _lblEmpty;
 
         // Footer
-        private Panel _footerPanel;
         private Label _lblFooter;
         private LinkLabel _lnkCostNote;
 
@@ -166,101 +164,100 @@ namespace Supervertaler.Trados.Controls
             AutoScroll = false;
             Padding = Padding.Empty;
 
-            var labelColor = Color.FromArgb(80, 80, 80);
             var headerFont = new Font("Segoe UI", 9f, FontStyle.Bold);
             var bodyFont = new Font("Segoe UI", 8.5f);
 
-            var y = 10;
-
-            // ─── Header (absolute positioned, same pattern as BatchTranslateControl) ───
+            // ─── Header ───────────────────────────────────────────
+            // Every row sizes itself to its text (#142): the title on the left,
+            // the buttons on the right, wrapping under one another in a narrow
+            // pane; the count and the running cost below, each wrapping at the
+            // pane's width. No positions are worked out in code.
             _lblHeader = new Label
             {
                 Text = "Reports",
                 Font = headerFont,
                 ForeColor = Color.FromArgb(50, 50, 50),
-                Location = new Point(HeaderLeft, HeaderTop),
-                AutoSize = true
+                AutoSize = true,
+                Padding = new Padding(0, 4, HeaderSpacing, 0)
             };
-            Controls.Add(_lblHeader);
 
-            _btnClear = new Button
-            {
-                Text = "Clear",
-                Size = new Size(ClearButtonMinWidth, ClearButtonMinHeight),
-                Location = new Point(200, y),
-                FlatStyle = FlatStyle.Flat,
-                Font = bodyFont,
-                ForeColor = Color.FromArgb(80, 80, 80),
-                BackColor = Color.FromArgb(245, 245, 245),
-                Cursor = Cursors.Hand
-            };
-            _btnClear.FlatAppearance.BorderColor = Color.FromArgb(200, 200, 200);
-            _btnClear.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 230, 230);
+            _btnClear = HeaderButton("Clear", bodyFont, true);
             _btnClear.Click += (s, e) => ClearResultsRequested?.Invoke(this, EventArgs.Empty);
-            Controls.Add(_btnClear);
 
             // #105: save the proofreading report. Sits beside Clear so it is seen, and
             // is enabled only while a report is showing - the prompt-log cards that
             // share this tab are already on disk (#98) and are not what it saves.
-            _btnSave = new Button
-            {
-                Text = "Save report\u2026",
-                Size = new Size(ClearButtonMinWidth, ClearButtonMinHeight),
-                Location = new Point(120, y),
-                FlatStyle = FlatStyle.Flat,
-                Font = bodyFont,
-                ForeColor = Color.FromArgb(80, 80, 80),
-                BackColor = Color.FromArgb(245, 245, 245),
-                Cursor = Cursors.Hand,
-                Enabled = false
-            };
-            _btnSave.FlatAppearance.BorderColor = Color.FromArgb(200, 200, 200);
-            _btnSave.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 230, 230);
+            _btnSave = HeaderButton("Save report…", bodyFont, false);
             _btnSave.Click += (s, e) => SaveReportRequested?.Invoke(this, EventArgs.Empty);
-            Controls.Add(_btnSave);
 
             // Apply all: writes every open finding's correction into its segment.
             // Sits left of Save; enabled only while some card can be applied.
-            _btnApplyAll = new Button
-            {
-                Text = "Apply all",
-                Size = new Size(ClearButtonMinWidth, ClearButtonMinHeight),
-                Location = new Point(40, y),
-                FlatStyle = FlatStyle.Flat,
-                Font = bodyFont,
-                ForeColor = Color.FromArgb(80, 80, 80),
-                BackColor = Color.FromArgb(245, 245, 245),
-                Cursor = Cursors.Hand,
-                Enabled = false
-            };
-            _btnApplyAll.FlatAppearance.BorderColor = Color.FromArgb(200, 200, 200);
-            _btnApplyAll.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 230, 230);
+            _btnApplyAll = HeaderButton("Apply all", bodyFont, false);
             _btnApplyAll.Click += (s, e) => ApplyAllRequested?.Invoke(this, EventArgs.Empty);
             _footerTip.SetToolTip(_btnApplyAll,
                 "Writes the AI's correction into every segment whose card is not ticked off.\r\n" +
                 "A segment that has changed since it was checked is left alone.\r\n" +
                 "Each fixed segment is set to Draft; with Track Changes on, the fix is tracked.");
-            Controls.Add(_btnApplyAll);
 
+            // Right to left: Clear at the right-hand edge, Save, then Apply all;
+            // in a narrow pane the ones that do not fit go to the next line, still
+            // at the right.
+            var buttons = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = true,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty,
+                BackColor = Color.Transparent
+            };
+            buttons.Controls.Add(_btnClear);
+            buttons.Controls.Add(_btnSave);
+            buttons.Controls.Add(_btnApplyAll);
+
+            // The title docked left, the buttons filling the rest. Not a table: a
+            // table measures a wrapping row of buttons at almost no width, and the
+            // buttons came out three rows tall in a pane with room for one.
+            var header = new TitleAndButtons(_lblHeader, buttons)
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            _lblHeader.Dock = DockStyle.Left;
+            buttons.Dock = DockStyle.Fill;
+            header.Controls.Add(_lblHeader);
+            header.Controls.Add(buttons);
+            buttons.BringToFront();   // docked last: it fills what the title leaves
+
+            // The count: "3 issues found in 120 segments". Its own line, so a long
+            // one (a Revise run's "not answered") wraps instead of running under the
+            // buttons; hidden while it is empty.
             _lblIssueCount = new Label
             {
                 Text = "",
                 Font = bodyFont,
                 ForeColor = Color.FromArgb(100, 100, 100),
-                Location = new Point(80, y + 2),
-                AutoSize = true
+                AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 2, 0, 0),
+                Visible = false
             };
-            Controls.Add(_lblIssueCount);
-            y += 28;
+            _lblIssueCount.TextChanged += (s, e) => _lblIssueCount.Visible = _lblIssueCount.Text.Length > 0;
 
-            // ─── Running cost (item 7, 198): its own row, the header row is full ───
+            // ─── Running cost (item 7, 198) ───
             _lblRunningCost = new Label
             {
                 Text = "",
                 Font = new Font("Segoe UI", 8f),
                 ForeColor = Color.FromArgb(110, 110, 110),
-                Location = new Point(HeaderLeft, y),
-                AutoSize = true
+                AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 4, 0, 0)
             };
             var costLineTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 300 };
             costLineTip.SetToolTip(_lblRunningCost,
@@ -273,20 +270,41 @@ namespace Supervertaler.Trados.Controls
                 "Figures use the token counts your provider reports where it reports them.\r\n" +
                 "\"Up to\" means a model without a price was used: its calls are counted at\r\n" +
                 "the most they can have cost. Supervertaler for memoQ keeps its own log.");
-            Controls.Add(_lblRunningCost);
-            y += 20;
 
-            // ─── Footer (anchored to bottom) ─────────────────────
-            // Two-part bar: status text on the left ("Last run: ..." for proofreading
-            // reports), and a permanent estimate disclaimer + AI Cost Guide link on the
-            // right. The link is always visible so users see "these numbers are estimates"
-            // every time they look at the Reports tab, without needing to click anything.
-            _footerPanel = new Panel
+            var top = new TableLayoutPanel
             {
-                Height = 22,
-                BackColor = Color.FromArgb(250, 250, 250),
-                Dock = DockStyle.Bottom
+                ColumnCount = 1,
+                RowCount = 3,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty,
+                Padding = new Padding(HeaderLeft, HeaderTop - 2, HeaderSpacing, HeaderSpacing)
             };
+            top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            top.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            top.Controls.Add(header, 0, 0);
+            top.Controls.Add(_lblIssueCount, 0, 1);
+            top.Controls.Add(_lblRunningCost, 0, 2);
+
+            // ─── Footer ───────────────────────────────────────────
+            // The run's status line ("Last run: ...", what Apply all did, where the
+            // report was saved), wrapping, hidden while empty; under it, always, the
+            // estimate disclaimer and the AI Cost Guide link, so users see "these
+            // numbers are estimates" every time they look at the Reports tab.
+            _lblFooter = new Label
+            {
+                Font = new Font("Segoe UI", 7.5f),
+                ForeColor = Color.FromArgb(140, 140, 140),
+                Text = "",
+                AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 3, 0, 0),
+                Visible = false
+            };
+            _lblFooter.TextChanged += (s, e) => _lblFooter.Visible = _lblFooter.Text.Length > 0;
 
             _lnkCostNote = new LinkLabel
             {
@@ -297,7 +315,9 @@ namespace Supervertaler.Trados.Controls
                 VisitedLinkColor = Color.FromArgb(37, 99, 235),
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 AutoSize = true,
-                Padding = new Padding(0, 0, 12, 0)
+                TextAlign = ContentAlignment.MiddleRight,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 3, 0, 3)
             };
             // Make only the trailing "AI Cost Guide" the clickable link.
             const string linkText = "AI Cost Guide";
@@ -311,46 +331,35 @@ namespace Supervertaler.Trados.Controls
                 "Token counts shown in this tab are computed locally with a chars/4\r\n" +
                 "heuristic – they are not the actual token counts billed by the provider.\r\n" +
                 "Click \"AI Cost Guide\" for provider-by-provider links to your real usage console.");
-            _footerPanel.Controls.Add(_lnkCostNote);
 
-            _lblFooter = new Label
+            var footer = new TableLayoutPanel
             {
-                Font = new Font("Segoe UI", 7.5f),
-                ForeColor = Color.FromArgb(140, 140, 140),
-                Text = "",
-                TextAlign = ContentAlignment.MiddleLeft,
-                AutoSize = false,
-                // One line, cut with "...": the row is shared with the cost note,
-                // and wrapped text was cut in half by the row's height instead.
-                // The tooltip carries the whole text where it matters.
-                AutoEllipsis = true,
-                Location = new Point(0, 0),
-                Padding = new Padding(12, 0, 12, 0)
+                ColumnCount = 1,
+                RowCount = 2,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty,
+                Padding = new Padding(HeaderLeft, 0, HeaderLeft, 0),
+                BackColor = Color.FromArgb(250, 250, 250)
             };
-            _footerPanel.Controls.Add(_lblFooter);
-
-            _footerPanel.Resize += (s, e) =>
-            {
-                if (_lnkCostNote == null || _lblFooter == null || _footerPanel == null) return;
-                int linkX = Math.Max(0, _footerPanel.ClientSize.Width - _lnkCostNote.Width);
-                _lnkCostNote.Location = new Point(linkX,
-                    Math.Max(0, (_footerPanel.ClientSize.Height - _lnkCostNote.Height) / 2));
-                _lblFooter.Size = new Size(Math.Max(0, linkX), _footerPanel.ClientSize.Height);
-            };
-            Controls.Add(_footerPanel);
+            footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            footer.Controls.Add(_lblFooter, 0, 0);
+            footer.Controls.Add(_lnkCostNote, 0, 1);
 
             // ─── Results panel (fills remaining space) ──
             // Not AutoScroll: it holds only the cards in view and scrolls them
             // itself, with its own scroll bar (see "Findings: a virtual list").
             _resultsPanel = new Panel
             {
-                Location = new Point(0, y),
                 AutoScroll = false,
                 BackColor = Color.White,
                 Padding = new Padding(8, 4, 8, 4),
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty
             };
-            Controls.Add(_resultsPanel);
 
             _scrollBar = new VScrollBar { Dock = DockStyle.Right, Visible = false };
             _scrollBar.Scroll += (s, e) =>
@@ -377,96 +386,77 @@ namespace Supervertaler.Trados.Controls
             _lblEmpty.BringToFront();
             _resultsPanel.Resize += OnResultsPanelResize;
 
-            ResumeLayout(false);
+            // Header, list, footer: the list takes what the other two leave.
+            var layout = new TableLayoutPanel
+            {
+                ColumnCount = 1,
+                RowCount = 3,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty,
+                Padding = Padding.Empty
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.Controls.Add(top, 0, 0);
+            layout.Controls.Add(_resultsPanel, 0, 1);
+            layout.Controls.Add(footer, 0, 2);
+            Controls.Add(layout);
 
-            // Handle resize for responsive layout
-            Resize += OnControlResize;
-            // The count label is AutoSize: its width is only known after its text is
-            // set, and setting text raises no Resize on this control - so the header
-            // was laid out against an empty label and the text then grew under the
-            // buttons. Re-lay out whenever the label's size changes (#105).
-            _lblIssueCount.SizeChanged += OnControlResize;
-            OnControlResize(this, EventArgs.Empty);
+            ResumeLayout(true);
         }
 
-        private void OnControlResize(object sender, EventArgs e)
+        /// <summary>
+        /// The header row: the title docked left, the buttons docked to fill the
+        /// rest. Docking places them; this only says how tall the row is at a
+        /// width, which a plain panel gets wrong once the buttons wrap (it reports
+        /// one line, and the second ran over the count under it).
+        /// </summary>
+        private sealed class TitleAndButtons : Panel
         {
-            if (_btnClear == null || _lblIssueCount == null || _resultsPanel == null || _footerPanel == null)
-                return;
+            private readonly Control _title;
+            private readonly Control _buttons;
 
-            UpdateClearButtonSize();
-
-            var clientWidth = ClientSize.Width;
-
-            // Position Clear button at top-right using the actual rendered button width.
-            _btnClear.Location = new Point(
-                Math.Max(HeaderLeft, clientWidth - _btnClear.Width - HeaderSpacing),
-                HeaderTop - 2);
-
-            // Save sits immediately left of Clear (#105), Apply all left of Save.
-            var leftmostButton = _btnClear.Left;
-            if (_btnSave != null)
+            public TitleAndButtons(Control title, Control buttons)
             {
-                _btnSave.Location = new Point(Math.Max(HeaderLeft, _btnClear.Left - _btnSave.Width - HeaderSpacing), _btnClear.Top);
-                leftmostButton = _btnSave.Left;
-            }
-            if (_btnApplyAll != null)
-            {
-                _btnApplyAll.Location = new Point(Math.Max(HeaderLeft, leftmostButton - _btnApplyAll.Width - HeaderSpacing), _btnClear.Top);
-                leftmostButton = _btnApplyAll.Left;
+                _title = title;
+                _buttons = buttons;
             }
 
-            // Position issue count label between the title and the buttons; if the
-            // panel is too narrow for it, hide it rather than let it run under them
-            // (the count is also on the tab badge).
-            var labelLeft = leftmostButton - _lblIssueCount.Width - HeaderSpacing;
-            _lblIssueCount.Visible = labelLeft >= _lblHeader.Right + HeaderSpacing;
-            _lblIssueCount.Location = new Point(
-                Math.Max(_lblHeader.Right + HeaderSpacing, labelLeft),
-                _btnClear.Top + Math.Max(0, (_btnClear.Height - _lblIssueCount.Height) / 2));
-
-            var headerBottom = Math.Max(_lblHeader.Bottom, _btnClear.Bottom);
-            var resultsTop = headerBottom + HeaderSpacing;
-            if (_lblRunningCost != null)
+            public override Size GetPreferredSize(Size proposedSize)
             {
-                _lblRunningCost.Location = new Point(HeaderLeft, headerBottom + 4);
-                resultsTop = _lblRunningCost.Bottom + HeaderSpacing;
+                var t = _title.GetPreferredSize(Size.Empty);
+                var oneLine = _buttons.GetPreferredSize(Size.Empty);
+                int width = proposedSize.Width > 1 ? proposedSize.Width : t.Width + oneLine.Width;
+                var b = _buttons.GetPreferredSize(new Size(Math.Max(1, width - t.Width), 0));
+                return new Size(Math.Max(width, t.Width), Math.Max(t.Height, b.Height));
             }
-            _resultsPanel.Location = new Point(0, resultsTop);
-            _resultsPanel.Width = clientWidth;
-            _resultsPanel.Height = Math.Max(40, _footerPanel.Top - _resultsPanel.Top);
         }
 
-        private void UpdateClearButtonSize()
+        /// <summary>A header button: flat, as wide as its text needs and never
+        /// narrower than <see cref="ClearButtonMinWidth"/>; it grows with its text
+        /// ("Stop (12/40)" while Apply all runs).</summary>
+        private static Button HeaderButton(string text, Font font, bool enabled)
         {
-            var measured = TextRenderer.MeasureText(
-                _btnClear.Text,
-                _btnClear.Font,
-                new Size(int.MaxValue, int.MaxValue),
-                TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
-
-            // Height: what a flat button says it needs for its text. The text's own
-            // height plus a fixed padding came out 5 px short at 125% scaling, and
-            // the "p"s and "y"s of Apply all and Save report were cut off at the
-            // bottom (Michael, 16 Oct 2026). The other two buttons take this height.
-            _btnClear.Size = new Size(
-                Math.Max(ClearButtonMinWidth, measured.Width + ClearButtonHorizontalPadding),
-                Math.Max(Math.Max(ClearButtonMinHeight, measured.Height + ClearButtonVerticalPadding),
-                    _btnClear.GetPreferredSize(Size.Empty).Height));
-            if (_btnSave != null)
+            var b = new Button
             {
-                var m2 = TextRenderer.MeasureText(_btnSave.Text, _btnSave.Font);
-                _btnSave.Size = new Size(
-                    Math.Max(ClearButtonMinWidth, m2.Width + ClearButtonHorizontalPadding),
-                    _btnClear.Height);
-            }
-            if (_btnApplyAll != null)
-            {
-                var m3 = TextRenderer.MeasureText(_btnApplyAll.Text, _btnApplyAll.Font);
-                _btnApplyAll.Size = new Size(
-                    Math.Max(ClearButtonMinWidth, m3.Width + ClearButtonHorizontalPadding),
-                    _btnClear.Height);
-            }
+                Text = text,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(ClearButtonMinWidth, ClearButtonMinHeight),
+                Padding = new Padding(ClearButtonHorizontalPadding / 4, 0, ClearButtonHorizontalPadding / 4, 0),
+                Margin = new Padding(HeaderSpacing, 0, 0, 2),
+                FlatStyle = FlatStyle.Flat,
+                Font = font,
+                ForeColor = Color.FromArgb(80, 80, 80),
+                BackColor = Color.FromArgb(245, 245, 245),
+                Cursor = Cursors.Hand,
+                Enabled = enabled
+            };
+            b.FlatAppearance.BorderColor = Color.FromArgb(200, 200, 200);
+            b.FlatAppearance.MouseOverBackColor = Color.FromArgb(230, 230, 230);
+            return b;
         }
 
         // ─── Public Methods ───────────────────────────────────────
@@ -494,8 +484,6 @@ namespace Supervertaler.Trados.Controls
                 ? $"{_issueCount} change{(_issueCount != 1 ? "s" : "")} proposed in {totalChecked} segment{(totalChecked != 1 ? "s" : "")}"
                   + (notAnswered > 0 ? $" \u2013 {notAnswered} not answered" : "")
                 : $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found in {totalChecked} segment{(totalChecked != 1 ? "s" : "")}";
-            // Force re-position after text change
-            OnControlResize(this, EventArgs.Empty);
 
             // Update footer
             _footerBase = $"Last run: {report.Timestamp:HH:mm:ss} \u2013 {report.Duration.TotalSeconds:F1}s"
@@ -505,7 +493,7 @@ namespace Supervertaler.Trados.Controls
             if (_revise && notAnswered > 0)
             {
                 // The numbers, so they can be found and run again (Filtered
-                // segments scope). Capped: the label is one line.
+                // segments scope). Capped at 30: the line wraps, but stays short.
                 var shown = string.Join(", ", report.NotAnswered.Take(30));
                 if (notAnswered > 30) shown += ", \u2026";
                 _footerBase += $" \u2013 not answered: {shown}";
@@ -710,9 +698,23 @@ namespace Supervertaler.Trados.Controls
         /// going never changes a row's height.</summary>
         private int CardHeaderBottom(IDeviceContext dc)
         {
-            var seg = TextRenderer.MeasureText(dc, "Xg", CardSegNumFont);
             var btn = ApplyButtonSize();
-            return Math.Max(6 + seg.Height, 3 + btn.Height) + CardBlockGap;
+            return Math.Max(6 + SegLabelHeight(), 3 + btn.Height) + CardBlockGap;
+        }
+
+        private int _segLabelHeight;
+
+        /// <summary>The height the segment-number label says it needs for one
+        /// line: TextRenderer's own measure came out a few pixels short of it, and
+        /// the label's descenders were cut off.</summary>
+        private int SegLabelHeight()
+        {
+            if (_segLabelHeight == 0)
+            {
+                using (var probe = new Label { Text = "Xg", Font = CardSegNumFont, AutoSize = true })
+                    _segLabelHeight = probe.GetPreferredSize(Size.Empty).Height;
+            }
+            return _segLabelHeight;
         }
 
         private Size _applyButtonSize;
@@ -912,7 +914,7 @@ namespace Supervertaler.Trados.Controls
                         bool inView = y + p.Height > _scrollY && y < _scrollY + viewHeight;
                         if (inView)
                         {
-                            if (p.Width != cardWidth) p.Width = cardWidth;
+                            if (p.Width != cardWidth) LayoutPromptCard(p, cardWidth);
                             var at = new Point(4, y - _scrollY);
                             if (p.Location != at) p.Location = at;
                         }
@@ -1066,6 +1068,7 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = TextColor,
                 Location = new Point(26, 6),
                 AutoSize = false,
+                AutoEllipsis = true,
                 Tag = "seg"
             };
             var btnApply = new Button
@@ -1159,8 +1162,12 @@ namespace Supervertaler.Trados.Controls
                     var label = issue.Label;
                     if (label.Length > 60) label = label.Substring(0, 57) + "\u2026";
                     c.Text = "\u26A0 Segment " + label;
-                    var m = TextRenderer.MeasureText(dc, c.Text, CardSegNumFont);
-                    c.Size = new Size(m.Width + 4, m.Height);
+                    // Up to the Apply button, or the card's edge: a long file
+                    // name is cut with an ellipsis, and the tooltip gives it whole.
+                    int room = cardWidth - 26 - 8 - (info.CanApply ? ApplyButtonSize().Width + 8 : 0);
+                    var pref = c.GetPreferredSize(Size.Empty);
+                    c.Size = new Size(Math.Max(0, Math.Min(pref.Width, room)), SegLabelHeight());
+                    _footerTip.SetToolTip(c, pref.Width > room ? "Segment " + issue.Label : null);
                 }
                 else if (tag == "apply")
                 {
@@ -1328,23 +1335,18 @@ namespace Supervertaler.Trados.Controls
                 foreach (Control c in card.Controls)
                     if (c is Button b && (string)b.Tag == "apply") b.Enabled = !running;
             UpdateApplyAllButton();
-            UpdateClearButtonSize();
-            OnControlResize(this, EventArgs.Empty);
         }
 
         /// <summary>
         /// Apply all's outcome in the footer, in place of the run line until the
         /// next report; null puts the run line back. Also how many findings were
-        /// added as Trados comments after the run. The footer shares its row
-        /// with the cost note and is narrow in a docked panel, so the text is cut
-        /// with an ellipsis and given whole in the tooltip.
+        /// added as Trados comments after the run. The footer line wraps; the
+        /// tooltip gives the text too.
         /// </summary>
         public void ShowApplySummary(string summary)
         {
             if (_lblFooter == null) return;
             _lblFooter.Text = string.IsNullOrEmpty(summary) ? _footerBase : summary;
-            // The label's own ellipsis tooltip stays off while this ToolTip is
-            // associated with it (it is, from SetResults on), so it shows once.
             if (!string.IsNullOrEmpty(summary)) _footerTip.SetToolTip(_lblFooter, summary);
         }
 
@@ -1467,39 +1469,29 @@ namespace Supervertaler.Trados.Controls
             };
 
             // Header: Feature label + timestamp
-            var headerText = $"{entry.FeatureLabel}  {entry.Timestamp:HH:mm:ss}";
-            var headerHeight = Math.Max(16, TextRenderer.MeasureText(headerText, headerFont).Height);
             var lblHeader = new Label
             {
-                Text = headerText,
+                Text = $"{entry.FeatureLabel}  {entry.Timestamp:HH:mm:ss}",
                 Font = headerFont,
                 ForeColor = PromptHeaderColor,
-                Location = new Point(8, 6),
-                AutoSize = true
+                AutoSize = false
             };
             card.Controls.Add(lblHeader);
 
-            // Summary line
-            var summaryY = 6 + headerHeight + 2;
-            var summaryHeight = Math.Max(16, TextRenderer.MeasureText(entry.SummaryLine, bodyFont).Height);
+            // Summary line: model, tokens, cost, time. Wraps in a narrow pane.
             var lblSummary = new Label
             {
                 Text = entry.SummaryLine,
                 Font = bodyFont,
                 ForeColor = TextColor,
-                Location = new Point(8, summaryY),
-                AutoSize = true
+                AutoSize = false
             };
             card.Controls.Add(lblSummary);
-
-            int yPos = summaryY + summaryHeight + 4;
-            var textWidth = availableWidth - 20;
 
             // Expandable sections
             if (!string.IsNullOrEmpty(entry.SystemPrompt))
             {
-                yPos = AddExpandableSection(card, "System prompt", entry.SystemPrompt,
-                    yPos, textWidth, smallFont, bodyFont);
+                AddExpandableSection(card, "System prompt", entry.SystemPrompt, smallFont, bodyFont);
             }
 
             if (entry.Messages != null && entry.Messages.Count > 0)
@@ -1507,34 +1499,28 @@ namespace Supervertaler.Trados.Controls
                 var sb = new System.Text.StringBuilder();
                 foreach (var msg in entry.Messages)
                     sb.AppendLine($"[{msg.Role}]: {msg.Content}");
-                yPos = AddExpandableSection(card, "Messages", sb.ToString().TrimEnd(),
-                    yPos, textWidth, smallFont, bodyFont);
+                AddExpandableSection(card, "Messages", sb.ToString().TrimEnd(), smallFont, bodyFont);
             }
             else if (!string.IsNullOrEmpty(entry.UserPrompt))
             {
-                yPos = AddExpandableSection(card, "User prompt", entry.UserPrompt,
-                    yPos, textWidth, smallFont, bodyFont);
+                AddExpandableSection(card, "User prompt", entry.UserPrompt, smallFont, bodyFont);
             }
 
             if (!string.IsNullOrEmpty(entry.Response))
             {
-                yPos = AddExpandableSection(card, "Response", entry.Response,
-                    yPos, textWidth, smallFont, bodyFont);
+                AddExpandableSection(card, "Response", entry.Response, smallFont, bodyFont);
             }
             else if (entry.IsError && !string.IsNullOrEmpty(entry.ErrorMessage))
             {
-                yPos = AddExpandableSection(card, "Error", entry.ErrorMessage,
-                    yPos, textWidth, smallFont, bodyFont);
+                AddExpandableSection(card, "Error", entry.ErrorMessage, smallFont, bodyFont);
             }
 
             // Copy All link
-            var copyAllSize = TextRenderer.MeasureText("Copy all", smallFont);
             var lnkCopyAll = new LinkLabel
             {
                 Text = "Copy all",
                 Font = smallFont,
-                Location = new Point(8, yPos),
-                Size = new System.Drawing.Size(copyAllSize.Width + 4, Math.Max(14, copyAllSize.Height)),
+                AutoSize = false,
                 LinkColor = PromptHeaderColor,
                 ActiveLinkColor = PromptHeaderColor
             };
@@ -1544,12 +1530,7 @@ namespace Supervertaler.Trados.Controls
                 catch { }
             };
             card.Controls.Add(lnkCopyAll);
-
-            // Height from the controls' positions. Not from Visible, which reads
-            // false for every control on a card that is not in view; the content
-            // boxes, collapsed, are the only ones meant to take no room.
-            var copyAllHeight = Math.Max(14, copyAllSize.Height);
-            card.Height = Math.Max(40, yPos + copyAllHeight + 8);
+            LayoutPromptCard(card, availableWidth);
 
             // Hover effect, and the wheel scrolls the whole list
             Action<Control> applyHover = (ctrl) =>
@@ -1574,52 +1555,47 @@ namespace Supervertaler.Trados.Controls
             if (_scrollY < end) ScrollFindingsTo(end);
         }
 
-        private int AddExpandableSection(Panel card, string title, string content,
-            int yPos, int textWidth, Font linkFont, Font contentFont)
+        private void AddExpandableSection(Panel card, string title, string content,
+            Font linkFont, Font contentFont)
         {
-            var toggleText = $"Show {title.ToLowerInvariant()}...";
-            var toggleSize = TextRenderer.MeasureText(toggleText, linkFont);
-            var toggleHeight = Math.Max(14, toggleSize.Height);
             var lnkToggle = new LinkLabel
             {
-                Text = toggleText,
+                Text = $"Show {title.ToLowerInvariant()}...",
                 Font = linkFont,
-                Location = new Point(8, yPos),
-                Size = new System.Drawing.Size(Math.Max(80, toggleSize.Width + 4), toggleHeight),
+                AutoSize = false,
                 LinkColor = PromptHeaderColor,
                 ActiveLinkColor = PromptHeaderColor,
                 Tag = "toggle"
             };
 
+            // Tag "content" while shut, "content-open" while open: Visible is no
+            // guide, it reads false for everything on a card out of view.
             var txtContent = new TextBox
             {
                 Text = content,
                 Font = contentFont,
                 ForeColor = TextColor,
                 BackColor = Color.FromArgb(245, 248, 252),
-                Location = new Point(8, yPos + toggleHeight + 2),
                 Multiline = true,
                 ReadOnly = true,
                 WordWrap = true,
                 ScrollBars = ScrollBars.Vertical,
                 BorderStyle = BorderStyle.FixedSingle,
                 Visible = false,
-                Width = textWidth,
-                Height = Math.Min(150, Math.Max(40, content.Split('\n').Length * 16 + 10))
+                Height = Math.Min(150, Math.Max(40, content.Split('\n').Length * 16 + 10)),
+                Tag = "content"
             };
 
-            var copySize = TextRenderer.MeasureText("Copy", linkFont);
             var lnkCopy = new LinkLabel
             {
                 Text = "Copy",
                 Font = linkFont,
-                Size = new System.Drawing.Size(copySize.Width + 4, Math.Max(14, copySize.Height)),
+                AutoSize = false,
                 LinkColor = PromptHeaderColor,
                 ActiveLinkColor = PromptHeaderColor,
                 Visible = false,
                 Tag = "copy"
             };
-            lnkCopy.Location = new Point(8 + toggleSize.Width + 12, yPos);
             lnkCopy.Click += (s, e) =>
             {
                 try { Clipboard.SetText(content); }
@@ -1627,29 +1603,25 @@ namespace Supervertaler.Trados.Controls
             };
 
             var capturedCard = card;
-            lnkToggle.Click += (s, e) =>
+            Action<bool> show = open =>
             {
-                txtContent.Visible = !txtContent.Visible;
-                lnkCopy.Visible = txtContent.Visible;
-                lnkToggle.Text = txtContent.Visible
+                txtContent.Tag = open ? "content-open" : "content";
+                txtContent.Visible = open;
+                lnkCopy.Visible = open;
+                lnkToggle.Text = open
                     ? $"Hide {title.ToLowerInvariant()}"
                     : $"Show {title.ToLowerInvariant()}...";
-
-                // Recalculate card height
-                RecalcPromptCardHeight(capturedCard);
+                LayoutPromptCard(capturedCard, capturedCard.Width);
                 Arrange();
             };
+            lnkToggle.Click += (s, e) => show((string)txtContent.Tag != "content-open");
 
             // Escape key collapses the expanded section
             txtContent.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Escape)
                 {
-                    txtContent.Visible = false;
-                    lnkCopy.Visible = false;
-                    lnkToggle.Text = $"Show {title.ToLowerInvariant()}...";
-                    RecalcPromptCardHeight(capturedCard);
-                    Arrange();
+                    show(false);
                     e.Handled = true;
                 }
             };
@@ -1657,22 +1629,51 @@ namespace Supervertaler.Trados.Controls
             card.Controls.Add(lnkToggle);
             card.Controls.Add(txtContent);
             card.Controls.Add(lnkCopy);
-
-            return yPos + toggleHeight + 2;
         }
 
-        private void RecalcPromptCardHeight(Panel card)
+        /// <summary>
+        /// Lays a request card out for <paramref name="width"/>, top to bottom in
+        /// the order its controls were added: every text as tall as it needs at
+        /// that width (it wraps in a narrow pane), an open section's text box under
+        /// its link, Copy beside that link. A shut section's text box takes no
+        /// room - so opening one no longer runs over the sections under it. Sets
+        /// the card's height, which the list places the cards by. Run when the
+        /// card is made, when a section opens or shuts, and when the list's width
+        /// has changed by the time the card is in view.
+        /// </summary>
+        private static void LayoutPromptCard(Panel card, int width)
         {
-            // Runs on a click on the card, which is in view, so Visible is the
-            // controls' own setting here.
-            int maxBottom = 0;
-            foreach (Control ctrl in card.Controls)
+            card.SuspendLayout();
+            card.Width = width;
+            int inner = Math.Max(20, width - 16);
+            int y = 6;
+            Control toggle = null;
+            foreach (Control c in card.Controls)
             {
-                if (!ctrl.Visible) continue;
-                int bottom = ctrl.Top + ctrl.Height;
-                if (bottom > maxBottom) maxBottom = bottom;
+                var tag = c.Tag as string;
+                if (tag == "content") continue;
+                if (tag == "content-open")
+                {
+                    c.Location = new Point(8, y);
+                    c.Width = inner;
+                    y += c.Height + 2;
+                    continue;
+                }
+                var one = c.GetPreferredSize(Size.Empty);
+                int w = Math.Min(one.Width, inner);
+                var size = new Size(w, c.GetPreferredSize(new Size(w, 0)).Height);
+                c.Size = size;
+                if (tag == "copy")
+                {
+                    c.Location = toggle == null ? new Point(8, y) : new Point(toggle.Right + 12, toggle.Top);
+                    continue;
+                }
+                if (tag == "toggle") toggle = c;
+                c.Location = new Point(8, y);
+                y += size.Height + 2;
             }
-            card.Height = Math.Max(40, maxBottom + 8);
+            card.Height = Math.Max(40, y + 6);
+            card.ResumeLayout(false);
         }
 
         // ─── Internal Helpers ──────────────────────────────────────
@@ -1716,7 +1717,6 @@ namespace Supervertaler.Trados.Controls
                     ? $"{_issueCount} change{(_issueCount != 1 ? "s" : "")} proposed – {_checkedCount} handled"
                     : $"{_issueCount} issue{(_issueCount != 1 ? "s" : "")} found – {_checkedCount} addressed";
             // Text is set in SetResults initially; only update when checked count changes
-            OnControlResize(this, EventArgs.Empty);
         }
 
         /// <summary>The card's right-click menu, for the finding it shows when it
