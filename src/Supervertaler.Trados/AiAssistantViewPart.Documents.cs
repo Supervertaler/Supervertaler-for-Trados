@@ -165,17 +165,29 @@ namespace Supervertaler.Trados
                     saved++;
                 }
 
+                if (ofProject.Count == 0)
+                {
+                    response.Ok = true;
+                    response.Note = $"No document of project \"{project.Name}\" is open in the Editor, so there was nothing to close. " +
+                                    "The project stays in Studio's Projects list, unchanged.";
+                    return response;
+                }
+
                 var file = project.ProjectFile;
-                var r = StudioUiCall.Run(() => EditorDocumentsStudio.CloseProject(file), ProjectCloseTimeout);
-                if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return Stuck(r, $"closing project \"{project.Name}\""); }
-                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(Refresh(), "Studio could not close the project: " + r.Error.Message);
+                var r = StudioUiCall.Run(() => EditorDocumentsStudio.CloseProjectDocuments(file), ProjectCloseTimeout);
+                if (!r.Finished) { handedOff = true; DocumentGate.ExitWhen(r.Pending); return Stuck(r, $"closing the documents of project \"{project.Name}\""); }
+                if (r.Outcome == StudioUiCall.Outcome.Failed) return Fail(Refresh(), "Studio could not close the project's documents: " + r.Error.Message);
                 if (r.Value != null) return Fail(Refresh(), $"Project \"{project.Name}\": {r.Value}.");
 
                 response = Refresh();
-                response.Note = $"Project \"{project.Name}\" is closed: " +
-                                (ofProject.Count > 0 ? $"its {ofProject.Count} Editor document(s) were closed" + (saved > 0 ? $" ({saved} saved first)" : "") + ", and " : "") +
-                                "Studio removed it from this Studio's Projects list (marking it archived there). " +
-                                $"Its folder and files are unchanged ({file}); open_project with that file and register: true adds it back.";
+                var left = EditorDocuments.OfProject(
+                    (response.OpenDocuments ?? new List<BridgeOpenDocument>()).Select(d => new EditorDocuments.Doc { ProjectFile = d.ProjectFile }).ToList(),
+                    file).Count;
+                if (left > 0)
+                    return Fail(response, $"Studio did not close {left} of the {ofProject.Count} document(s) of project \"{project.Name}\"; they are still open.");
+                response.Note = $"Project \"{project.Name}\" is closed: its {ofProject.Count} Editor document(s) were closed" +
+                                (saved > 0 ? $" ({saved} saved first)" : "") +
+                                ". The project itself stays in Studio's Projects list with its status unchanged.";
                 return response;
             }
             finally

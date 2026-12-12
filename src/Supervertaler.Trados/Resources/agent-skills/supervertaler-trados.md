@@ -227,8 +227,8 @@ before proposing a change.
   **`close_project`** manage the Editor's tabs. Every reply says what is open
   afterwards - check it before you write. A document with unsaved changes is
   closed only with `save: true`, which saves it first: never pass that unless
-  the user wants the changes kept. `close_project` also removes the project
-  from Studio's Projects list (its files stay on disk).
+  the user wants the changes kept. `close_project` closes all of a project's
+  documents; the project stays in Studio's Projects list, unchanged.
 - **Studio's own windows.** Supervertaler never answers a window Studio shows
   (a save prompt, an upgrade question). When one appears, the tool fails and
   `dialog` gives its title and text: tell the user someone must answer it in

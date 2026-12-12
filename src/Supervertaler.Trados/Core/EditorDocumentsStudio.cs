@@ -28,10 +28,6 @@ namespace Supervertaler.Trados.Core
         private static EditorController Editor() =>
             StudioEditor.Controller ?? throw new InvalidOperationException("Studio's Editor is not available.");
 
-        private static ProjectsController Projects() =>
-            SdlTradosStudio.Application?.GetController<ProjectsController>()
-            ?? throw new InvalidOperationException("Studio's Projects list is not available.");
-
         /// <summary>What is open: one entry per Editor tab, in Studio's order. UI thread.
         /// Reads the documents' file lists only, never their segments.</summary>
         internal static List<EditorDocuments.Doc> Snapshot()
@@ -130,23 +126,29 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
-        /// Studio's <c>ProjectsController.Close</c>: closes the project's Editor
-        /// documents, removes it from this Studio's Projects list and marks it
-        /// archived there. Its folder and files stay on disk. Refuses (returns
-        /// why) if one of its documents has unsaved changes, so Studio never asks.
-        /// Null = closed. UI thread.
+        /// close_project: closes every Editor document of the project, the way
+        /// clicking each tab's X does, and nothing else. Deliberately NOT
+        /// <c>ProjectsController.Close</c>: that one also calls
+        /// <c>IProject.Archive</c>, which marks the project archived and drops it
+        /// from the Projects list - not what anyone means by "close" (Michael,
+        /// 12 Dec 2026). The project, its status and the list stay as they are.
+        /// Refuses (returns why), closing nothing, if one of its documents has
+        /// unsaved changes again, so Studio never asks. Null = all closed. UI thread.
         /// </summary>
-        internal static string CloseProject(string projectFile)
+        internal static string CloseProjectDocuments(string projectFile)
         {
-            var want = ProjectOpener.NormalPath(projectFile);
-            var dirty = EditorDocuments.OfProject(Snapshot(), projectFile).Where(d => d.Unsaved).ToList();
+            var ofProject = EditorDocuments.OfProject(Snapshot(), projectFile);
+            var dirty = ofProject.Where(d => d.Unsaved).ToList();
             if (dirty.Count > 0)
                 return "these documents of the project have unsaved changes again (edited meanwhile): " +
                        string.Join(", ", dirty.Select(d => d.Label)) + "; nothing was closed";
-            var project = Projects().GetAllProjects()
-                .FirstOrDefault(p => ProjectOpener.NormalPath(SafePath(p)) == want);
-            if (project == null) return null;   // already gone from the list
-            Projects().Close(project);
+            var editor = Editor();
+            foreach (var doc in ofProject)
+            {
+                // Looked up again: closing one tab can close or change another.
+                var d = Find(doc.Id);
+                if (d != null) editor.Close(d);
+            }
             return null;
         }
 

@@ -460,6 +460,44 @@ $nl = New-Object 'System.Collections.Generic.List[string]'; $nl.Add('claims.docx
 $n = $mNote.Invoke($null, @('PROJ-001', $false, 1, 'en-GB', $false, $nl.psobject.BaseObject))
 Check ($n -like '*its en-GB file open in the Editor*had not shown 1 of them*claims.docx.sdlxliff*list_open_documents*') 'T26 done note names files Studio had not shown yet'
 
+# close_project closes the project's documents and nothing else (Michael, 12 Dec 2026):
+# Studio's ProjectsController.Close also calls IProject.Archive, which marks the project
+# archived and drops it from the Projects list. No method in the plugin may call either,
+# except the example project's "Start afresh" (ExampleProjectStudio), which removes its
+# own example project from the list on purpose. Read from the IL (call/callvirt tokens),
+# so it holds without a running Studio.
+function CallsIn($m) {
+    $out = @()
+    try { $body = $m.GetMethodBody() } catch { return $out }
+    if (-not $body) { return $out }
+    $il = $body.GetILAsByteArray()
+    $tArgs = if ($m.DeclaringType.IsGenericType) { $m.DeclaringType.GetGenericArguments() } else { $null }
+    $mArgs = if ($m.IsGenericMethod) { $m.GetGenericArguments() } else { $null }
+    for ($i = 0; $i -le $il.Length - 5; $i++) {
+        if ($il[$i] -ne 0x28 -and $il[$i] -ne 0x6F) { continue }
+        $tok = [BitConverter]::ToInt32($il, $i + 1)
+        if (($tok -band 0xFF000000) -notin 0x06000000, 0x0A000000, 0x2B000000) { continue }
+        try { $r = $m.Module.ResolveMethod($tok, $tArgs, $mArgs); $out += "$($r.DeclaringType.FullName)::$($r.Name)" } catch { }
+    }
+    return $out
+}
+$allTypes = try { $plugin.GetTypes() } catch [Reflection.ReflectionTypeLoadException] { $_.Exception.Types | Where-Object { $_ } }
+$every = [Reflection.BindingFlags]'Public,NonPublic,Static,Instance,DeclaredOnly'
+$archiving = @(); $closesEditorDocs = $false
+foreach ($t in $allTypes) {
+    if ($t.FullName -like 'Supervertaler.Trados.Core.ExampleProjectStudio*') { continue }
+    foreach ($m in @($t.GetMethods($every)) + @($t.GetConstructors($every))) {
+        foreach ($c in CallsIn $m) {
+            if ($c -like '*.ProjectsController::Close' -or $c -like '*::Archive' -and $c -like 'Sdl.*') { $archiving += "$($t.Name).$($m.Name) -> $c" }
+            if ($t.FullName -like 'Supervertaler.Trados.Core.EditorDocumentsStudio*' -and $c -like '*.EditorController::Close') { $closesEditorDocs = $true }
+        }
+    }
+}
+Check ($closesEditorDocs) 'T27 the IL scan works: EditorDocumentsStudio closes documents with EditorController.Close'
+Check ($archiving.Count -eq 0) "T28 close_project leaves the project's status and Projects-list entry alone: nothing calls ProjectsController.Close or IProject.Archive $($archiving -join '; ')"
+$cp = $byName['close_project'].description
+Check ($cp -like '*NOT archived*' -and $cp -like '*status unchanged*' -and $cp -notlike '*removes the project*') 'T29 close_project description: documents only, project unchanged'
+
 [FakeUi]::Stop()
 Write-Host ""
 Write-Host "$($checks - $fails)/$checks passed"
