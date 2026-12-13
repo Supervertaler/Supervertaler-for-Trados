@@ -23,6 +23,12 @@
 #      null; a file without front matter is copied as it is
 #   H  the panel's Clone (by reflection, never shown): selects the new copy
 #   I  EnsureDefaultPrompts afterwards leaves the clones alone and the defaults locked
+#   J  (fresh data folder) a shipped file edited in a text editor: the Library shows and
+#      runs the file's text, not the built-in definition, and nothing writes it back
+#   K  Michael's layout: an untagged "Default Revise Prompt (2).md" in Revise/Default
+#      beside the tagged shipped file. App-tag sync leaves it alone, a new clone gets a
+#      name no prompt has (no second "(2)" in the Revise list), and its first save
+#      gives it the [Trados] marker in the same folder
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\clone_prompt_test.ps1
 #   ... -Dll <path to Supervertaler.Trados.dll>   (default: this repo's build)
@@ -301,6 +307,50 @@ public static class ClonePromptTest {
         Check(defaults.Count > 0 && defaults.All(p => p.RelativePath.Contains("Default\\") && !IsCopyName(p.Name)), "every IsDefault prompt is a shipped one in a Default folder (" + defaults.Count + ")");
         Check(defaults.All(p => EditorLocked(p)), "every shipped prompt still opens locked");
         Check(lib2.GetAllPrompts().Where(p => IsCopyName(p.Name)).All(p => !p.IsDefault), "no clone is IsDefault");
+
+        Console.WriteLine("J    a shipped file edited by hand (fresh data folder)");
+        var temp2 = Path.Combine(temp, "fresh");
+        Directory.CreateDirectory(temp2);
+        SupervertalerPaths.Set(temp2);
+        var lib3 = new PromptLibrary();
+        lib3.EnsureDefaultPrompts();
+        lib3.Refresh();
+        var shippedRevise = ByName(lib3, PromptLibrary.DefaultRevisePromptName);
+        Check(shippedRevise != null && Path.GetFileName(shippedRevise.FilePath) == "Default Revise Prompt [Trados].md", "shipped Revise file is \"Default Revise Prompt [Trados].md\"");
+        var shippedText = File.ReadAllText(shippedRevise.FilePath);
+        var edited = shippedText.Replace(PromptLibrary.RevisePlaceholder, "Replace \"appliance\" with \"water heater\".");
+        Check(edited != shippedText, "placeholder found in the shipped file");
+        File.WriteAllText(shippedRevise.FilePath, edited.Replace("\r\n", "\n"), new UTF8Encoding(true));
+        lib3.Refresh();
+        var er = ByName(lib3, PromptLibrary.DefaultRevisePromptName);
+        Check(er.Content.Contains("water heater") && !er.Content.Contains(PromptLibrary.RevisePlaceholder), "edited shipped file: the Library shows the file's text");
+        Check(er.IsDefault && EditorLocked(er), "edited shipped file: still the shipped prompt, still locked");
+        var lib4 = new PromptLibrary();
+        lib4.EnsureDefaultPrompts();
+        lib4.SyncDefaultPromptApps();
+        Check(File.ReadAllText(er.FilePath).Contains("water heater"), "edited shipped file: start-up (EnsureDefaultPrompts, SyncDefaultPromptApps) does not write it back");
+        lib3.Refresh();
+
+        Console.WriteLine("K    an untagged pre-213 clone beside the tagged shipped file");
+        var kDir = Path.Combine(PromptLibrary.PromptsFolderPath, "Revise", "Default");
+        var kPath = Path.Combine(kDir, "Default Revise Prompt (2).md");
+        var kText = "---\ntype: prompt\nname: \"Default Revise Prompt (2)\"\ndescription: \"d\"\ncategory: \"Revise/Default\"\napp: \"trados\"\n---\n\n# The change to make\n\nReplace \"appliance\" with \"water heater\".\n";
+        File.WriteAllText(kPath, kText, new UTF8Encoding(false));
+        new PromptLibrary().EnsureDefaultPrompts();
+        new PromptLibrary().SyncDefaultPromptApps();
+        Check(File.Exists(kPath) && File.ReadAllText(kPath) == kText, "app-tag sync and start-up leave the untagged clone as it is");
+        lib3.Refresh();
+        var kc = lib3.GetAllPrompts().First(p => string.Equals(p.FilePath, kPath, StringComparison.OrdinalIgnoreCase));
+        Check(!kc.IsDefault && !EditorLocked(kc), "untagged clone: editable");
+        var kn = lib3.ClonePrompt(ByName(lib3, PromptLibrary.DefaultRevisePromptName));
+        Check(kn != null && kn.Name == "Default Revise Prompt (3)" && Path.GetDirectoryName(kn.RelativePath) == "Revise",
+              "a new clone skips a name in use in another folder: " + (kn == null ? "null" : kn.RelativePath));
+        var reviseNames = lib3.GetAllPrompts().Where(p => p.RelativePath.StartsWith("Revise")).Select(p => p.Name).ToList();
+        Check(reviseNames.Count == reviseNames.Distinct(StringComparer.OrdinalIgnoreCase).Count(), "no two Revise prompts share a name (" + string.Join(", ", reviseNames) + ")");
+        var dpK = DefaultPath(lib3.GetAllPrompts(), Supervertaler.Trados.Models.BatchMode.Revise) ?? "";
+        Check(dpK.EndsWith("Revise\\Default\\Default Revise Prompt [Trados].md"), "the Revise default is still the shipped file (" + dpK + ")");
+        lib3.SavePrompt(kc);
+        Check(!File.Exists(kPath) && File.Exists(Path.Combine(kDir, "Default Revise Prompt (2) [Trados].md")), "untagged clone: its first save adds the [Trados] marker, same folder");
     }
 }
 "@
