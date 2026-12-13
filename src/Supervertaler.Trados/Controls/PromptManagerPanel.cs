@@ -522,44 +522,46 @@ namespace Supervertaler.Trados.Controls
 
             _panelAutoTagger = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
 
-            var topPanel = new Panel { Dock = DockStyle.Top, Height = 92, BackColor = Color.White };
+            // Header: title with the help button beside it, the explanation under
+            // both. Auto-sized rows, so each line is as tall as its text at any
+            // DPI (213: the fixed 92 px panel clipped and overlapped at 250%).
+            var topPanel = NewDetailStack(new Padding(6, 8, 6, 6), 2);
+            topPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             var lblHeader = new Label
             {
                 Text = "AutoTagger Instruction",
                 Font = headerFont,
                 ForeColor = Color.FromArgb(50, 50, 50),
-                Location = new Point(6, 10),
                 AutoSize = true
             };
             var lblInfo = new Label
             {
                 Text = "Tells the AI how to place the source segment's inline tags into the current translation (Ctrl+Alt+G). Placeholders: {{SOURCE_TEXT}}, {{TARGET_TEXT}}, {{TAG_LIST}}.",
-                Location = new Point(6, 30),
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Italic),
                 ForeColor = Color.FromArgb(130, 130, 130),
-                AutoSize = false,
-                Height = 44,
-                Width = 400,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                AutoSize = true
             };
             var btnHelpAutoTagger = new Button
             {
                 Text = "?",
-                Size = new Size(22, 22),
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(22, 22),
                 FlatStyle = FlatStyle.System,
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold),
                 Cursor = Cursors.Hand,
                 TabStop = false,
-                Anchor = AnchorStyles.Top | AnchorStyles.Right
+                Anchor = AnchorStyles.Top | AnchorStyles.Right,
+                Margin = new Padding(6, 0, 0, 0)
             };
             btnHelpAutoTagger.Click += (s, e) => HelpSystem.OpenHelp(HelpSystem.Topics.AutoTagger);
             _toolTip.SetToolTip(btnHelpAutoTagger, "Open AutoTagger help (online)");
-            topPanel.Controls.AddRange(new Control[] { lblHeader, lblInfo, btnHelpAutoTagger });
-            void PositionAutoTaggerHelp() => btnHelpAutoTagger.Location = new Point(topPanel.Width - btnHelpAutoTagger.Width - 8, 6);
-            topPanel.SizeChanged += (s, e) => PositionAutoTaggerHelp();
-            PositionAutoTaggerHelp();
+            AddDetailLine(topPanel, lblHeader, new Padding(0, 2, 0, 4));
+            topPanel.Controls.Add(btnHelpAutoTagger, 1, 0);
+            AddDetailLine(topPanel, lblInfo, new Padding(0, 0, 0, 2));
+            topPanel.SetColumnSpan(lblInfo, 2);
 
-            var bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 48, BackColor = Color.White };
+            var buttonFlow = NewButtonFlow();
             _btnEditAutoTagger = new Button
             {
                 Text = "Edit AutoTagger Instruction",
@@ -593,18 +595,9 @@ namespace Supervertaler.Trados.Controls
                 Font = new Font("Segoe UI", 8f),
                 Margin = new Padding(8, 8, 0, 0)
             };
-            var buttonFlow = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
             buttonFlow.Controls.Add(_btnEditAutoTagger);
             buttonFlow.Controls.Add(_btnResetAutoTagger);
             buttonFlow.Controls.Add(_lblAutoTaggerStatus);
-            bottomPanel.Controls.Add(buttonFlow);
 
             _txtAutoTagger = new TextBox
             {
@@ -620,10 +613,69 @@ namespace Supervertaler.Trados.Controls
             var textPanel = new Panel { Dock = DockStyle.Fill, Padding = new Padding(6, 0, 6, 0), BackColor = Color.White };
             textPanel.Controls.Add(_txtAutoTagger);
 
-            _panelAutoTagger.Controls.Add(textPanel);
-            _panelAutoTagger.Controls.Add(bottomPanel);
-            _panelAutoTagger.Controls.Add(topPanel);
+            _panelAutoTagger.Controls.Add(textPanel);    // Fill
+            _panelAutoTagger.Controls.Add(buttonFlow);   // Bottom
+            _panelAutoTagger.Controls.Add(topPanel);     // Top
         }
+
+        // ─── Detail-pane layout (213) ──────────────────────────────
+        // Every detail view's header is a docked, auto-sized table: one row per
+        // line, each as tall as its text needs at the pane's width and the
+        // current DPI, with no pixel coordinates. The fixed-height panels with
+        // labels at computed positions cut the title off and stacked the lines
+        // on top of each other at 250% (live check on a 4K laptop).
+
+        /// <summary>A top-docked stack whose column(s) fill the width and whose
+        /// rows take the height of their content.</summary>
+        private static TableLayoutPanel NewDetailStack(Padding padding, int columns = 1)
+        {
+            var t = new TableLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = columns,
+                RowCount = 0,
+                Padding = padding,
+                Margin = Padding.Empty,
+                BackColor = Color.White
+            };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            return t;
+        }
+
+        /// <summary>Adds a line in column 0. An auto-sized label anchored left and
+        /// right wraps at the column's width; its row grows to fit.</summary>
+        private static void AddDetailLine(TableLayoutPanel t, Control c, Padding margin)
+        {
+            c.Margin = margin;
+            c.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.Controls.Add(c, 0, t.RowCount - 1);
+        }
+
+        /// <summary>A thin rule between header lines and what follows.</summary>
+        private static Label NewDetailRule() => new Label
+        {
+            AutoSize = false,
+            Height = 1,
+            BackColor = Color.FromArgb(220, 220, 220)
+        };
+
+        /// <summary>A bottom-docked row of buttons that wraps onto a second line
+        /// when the pane is too narrow, instead of cutting the last one off.</summary>
+        private static FlowLayoutPanel NewButtonFlow() => new FlowLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Padding = new Padding(0, 4, 0, 6),
+            Margin = Padding.Empty,
+            BackColor = Color.White
+        };
 
         private void UpdateAutoTaggerDisplay()
         {
@@ -688,11 +740,16 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         private void BuildBankFilePanel()
         {
-            _panelBankFile = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Visible = false };
+            _panelBankFile = new Panel
+            {
+                Dock = DockStyle.Fill,
+                BackColor = Color.White,
+                Visible = false,
+                Padding = new Padding(14, 8, 14, 6)
+            };
 
             _lblBankFileName = new Label
             {
-                Location = new Point(14, 10),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 11f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(30, 30, 30)
@@ -700,12 +757,14 @@ namespace Supervertaler.Trados.Controls
 
             _lblBankFileNote = new Label
             {
-                Location = new Point(14, 34),
-                AutoSize = false,
-                Height = 32,
+                AutoSize = true,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Italic),
                 ForeColor = Color.FromArgb(110, 110, 110)
             };
+
+            var header = NewDetailStack(Padding.Empty);
+            AddDetailLine(header, _lblBankFileName, new Padding(0, 2, 0, 4));
+            AddDetailLine(header, _lblBankFileNote, new Padding(0, 0, 0, 8));
 
             // RichTextBox, not TextBox: these files are markdown and are far
             // easier to scan rendered - terminology.md in particular is a table.
@@ -718,6 +777,7 @@ namespace Supervertaler.Trados.Controls
             // endings itself.
             _txtBankFile = new RichTextBox
             {
+                Dock = DockStyle.Fill,
                 ReadOnly = true,
                 ScrollBars = RichTextBoxScrollBars.Vertical,
                 WordWrap = true,
@@ -726,94 +786,95 @@ namespace Supervertaler.Trados.Controls
                 DetectUrls = false
             };
 
-            _panelBankFile.Controls.Add(_lblBankFileName);
-            _panelBankFile.Controls.Add(_lblBankFileNote);
-            _panelBankFile.Controls.Add(_txtBankFile);
-
             // ─── Reference images ────────────────────────────────
             // Where a bank's figures.md comes FROM. Shown on the bank and on
             // figures.md itself, so the artifact carries its own provenance
             // rather than the setting living somewhere unrelated.
-            _panelImagesRow = new Panel { Dock = DockStyle.Bottom, Height = 86, BackColor = Color.White };
+            var imagesRow = new TableLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 3,
+                RowCount = 4,
+                Padding = new Padding(0, 6, 0, 0),
+                Margin = Padding.Empty,
+                BackColor = Color.White
+            };
+            imagesRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            imagesRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            imagesRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            for (int i = 0; i < 4; i++) imagesRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _panelImagesRow = imagesRow;
 
             // A rule above it. Without one the row sits flush against the
             // rendered content at the very bottom edge and reads as part of it -
             // missed twice on first use, which is enough evidence.
-            _panelImagesRow.Controls.Add(new Label
+            var rule = new Label
             {
-                Dock = DockStyle.Top,
-                Height = 1,
-                BorderStyle = BorderStyle.Fixed3D
-            });
+                AutoSize = false,
+                Height = 2,
+                BorderStyle = BorderStyle.Fixed3D,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                Margin = new Padding(0, 0, 0, 6)
+            };
 
             _lblImagesLabel = new Label
             {
-                Location = new Point(14, 10),
-                AutoSize = false,
-                Height = 15,
+                AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Font = new Font("Segoe UI", 8.25f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(60, 60, 60)
+                ForeColor = Color.FromArgb(60, 60, 60),
+                Margin = new Padding(0, 0, 0, 3)
             };
 
             _txtImagesFolder = new TextBox
             {
-                Location = new Point(14, 28),
                 ReadOnly = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Font = new Font("Segoe UI", 8.25f),
                 BackColor = Color.FromArgb(250, 250, 250),
-                BorderStyle = BorderStyle.FixedSingle
+                BorderStyle = BorderStyle.FixedSingle,
+                Margin = new Padding(0, 2, 6, 2)
             };
 
-            _btnImagesBrowse = TreeDetailPanel.CreateToolbarButton("Browse\u2026", 70);
-            _btnImagesBrowse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnImagesBrowse = TreeDetailPanel.CreateToolbarButton("Browse…", 70);
+            _btnImagesBrowse.Anchor = AnchorStyles.Left;
+            _btnImagesBrowse.Margin = new Padding(0, 0, 6, 0);
             _btnImagesBrowse.Click += (s, e) => BrowseForReferenceImages();
 
             _btnImagesClear = TreeDetailPanel.CreateToolbarButton("Clear", 55);
-            _btnImagesClear.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnImagesClear.Anchor = AnchorStyles.Left;
+            _btnImagesClear.Margin = Padding.Empty;
             _btnImagesClear.Click += (s, e) => ClearReferenceImages();
 
             // The folder is groundwork: no code reads it yet. Saying so beats a
             // setting that looks connected to something and is not.
             _lblImagesCaveat = new Label
             {
-                Location = new Point(14, 56),
-                AutoSize = false,
-                Height = 26,
+                AutoSize = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
                 Font = new Font("Segoe UI", 7.5f),
                 ForeColor = Color.FromArgb(140, 140, 140),
-                Text = "Nothing reads this folder yet \u2013 the pass that turns drawings into "
+                Margin = new Padding(0, 4, 0, 2),
+                Text = "Nothing reads this folder yet – the pass that turns drawings into "
                      + "figures.md is not built. A figures.md you put in the bank yourself IS "
                      + "read into every prompt."
             };
 
-            _panelImagesRow.Controls.Add(_lblImagesCaveat);
-            _panelImagesRow.Controls.Add(_lblImagesLabel);
-            _panelImagesRow.Controls.Add(_txtImagesFolder);
-            _panelImagesRow.Controls.Add(_btnImagesBrowse);
-            _panelImagesRow.Controls.Add(_btnImagesClear);
+            imagesRow.Controls.Add(rule, 0, 0);
+            imagesRow.SetColumnSpan(rule, 3);
+            imagesRow.Controls.Add(_lblImagesLabel, 0, 1);
+            imagesRow.SetColumnSpan(_lblImagesLabel, 3);
+            imagesRow.Controls.Add(_txtImagesFolder, 0, 2);
+            imagesRow.Controls.Add(_btnImagesBrowse, 1, 2);
+            imagesRow.Controls.Add(_btnImagesClear, 2, 2);
+            imagesRow.Controls.Add(_lblImagesCaveat, 0, 3);
+            imagesRow.SetColumnSpan(_lblImagesCaveat, 3);
 
-            _panelImagesRow.Resize += (s, e) =>
-            {
-                var w = _panelImagesRow.Width;
-                if (w < 200) return;
-                _lblImagesLabel.Width = w - 28;
-                _lblImagesCaveat.Width = w - 28;
-                _btnImagesClear.Location = new Point(w - 14 - _btnImagesClear.Width, 27);
-                _btnImagesBrowse.Location = new Point(_btnImagesClear.Left - _btnImagesBrowse.Width - 6, 27);
-                _txtImagesFolder.Width = Math.Max(60, _btnImagesBrowse.Left - 20);
-            };
-
-            _panelBankFile.Controls.Add(_panelImagesRow);
-
-            _panelBankFile.Resize += (s, e) =>
-            {
-                var w = _panelBankFile.Width - 28;
-                if (w < 40) return;
-                _lblBankFileNote.Width = w;
-                _txtBankFile.Location = new Point(14, 72);
-                var below = _panelImagesRow.Visible ? _panelImagesRow.Height : 0;
-                _txtBankFile.Size = new Size(w, Math.Max(40, _panelBankFile.Height - 86 - below));
-            };
+            _panelBankFile.Controls.Add(_txtBankFile);      // Fill
+            _panelBankFile.Controls.Add(_panelImagesRow);   // Bottom
+            _panelBankFile.Controls.Add(header);            // Top
         }
 
         private void BuildSystemPromptPanel()
@@ -827,21 +888,15 @@ namespace Supervertaler.Trados.Controls
                 BackColor = Color.White
             };
 
-            // Top section: header + info. Taller so the wrapped subtitle isn't
-            // clipped at high DPI + Windows text scaling.
-            var topPanel = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 92,
-                BackColor = Color.White
-            };
+            // Header: title, then the explanation. Auto-sized rows (213): the
+            // fixed 92 px panel clipped and overlapped at 250%.
+            var topPanel = NewDetailStack(new Padding(6, 8, 6, 6));
 
             var lblSysHeader = new Label
             {
                 Text = "System Prompt",
                 Font = headerFont,
                 ForeColor = Color.FromArgb(50, 50, 50),
-                Location = new Point(6, 10),
                 AutoSize = true
             };
 
@@ -849,25 +904,13 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "Base instructions for AI translation. Sent first; the prompt you choose from the Library " +
                        "is added after them. The output rules below always come last.",
-                Location = new Point(6, 30),
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Italic),
                 ForeColor = Color.FromArgb(130, 130, 130),
-                AutoSize = false,
-                Height = 44,
-                Width = 400,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                AutoSize = true
             };
 
-            topPanel.Controls.AddRange(new Control[] { lblSysHeader, lblSysInfo });
-
-            // Bottom section: Edit/Reset buttons. Taller so the AutoSize buttons
-            // aren't clipped at the bottom at high DPI + Windows text scaling.
-            var bottomPanel = new Panel
-            {
-                Dock = DockStyle.Bottom,
-                Height = 48,
-                BackColor = Color.White
-            };
+            AddDetailLine(topPanel, lblSysHeader, new Padding(0, 2, 0, 4));
+            AddDetailLine(topPanel, lblSysInfo, new Padding(0, 0, 0, 2));
 
             // AutoSize on these two buttons so they grow to fit the text at
             // any DPI – at 150% Windows scaling the fixed Width = 130 / 120
@@ -914,18 +957,10 @@ namespace Supervertaler.Trados.Controls
                 Margin = new Padding(8, 8, 0, 0)
             };
 
-            var systemButtonFlow = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Fill,
-                FlowDirection = FlowDirection.LeftToRight,
-                WrapContents = false,
-                Padding = Padding.Empty,
-                Margin = Padding.Empty
-            };
+            var systemButtonFlow = NewButtonFlow();
             systemButtonFlow.Controls.Add(_btnEditSystem);
             systemButtonFlow.Controls.Add(_btnResetSystem);
             systemButtonFlow.Controls.Add(_lblSystemStatus);
-            bottomPanel.Controls.Add(systemButtonFlow);
 
             // Middle: system prompt textbox
             _txtSystemPrompt = new TextBox
@@ -947,12 +982,14 @@ namespace Supervertaler.Trados.Controls
             var lblContract = new Label
             {
                 Text = "Always added at the end of every Batch Translate request (fixed, cannot be edited):",
-                Dock = DockStyle.Top,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 7.5f, FontStyle.Italic),
-                ForeColor = Color.FromArgb(130, 130, 130),
-                Padding = new Padding(0, 6, 0, 3)
+                ForeColor = Color.FromArgb(130, 130, 130)
             };
+            // In a stack, so it wraps in a narrow pane rather than running past its
+            // right edge (a docked auto-sized label stays one line wide).
+            var contractHead = NewDetailStack(new Padding(0, 6, 0, 3));
+            AddDetailLine(contractHead, lblContract, Padding.Empty);
             _txtOutputContract = new TextBox
             {
                 Dock = DockStyle.Fill,
@@ -968,7 +1005,7 @@ namespace Supervertaler.Trados.Controls
             };
             var contractPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
             contractPanel.Controls.Add(_txtOutputContract);   // Fill
-            contractPanel.Controls.Add(lblContract);          // Top
+            contractPanel.Controls.Add(contractHead);         // Top
 
             // Two rows by percentage, so both stay visible at any DPI and size.
             var textGrid = new TableLayoutPanel
@@ -997,9 +1034,9 @@ namespace Supervertaler.Trados.Controls
             textPanel.Controls.Add(textGrid);
 
             // Add in reverse order for correct Dock layout
-            _panelSystemPrompt.Controls.Add(textPanel);      // Fill
-            _panelSystemPrompt.Controls.Add(bottomPanel);    // Bottom
-            _panelSystemPrompt.Controls.Add(topPanel);       // Top
+            _panelSystemPrompt.Controls.Add(textPanel);          // Fill
+            _panelSystemPrompt.Controls.Add(systemButtonFlow);   // Bottom
+            _panelSystemPrompt.Controls.Add(topPanel);           // Top
         }
 
         private void BuildPromptDetailPanel()
@@ -1011,30 +1048,22 @@ namespace Supervertaler.Trados.Controls
                 Padding = new Padding(8)
             };
 
-            // Top info area
-            var infoPanel = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 80,
-                BackColor = Color.White
-            };
-
+            // Header (213): name, category and source, description, a rule, then
+            // the line saying the box below is a preview. Auto-sized rows, so
+            // each takes the height its text needs at any DPI and a long
+            // description wraps; the preview starts below them. The old fixed
+            // 80 px panel cut the name off and stacked the lines at 250%.
             _lblPromptName = new Label
             {
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(40, 40, 40),
-                Location = new Point(0, 4),
-                AutoSize = false,
-                Width = 400,
-                Height = 22,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+                AutoSize = true
             };
 
             _lblPromptCategorySource = new Label
             {
                 Font = new Font("Segoe UI", 8f),
                 ForeColor = Color.FromArgb(120, 120, 120),
-                Location = new Point(0, 28),
                 AutoSize = true
             };
 
@@ -1042,41 +1071,28 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Italic),
                 ForeColor = Color.FromArgb(100, 100, 100),
-                Location = new Point(0, 48),
-                AutoSize = false,
-                Width = 400,
-                Height = 28,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
-            };
-
-            infoPanel.Controls.AddRange(new Control[] { _lblPromptName, _lblPromptCategorySource, _lblPromptDescription });
-
-            // Separator
-            var separator = new Label
-            {
-                Dock = DockStyle.Top,
-                Height = 1,
-                BackColor = Color.FromArgb(220, 220, 220),
-                AutoSize = false
+                AutoSize = true
             };
 
             // Says the box below is a preview. It looks like an editor, and a user
-            // typed into it, found nothing happened and took the prompt for locked
-            // (213). Docked and auto-sized, so it wraps at any scaling: the width
-            // limit follows the panel (see the Resize handler below).
+            // typed into it, found nothing happened and took the prompt for locked.
             _lblPreviewHint = new Label
             {
-                Dock = DockStyle.Top,
                 AutoSize = true,
                 Font = new Font("Segoe UI", 8f),
-                ForeColor = Color.FromArgb(150, 90, 0),
-                Padding = new Padding(0, 4, 0, 4),
+                ForeColor = Color.FromArgb(150, 90, 0)
             };
-            _panelPromptDetail.Resize += (s, e) => _lblPreviewHint.MaximumSize =
-                new Size(Math.Max(100, _panelPromptDetail.ClientSize.Width - _panelPromptDetail.Padding.Horizontal), 0);
+
+            var header = NewDetailStack(Padding.Empty);
+            AddDetailLine(header, _lblPromptName, new Padding(0, 2, 0, 4));
+            AddDetailLine(header, _lblPromptCategorySource, new Padding(0, 0, 0, 4));
+            AddDetailLine(header, _lblPromptDescription, new Padding(0, 0, 0, 6));
+            AddDetailLine(header, NewDetailRule(), Padding.Empty);
+            AddDetailLine(header, _lblPreviewHint, new Padding(0, 6, 0, 6));
 
             // Prompt content textbox: a read-only preview. Double-click opens the
-            // same editor as Edit (the built-in view for a built-in prompt).
+            // same editor as Edit (the built-in view for a built-in prompt), and
+            // right-click offers Edit, Clone (built-in prompts) and Copy.
             _txtPromptContent = new TextBox
             {
                 Dock = DockStyle.Fill,
@@ -1088,31 +1104,34 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(60, 60, 60),
                 WordWrap = true
             };
-            _txtPromptContent.MouseDoubleClick += OnPreviewDoubleClick;
+            // MouseDown with Clicks == 2 comes straight from WM_LBUTTONDBLCLK. The
+            // TextBox's own MouseDoubleClick is raised only on the next mouse-up,
+            // and only if WindowFromPoint then finds the box, which did not happen
+            // in Studio 2026 (213 live test): the double-click did nothing.
+            _txtPromptContent.MouseDown += OnPreviewMouseDown;
+            _txtPromptContent.ContextMenuStrip = BuildPreviewMenu();
 
-            // Bottom area: shortcut combo
-            var shortcutPanel = new Panel
-            {
-                Dock = DockStyle.Bottom,
-                Height = 32,
-                BackColor = Color.White
-            };
+            // Bottom: shortcut for a QuickLauncher entry, label then list, in a
+            // row that sizes itself (the label used to sit at x=0 and the list
+            // at x=60, which overlap once the label's text is wider than 60 px).
+            var shortcutPanel = NewButtonFlow();
 
             _lblShortcutLabel = new Label
             {
                 Text = "Shortcut:",
                 Font = new Font("Segoe UI", 8f),
                 ForeColor = Color.FromArgb(80, 80, 80),
-                Location = new Point(0, 7),
-                AutoSize = true
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                Margin = new Padding(0, 6, 6, 0)
             };
 
             _cboShortcut = new ComboBox
             {
                 DropDownStyle = ComboBoxStyle.DropDownList,
                 Font = new Font("Segoe UI", 8f),
-                Location = new Point(60, 4),
-                Width = 130
+                Width = 130,
+                Margin = new Padding(0, 2, 0, 0)
             };
             _cboShortcut.Items.AddRange(new object[]
             {
@@ -1122,14 +1141,12 @@ namespace Supervertaler.Trados.Controls
             });
             _cboShortcut.SelectedIndexChanged += OnShortcutComboChanged;
 
-            shortcutPanel.Controls.AddRange(new Control[] { _lblShortcutLabel, _cboShortcut });
+            shortcutPanel.Controls.Add(_lblShortcutLabel);
+            shortcutPanel.Controls.Add(_cboShortcut);
 
-            // Add in reverse order for correct Dock layout
             _panelPromptDetail.Controls.Add(_txtPromptContent);  // Fill
             _panelPromptDetail.Controls.Add(shortcutPanel);       // Bottom
-            _panelPromptDetail.Controls.Add(_lblPreviewHint);     // Top (below separator)
-            _panelPromptDetail.Controls.Add(separator);           // Top (below info)
-            _panelPromptDetail.Controls.Add(infoPanel);           // Top
+            _panelPromptDetail.Controls.Add(header);              // Top
         }
 
         private void BuildFolderInfoPanel()
@@ -1145,7 +1162,6 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(40, 40, 40),
-                Location = new Point(8, 12),
                 AutoSize = true
             };
 
@@ -1153,7 +1169,6 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = Color.FromArgb(100, 100, 100),
-                Location = new Point(8, 38),
                 AutoSize = true
             };
 
@@ -1161,14 +1176,15 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = new Font("Segoe UI", 8.5f),
                 ForeColor = Color.FromArgb(100, 100, 100),
-                Location = new Point(8, 58),
                 AutoSize = true
             };
 
-            _panelFolderInfo.Controls.AddRange(new Control[]
-            {
-                _lblFolderName, _lblFolderPromptCount, _lblFolderSubfolderCount
-            });
+            // Auto-sized rows (213), as in the other detail views.
+            var header = NewDetailStack(new Padding(0, 4, 0, 0));
+            AddDetailLine(header, _lblFolderName, new Padding(0, 0, 0, 8));
+            AddDetailLine(header, _lblFolderPromptCount, new Padding(0, 0, 0, 4));
+            AddDetailLine(header, _lblFolderSubfolderCount, Padding.Empty);
+            _panelFolderInfo.Controls.Add(header);
         }
 
         // ═══════════════════════════════════════════════════════════
@@ -2066,14 +2082,40 @@ namespace Supervertaler.Trados.Controls
         /// <summary>The line above the preview: what it is, and how to change the prompt.</summary>
         internal static string PreviewHint(PromptTemplate prompt) =>
             prompt != null && (prompt.IsDefault || prompt.IsReadOnly)
-                ? "Built-in prompt (read-only). To make your own copy, right-click it in the list and choose Clone."
-                : "Preview (read-only). To change this prompt, double-click it or choose Edit, here or in the list.";
+                ? "Built-in prompt (read-only). To make your own copy, right-click it here or in the list and choose Clone."
+                : "Preview (read-only). To change this prompt, double-click it, or right-click it here or in the list and choose Edit.";
 
-        private void OnPreviewDoubleClick(object sender, MouseEventArgs e)
+        private void OnPreviewMouseDown(object sender, MouseEventArgs e)
         {
             // The preview shows the selected prompt, so Edit opens the same one.
-            if (GetSelectedPrompt() != null)
-                OnEditPrompt(sender, EventArgs.Empty);
+            // Opened after the click has been handled, so the box's own mouse
+            // handling (capture, word selection) is finished before the dialogue.
+            if (e.Button == MouseButtons.Left && e.Clicks == 2 && GetSelectedPrompt() != null)
+                BeginInvoke((Action)(() => { if (GetSelectedPrompt() != null) OnEditPrompt(sender, EventArgs.Empty); }));
+        }
+
+        /// <summary>The preview's right-click menu: what the list offers for the selected prompt, plus Copy.</summary>
+        private ContextMenuStrip BuildPreviewMenu()
+        {
+            var menu = new ContextMenuStrip();
+            var miEdit = new ToolStripMenuItem("Edit");
+            miEdit.Click += OnEditPrompt;
+            var miClone = new ToolStripMenuItem("Clone");
+            miClone.Click += OnClonePrompt;
+            var miCopy = new ToolStripMenuItem("Copy");
+            miCopy.Click += (s, e) =>
+            {
+                if (_txtPromptContent.SelectionLength > 0) _txtPromptContent.Copy();
+                else if (_txtPromptContent.TextLength > 0) Clipboard.SetText(_txtPromptContent.Text);
+            };
+            menu.Items.AddRange(new ToolStripItem[] { miEdit, miClone, miCopy });
+            menu.Opening += (s, e) =>
+            {
+                var p = GetSelectedPrompt();
+                if (p == null) { e.Cancel = true; return; }
+                miClone.Visible = p.IsDefault || p.IsReadOnly;
+            };
+            return menu;
         }
 
         private void ShowPromptDetail(PromptTemplate prompt)
