@@ -3250,7 +3250,13 @@ namespace Supervertaler.Trados.Core
             var query = new BridgeSegmentsQuery
             {
                 Status = qs["status"],
-                Contains = qs["contains"],
+                // decodeEntities=true: "&nbsp;" in 'contains' is a non-breaking space.
+                // The character itself may arrive as an ordinary space (the MCP
+                // transport normalises it), and then matched every segment with a
+                // space; the entity is ASCII and always arrives.
+                Contains = string.Equals(qs["decodeEntities"], "true", StringComparison.OrdinalIgnoreCase)
+                    ? EntityEscapes.Decode(qs["contains"])
+                    : qs["contains"],
                 File = qs["file"]
             };
             int limit, offset, fromNum, toNum, matchMin, matchMax;

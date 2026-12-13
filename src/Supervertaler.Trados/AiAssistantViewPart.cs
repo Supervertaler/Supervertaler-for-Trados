@@ -72,6 +72,10 @@ namespace Supervertaler.Trados
 
         // Clipboard Mode state
         private List<BatchSegment> _clipboardSegments;
+        // The label each copied segment has in the clipboard text (213): Studio's
+        // number, with its file in a merged document. The reply is matched on these.
+        private ClipboardRelay.ClipboardLabels _clipboardLabels;
+        private Supervertaler.Core.StructureContextMode _clipboardStructureMode;
 
         // The mode the waiting clipboard request was copied in, and whether it
         // left the source out: Paste reads the reply the way the copy asked for
@@ -8083,6 +8087,7 @@ namespace Supervertaler.Trados
                     // locked clipboard leaves the earlier request (if any) as it was.
                     System.Windows.Forms.Clipboard.SetText(metaPrompt);
                     _clipboardSegments = null;          // a new copy replaces whatever was waiting
+                    _clipboardLabels = null;
                     _clipboardAutoPromptPending = true;
                     batchCtl.SetPasteWaitsForPrompt(true);
                     batchCtl.EnablePasteButton(true);
@@ -12369,24 +12374,29 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         docSegments = docCtx.Item1;
                     }
 
+                    var labels = ClipboardRelay.BlockLabels(segments, docSegments);
                     CopyClipboardText(batchControl, segments, "translation",
                         ClipboardRelay.FormatForTranslation(
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
                             docSegments, maxDocSegs, includeTermMeta,
-                            structureContext: structureMode));
+                            structureContext: structureMode, labels: labels),
+                        labels, structureMode);
                 });
             });
         }
 
         private void CopyClipboardText(
             Controls.BatchTranslateControl batchControl, List<BatchSegment> segments,
-            string mode, string clipboardText)
+            string mode, string clipboardText, ClipboardRelay.ClipboardLabels labels = null,
+            Supervertaler.Core.StructureContextMode structureMode = Supervertaler.Core.StructureContextMode.Off)
         {
             System.Windows.Forms.Clipboard.SetText(clipboardText);
 
             // Kept for Paste from Clipboard, which maps the reply's numbers back onto them.
             _clipboardSegments = segments;
+            _clipboardLabels = labels;
+            _clipboardStructureMode = structureMode;
             _clipboardMode = batchControl.CurrentMode;
             _clipboardTargetOnly = batchControl.TargetOnly;
             _clipboardAutoPromptPending = false;   // a batch copy replaces a waiting AutoPrompt request
@@ -14265,9 +14275,22 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 }
                 else if (_clipboardMode == BatchMode.Translate)
                 {
-                    // Parse translations
-                    var parsed = ClipboardRelay.ParseTranslationResponse(
-                        text, _clipboardSegments.Count, targetLang, GetDocumentSourceLanguage());
+                    // Match the reply to the copied segments (213): each block goes to
+                    // the segment its label names - Studio's number, with its file in a
+                    // merged document - and only if the source line it repeats is that
+                    // segment's. A reply numbered some other way is refused whole and
+                    // the request stays waiting, to paste a corrected reply.
+                    var plan = ClipboardRelay.PlanTranslationPaste(
+                        text, _clipboardSegments, _clipboardLabels, targetLang, GetDocumentSourceLanguage(),
+                        _clipboardStructureMode);
+                    if (plan.Refusal != null)
+                    {
+                        batchControl.AppendLog(plan.Refusal, true);
+                        return;
+                    }
+                    foreach (var problem in plan.Problems)
+                        batchControl.AppendLog(problem, true);
+                    var parsed = plan.Items;
 
                     // #109: sentinels went out with the copy only if a segment carried a marker;
                     // whatever the web LLM echoed back comes off here, and is logged.
@@ -14277,8 +14300,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         {
                             pt.Translation = Supervertaler.Core.StructureContext.Strip(pt.Translation, out var echoed);
                             if (echoed) batchControl.AppendLog("Structure marker echoed by the model in "
-                                + (pt.Number >= 1 && pt.Number <= _clipboardSegments.Count
-                                    ? _clipboardSegments[pt.Number - 1].Label() : "reply number " + pt.Number)
+                                + _clipboardSegments[pt.SegmentIndex].Label()
                                 + " – removed before writing.");
                         }
                     }
@@ -14324,8 +14346,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         {
                             if (cancelled) break;
 
-                            // Map 1-based segment number to 0-based index
-                            var segIdx = pt.Number - 1;
+                            // The segment the plan matched the block to.
+                            var segIdx = pt.SegmentIndex;
                             if (segIdx < 0 || segIdx >= _clipboardSegments.Count)
                             {
                                 failed++;
@@ -14352,7 +14374,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             {
                                 refused++;
                                 processed++;
-                                var replyNumber = pt.Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                var replyNumber = pt.ReplyLabel;
                                 batchControl.AppendLog($"{seg.Label(capital: true)}"
                                     + (seg.Number == replyNumber ? "" : $" (number {replyNumber} in the AI's reply)")
                                     + $" not imported: the reply holds more than a translation "
@@ -14450,7 +14472,9 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     if (failed > 0) msg += $", {failed} failed";
                     if (refused > 0) msg += $", {refused} not imported (more than a translation; see above)";
                     if (tagWarnings > 0) msg += $", {tagWarnings} tag warning{(tagWarnings != 1 ? "s" : "")}";
-                    var missing = _clipboardSegments.Count - parsed.Count;
+                    if (plan.Problems.Count > 0)
+                        msg += $", {plan.Problems.Count} part{(plan.Problems.Count != 1 ? "s" : "")} of the reply left out (see above)";
+                    var missing = _clipboardSegments.Count - parsed.Count - plan.Problems.Count;
                     if (missing > 0) msg += $", {missing} segment{(missing != 1 ? "s" : "")} not found in response";
                     batchControl.AppendLog(msg + ".", stoppedForMemory || cancelled);
 
@@ -14476,6 +14500,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 // Clear clipboard segments and disable paste
                 _clipboardSegments = null;
+                _clipboardLabels = null;
                 batchControl.EnablePasteButton(false);
 
                 // Update segment counts
