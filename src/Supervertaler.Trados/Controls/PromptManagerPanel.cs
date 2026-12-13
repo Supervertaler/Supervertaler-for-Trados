@@ -2299,42 +2299,25 @@ namespace Supervertaler.Trados.Controls
             var selected = GetSelectedPrompt();
             if (selected == null) return;
 
-            // Read the original file content
-            if (string.IsNullOrEmpty(selected.FilePath) || !System.IO.File.Exists(selected.FilePath))
-                return;
-
-            var originalContent = System.IO.File.ReadAllText(selected.FilePath);
-
-            // Generate a unique clone name: "Name (2)", "Name (3)", etc.
-            var dir = Path.GetDirectoryName(selected.FilePath);
-            var baseName = selected.Name;
-            string cloneName = null;
-            string clonePath = null;
-
-            for (int i = 2; i <= 99; i++)
+            // Core writes the copy: an editable one (no "default: true"), and for a
+            // shipped prompt one folder up, out of its Default folder.
+            PromptTemplate clone;
+            try { clone = _library.ClonePrompt(selected); }
+            catch (Exception ex)
             {
-                var candidate = $"{baseName} ({i})";
-                var candidatePath = Path.Combine(dir, candidate + ".md");
-                if (!System.IO.File.Exists(candidatePath))
-                {
-                    cloneName = candidate;
-                    clonePath = candidatePath;
-                    break;
-                }
+                MessageBox.Show("Could not copy the prompt: " + ex.Message, "Prompts",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
             }
+            if (clone == null) return;
 
-            if (cloneName == null) return;
-
-            // Update the name in the YAML front matter
-            var cloneContent = originalContent;
-            var namePattern = new System.Text.RegularExpressions.Regex(
-                @"^name:\s*""[^""]*""", System.Text.RegularExpressions.RegexOptions.Multiline);
-            cloneContent = namePattern.Replace(cloneContent,
-                $"name: \"{PromptLibrary.EscapeYaml(cloneName)}\"", 1);
-
-            System.IO.File.WriteAllText(clonePath, cloneContent);
-            _library.Refresh();
             RefreshTree();
+            var node = FindNodeByTag(_tvPrompts.Nodes, clone.FilePath);
+            if (node != null)
+            {
+                _tvPrompts.SelectedNode = node;
+                node.EnsureVisible();
+            }
         }
 
         private void OnRefresh(object sender, EventArgs e)
