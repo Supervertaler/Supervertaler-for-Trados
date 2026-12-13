@@ -9,7 +9,7 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.213 / 19.20.213] – Unreleased
+## [18.20.213 / 19.20.213] – 2026-12-13
 
 ### Added
 - ★ **Revise: a third Batch Operations mode that makes a change you describe to existing translations.** Your prompt in the Library's Revise folder says what to change, for example vous to tu or US to British spelling. Each change comes back as a proposal on the Reports tab, written only when you click Apply or Apply all; segments that need no change are left alone.
