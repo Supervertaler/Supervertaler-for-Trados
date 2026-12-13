@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 using Supervertaler.Trados.Core;
 using Supervertaler.Trados.Models;
@@ -55,6 +56,7 @@ namespace Supervertaler.Trados.Controls
 
         // Prompt detail panel
         private Panel _panelPromptDetail;
+        private Label _lblPreviewHint;
         private Label _lblPromptName;
         private Label _lblPromptCategorySource;
         private Label _lblPromptDescription;
@@ -1058,7 +1060,23 @@ namespace Supervertaler.Trados.Controls
                 AutoSize = false
             };
 
-            // Prompt content textbox
+            // Says the box below is a preview. It looks like an editor, and a user
+            // typed into it, found nothing happened and took the prompt for locked
+            // (213). Docked and auto-sized, so it wraps at any scaling: the width
+            // limit follows the panel (see the Resize handler below).
+            _lblPreviewHint = new Label
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                Font = new Font("Segoe UI", 8f),
+                ForeColor = Color.FromArgb(150, 90, 0),
+                Padding = new Padding(0, 4, 0, 4),
+            };
+            _panelPromptDetail.Resize += (s, e) => _lblPreviewHint.MaximumSize =
+                new Size(Math.Max(100, _panelPromptDetail.ClientSize.Width - _panelPromptDetail.Padding.Horizontal), 0);
+
+            // Prompt content textbox: a read-only preview. Double-click opens the
+            // same editor as Edit (the built-in view for a built-in prompt).
             _txtPromptContent = new TextBox
             {
                 Dock = DockStyle.Fill,
@@ -1070,6 +1088,7 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(60, 60, 60),
                 WordWrap = true
             };
+            _txtPromptContent.MouseDoubleClick += OnPreviewDoubleClick;
 
             // Bottom area: shortcut combo
             var shortcutPanel = new Panel
@@ -1108,6 +1127,7 @@ namespace Supervertaler.Trados.Controls
             // Add in reverse order for correct Dock layout
             _panelPromptDetail.Controls.Add(_txtPromptContent);  // Fill
             _panelPromptDetail.Controls.Add(shortcutPanel);       // Bottom
+            _panelPromptDetail.Controls.Add(_lblPreviewHint);     // Top (below separator)
             _panelPromptDetail.Controls.Add(separator);           // Top (below info)
             _panelPromptDetail.Controls.Add(infoPanel);           // Top
         }
@@ -1845,10 +1865,33 @@ namespace Supervertaler.Trados.Controls
             RefreshTree();
         }
 
+        /// <summary>
+        /// Where a top-level folder sits in the Library tree: the Batch Operations
+        /// modes in their order, then QuickLauncher, then every other folder
+        /// (alphabetical, as before). Display only: nothing on disk is renamed or
+        /// moved, and subfolders and prompts keep their own order, so the ▲/▼
+        /// order inside QuickLauncher (its menu order) is untouched.
+        /// </summary>
+        internal static int TopFolderRank(string name)
+        {
+            switch ((name ?? "").ToLowerInvariant())
+            {
+                case "translate": return 0;
+                case "proofread": return 1;
+                case "revise": return 2;
+                case "quicklauncher": return 3;
+                default: return 4;
+            }
+        }
+
         private void AddFolderChildren(PromptFolderNode folderNode, TreeNodeCollection parentNodes)
         {
-            // Add subfolders
-            foreach (var child in folderNode.Children)
+            // Add subfolders (top level in mode order; OrderBy is stable, so the
+            // rest keep the library's alphabetical order)
+            var children = parentNodes == _tvPrompts.Nodes
+                ? folderNode.Children.OrderBy(c => TopFolderRank(c.Name)).ToList()
+                : folderNode.Children;
+            foreach (var child in children)
             {
                 var displayName = "\U0001F4C1 " + child.Name;
                 var treeNode = new TreeNode(displayName)
@@ -2020,9 +2063,23 @@ namespace Supervertaler.Trados.Controls
             }
         }
 
+        /// <summary>The line above the preview: what it is, and how to change the prompt.</summary>
+        internal static string PreviewHint(PromptTemplate prompt) =>
+            prompt != null && (prompt.IsDefault || prompt.IsReadOnly)
+                ? "Built-in prompt (read-only). To make your own copy, right-click it in the list and choose Clone."
+                : "Preview (read-only). To change this prompt, double-click it or choose Edit, here or in the list.";
+
+        private void OnPreviewDoubleClick(object sender, MouseEventArgs e)
+        {
+            // The preview shows the selected prompt, so Edit opens the same one.
+            if (GetSelectedPrompt() != null)
+                OnEditPrompt(sender, EventArgs.Empty);
+        }
+
         private void ShowPromptDetail(PromptTemplate prompt)
         {
             _lblPromptName.Text = prompt.Name;
+            _lblPreviewHint.Text = PreviewHint(prompt);
 
             var source = prompt.IsReadOnly ? "Supervertaler" : (prompt.IsDefault ? "Default" : "Custom");
             var parts = new List<string>();
