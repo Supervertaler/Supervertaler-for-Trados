@@ -32,7 +32,8 @@ namespace Supervertaler.Trados.Core
             int maxDocumentSegments = 500,
             bool includeTermMetadata = true,
             Supervertaler.Core.StructureContextMode structureContext = Supervertaler.Core.StructureContextMode.Off,
-            ClipboardLabels labels = null)
+            ClipboardLabels labels = null,
+            string instructionsBlock = null)
         {
             // One number per segment throughout: the block headers, the TM match
             // headers and DOCUMENT CONTENT all use the number Studio shows. Until
@@ -47,7 +48,7 @@ namespace Supervertaler.Trados.Core
                 sourceLang, targetLang,
                 customPromptContent, termbaseTerms, customSystemPrompt,
                 null, maxDocumentSegments, includeTermMetadata,
-                kbContext: null, structureContext: structureContext, numberedSegments: documentSegments);
+                kbContext: instructionsBlock, structureContext: structureContext, numberedSegments: documentSegments);
 
             sb.AppendLine(systemPrompt);
             sb.AppendLine();
@@ -163,7 +164,8 @@ namespace Supervertaler.Trados.Core
             string customSystemPrompt = null,
             List<(string source, string target)> documentSegments = null,
             bool includeTermMetadata = true,
-            bool targetOnly = false)
+            bool targetOnly = false,
+            string instructionsBlock = null)
         {
             var sb = new StringBuilder(segments.Count * 400 + 4096);
 
@@ -173,7 +175,7 @@ namespace Supervertaler.Trados.Core
             var systemPrompt = ProofreadingPrompt.BuildSystemPrompt(
                 sourceLang, targetLang,
                 termbaseTerms, customPromptContent,
-                documentSegments, includeTermMetadata, targetOnly: targetOnly);
+                documentSegments, includeTermMetadata, instructionsBlock, targetOnly);
 
             sb.AppendLine(systemPrompt);
             sb.AppendLine();
@@ -226,18 +228,19 @@ namespace Supervertaler.Trados.Core
         /// <summary>
         /// Revise, Clipboard Mode: the whole request in one text, the system
         /// prompt as an API run sends it (Core/RevisePrompt, no memory bank, as
-        /// for the other modes here), then every segment in scope in the same
+        /// for the other modes here, but the project instructions as they do),
+        /// then every segment in scope in the same
         /// [SEGMENT NNNN] format, so Paste reads the reply with the same parser.
         /// </summary>
         public static string FormatForRevise(
             List<BatchSegment> segments, string sourceLang, string targetLang,
             string customPromptContent, List<TermEntry> termbaseTerms,
             List<(string source, string target)> documentSegments,
-            bool includeTermMetadata, bool targetOnly)
+            bool includeTermMetadata, bool targetOnly, string instructionsBlock = null)
         {
             var sb = new StringBuilder(segments.Count * 400 + 4096);
             sb.AppendLine(RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms, customPromptContent,
-                documentSegments, includeTermMetadata, null, targetOnly));
+                documentSegments, includeTermMetadata, instructionsBlock, targetOnly));
             sb.AppendLine();
             sb.AppendLine("---");
             sb.AppendLine();

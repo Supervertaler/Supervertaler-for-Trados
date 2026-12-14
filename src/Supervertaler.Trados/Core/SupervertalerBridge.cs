@@ -537,6 +537,12 @@ namespace Supervertaler.Trados.Core
         /// and sourceText is then headed and numbered the same way. Absent for
         /// a one-file document.</summary>
         [DataMember(Name = "files", Order = 14, EmitDefaultValue = false)] public List<BridgePromptContextFile> Files { get; set; }
+        /// <summary>The project's instructions (supervertaler-instructions.md in the
+        /// project folder) as every AI task sends them, under their own heading.
+        /// Absent when the project has none.</summary>
+        [DataMember(Name = "projectInstructions", Order = 15, EmitDefaultValue = false)] public string ProjectInstructions { get; set; }
+        /// <summary>The instruction files that were read, full paths.</summary>
+        [DataMember(Name = "projectInstructionsFiles", Order = 16, EmitDefaultValue = false)] public List<string> ProjectInstructionsFiles { get; set; }
     }
 
     [DataContract]

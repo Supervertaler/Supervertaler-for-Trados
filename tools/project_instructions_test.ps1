@@ -16,6 +16,9 @@
 #      it was, and the problem in the log.
 #   E  The editor dialogue (never shown): lists the files, creates the file,
 #      saves an edit in the file's own line endings, refuses a moved folder.
+#   F  get_supermemory_context with SuperMemory switched off still returns them;
+#      get_prompt_context carries them; the bank Report says which file goes, or
+#      why none does; Clipboard Mode puts them in all three modes.
 #
 # Each Studio build runs in its own process, in a temp data folder set in-process;
 # the parent checks the real banks are untouched afterwards. No window is shown.
@@ -245,6 +248,92 @@ try {
     $mCreate = $dlgT.GetField('_btnCreate', $Any).GetValue($moved)
     Check ((-not $mCreate.Enabled) -and $mStatus.Text -like '*is not there*') "E a project folder that moved: nothing can be created: $($mStatus.Text)"
     $moved.Dispose(); $dlg.Dispose()
+
+    # ---- F. MCP with SuperMemory off, get_prompt_context, the Report, Clipboard Mode ----
+    $piT = T 'Supervertaler.Core.ProjectInstructions'
+    $vpT = T 'Supervertaler.Trados.AiAssistantViewPart'
+    $loadPi = $piT.GetMethod('Load', $Any)
+    function LoadPI($folder) { $loadPi.Invoke($null, [object[]]@([string]$folder, 'Dutch (Belgium)', [int]32000)) }
+    [IO.File]::WriteAllText($instr, "# Instructions${nl}${nl}Audience: hospital pharmacists.${nl}")
+    $loaded = LoadPI $projectDir
+
+    # get_supermemory_context with SuperMemory switched off in AI Settings.
+    $off = $vpT.GetMethod('SuperMemorySwitchedOffResponse', $Any)
+    $r = $off.Invoke($null, [object[]]@($loaded))
+    $block = $r.Context
+    Check ($r.Available -and $block -like '*# PROJECT INSTRUCTIONS*hospital pharmacists*' -and $r.Sources.Count -eq 1 -and $r.Sources[0] -eq $instr) 'F get_supermemory_context, SuperMemory off: the instructions on their own, with their path'
+    Check ($r.Note -like '*switched off*' -and $r.Note -like "*$File*") "F and the note says the bank is off and which file was read: $($r.Note)"
+    $r = $off.Invoke($null, [object[]]@((LoadPI (Join-Path $Root 'nowhere'))))
+    Check ((-not $r.Available) -and $null -eq $r.Context -and $r.Note -like '*switched off*') 'F SuperMemory off and no instructions: nothing, as before'
+    $r = $off.Invoke($null, [object[]]@($null))
+    Check ((-not $r.Available) -and $r.Note -like '*switched off*') 'F SuperMemory off and instructions that could not be read: nothing, nothing thrown'
+
+    # get_prompt_context: the two new fields, and absent when empty.
+    Add-Type -AssemblyName System.Runtime.Serialization
+    $pcT = T 'Supervertaler.Trados.Core.BridgePromptContextResponse'
+    function Json($o) {
+        $ser = New-Object System.Runtime.Serialization.Json.DataContractJsonSerializer($pcT)
+        $ms = New-Object IO.MemoryStream; $ser.WriteObject($ms, $o); [Text.Encoding]::UTF8.GetString($ms.ToArray())
+    }
+    $pc = [Activator]::CreateInstance($pcT); $pc.Ok = $true
+    $j0 = Json $pc
+    $pc.ProjectInstructions = $block
+    $files = New-Object 'System.Collections.Generic.List[string]'; $files.Add($instr); $pc.ProjectInstructionsFiles = $files
+    $j1 = Json $pc
+    Check ($j0 -notlike '*projectInstructions*' -and $j1 -like '*"projectInstructions":"# PROJECT INSTRUCTIONS*' -and $j1 -like '*"projectInstructionsFiles":`[*') 'F get_prompt_context carries projectInstructions and their files, and leaves both out when there are none'
+    $tools = [IO.File]::ReadAllText((Join-Path $repo 'src\Supervertaler.Trados\Resources\mcp-tools.json'))
+    Check ($tools -like "*'projectInstructions' carries them*" -and $tools -like "*returned even when SuperMemory is switched off*") 'F the two MCP tool descriptions say so'
+
+    # The bank Report's paragraph.
+    $rep = $vpT.GetMethod('ProjectInstructionsReport', $Any)
+    function Rep($open, $l) { $rep.Invoke($null, [object[]]@([bool]$open, $l)) }
+    Check ($null -eq (Rep $false $loaded)) 'F Report: no document open, no paragraph'
+    $t = Rep $true $loaded
+    Check ($t -like "*$instr*goes with every AI task*rank above this bank*project file ranks above them*") "F Report names the file sent and where it ranks: $t"
+    $t = Rep $true (LoadPI $null)
+    Check ($t -like '*no project folder*') "F Report, no project folder: $t"
+    $t = Rep $true (LoadPI (Join-Path $Root 'moved away'))
+    Check ($t -like '*is not there*') "F Report, a project folder that moved: $t"
+    [IO.File]::WriteAllText($instr, [string]$piT.GetMethod('Skeleton', $Any).Invoke($null, @($Project)))
+    $t = Rep $true (LoadPI $projectDir)
+    Check ($t -like '*still as Create made it*') "F Report, a file as Create made it: $t"
+    Remove-Item -LiteralPath $instr
+    $t = Rep $true (LoadPI $projectDir)
+    Check ($t -like '*None for this project*Instructions*') "F Report, no file: $t"
+    $fr = Join-Path $projectDir 'supervertaler-instructions.fr.md'
+    [IO.File]::WriteAllText($fr, "# France${nl}${nl}Tutoiement.${nl}")
+    [IO.File]::WriteAllBytes($instr, [byte[]]@(0x43, 0xE9, 0x0A))
+    $t = Rep $true (LoadPI $projectDir)
+    Check ($t -like '*None are sent.*supervertaler-instructions.fr.md*another target language*' -and $t -like '*not UTF-8*' -and $t -notlike '*Create made it*') "F Report, a file for another language and one that is not UTF-8: $t"
+    Remove-Item -LiteralPath $fr
+    $big = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt 1000; $i++) { [void]$big.Append("Line $i of a long brief, with enough words to fill it.$nl") }
+    [IO.File]::WriteAllText($instr, $big.ToString())
+    $t = Rep $true (LoadPI $projectDir)
+    Check ($t -like '*Only the first 32,000 characters*') "F Report, a file over the limit: $t"
+
+    # Clipboard Mode: all three modes carry them; without them, nothing changes.
+    $relay = T 'Supervertaler.Trados.Core.ClipboardRelay'
+    $segT = T 'Supervertaler.Trados.Core.BatchSegment'
+    $modeOff = [Enum]::Parse((T 'Supervertaler.Core.StructureContextMode'), 'Off')
+    $segs = [Activator]::CreateInstance(([System.Collections.Generic.List`1]).MakeGenericType($segT))
+    $s = [Activator]::CreateInstance($segT); $s.Index = 0; $s.Number = '1'; $s.SourceText = 'De hellingmeter.'; $s.ExistingTarget = 'The tilt gauge.'
+    $segs.Add($s)
+    $fT = $relay.GetMethod('FormatForTranslation', $Any)
+    $fP = $relay.GetMethod('FormatForProofreading', $Any)
+    $fR = $relay.GetMethod('FormatForRevise', $Any)
+    foreach ($b in @($block, $null)) {
+        $tr = $fT.Invoke($null, [object[]]@($segs, 'Dutch (Belgium)', 'English', $null, $null, $null, $null, [int]500, $true, $modeOff, $null, $b))
+        $pr = $fP.Invoke($null, [object[]]@($segs, 'Dutch (Belgium)', 'English', $null, $null, $null, $null, $true, $false, $b))
+        $rv = $fR.Invoke($null, [object[]]@($segs, 'Dutch (Belgium)', 'English', 'Write tilt meter.', $null, $null, $true, $false, $b))
+        if ($b) {
+            Check ($tr -like '*# PROJECT INSTRUCTIONS*hospital pharmacists*' -and $tr.IndexOf('hospital pharmacists') -lt $tr.IndexOf('De hellingmeter.')) 'F Clipboard, translate: the instructions, ahead of the segments'
+            Check ($pr -like '*- The # PROJECT INSTRUCTIONS section*' -and $pr -like '*hospital pharmacists*') 'F Clipboard, proofread: the instructions, and the rule names their heading'
+            Check ($rv -like '*- The # PROJECT INSTRUCTIONS section*' -and $rv -like '*hospital pharmacists*') 'F Clipboard, Revise: the instructions, and the rule names their heading'
+        } else {
+            Check (($tr + $pr + $rv) -notlike '*PROJECT INSTRUCTIONS*' -and ($tr + $pr + $rv) -notlike '*SUPERMEMORY*') 'F Clipboard without instructions: no section and no rule about one, as before'
+        }
+    }
 }
 catch {
     Check $false ("the run threw: " + $_.Exception.ToString())

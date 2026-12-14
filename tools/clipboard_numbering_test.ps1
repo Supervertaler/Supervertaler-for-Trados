@@ -115,7 +115,7 @@ function MakeDoc($files) {
 }
 function Labels($segs, $doc) { $mLabels.Invoke($null, @($segs, $doc)) }
 function Format($segs, $doc, $labels) {
-    $mFormat.Invoke($null, @($segs, $SRC, $TGT, $null, $null, $null, $doc, 100000, $true, $modeOff, $labels))
+    $mFormat.Invoke($null, @($segs, $SRC, $TGT, $null, $null, $null, $doc, 100000, $true, $modeOff, $labels, $null))   # no project instructions
 }
 function Plan([string]$reply, $segs, $labels) { $mPlan.Invoke($null, @($reply, $segs, $labels, $TGT, $SRC, $modeOff)) }
 # A reply made from the copy: from the first block on, each empty "English:" line

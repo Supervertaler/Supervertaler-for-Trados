@@ -8266,6 +8266,16 @@ namespace Supervertaler.Trados
                 response.Terms = terms.Count > 0 ? terms : null;
                 response.TmPairs = tmPairs.Count > 0 ? tmPairs : null;
                 response.CurrentDefaultPrompt = defaultPrompt;
+
+                // The project's instructions: every AI task sends them already, so the
+                // prompt being written needs to know them, not repeat them.
+                var instructions = LoadProjectInstructionsNow();
+                if (instructions != null && instructions.HasContent)
+                {
+                    response.ProjectInstructions = MemoryBankReader.FormatForPrompt(null, instructions);
+                    response.ProjectInstructionsFiles = instructions.Parts.Select(x => x.Path).ToList();
+                }
+                response.Note = JoinNotes(response.Note, ProjectInstructions.Describe(instructions));
                 return response;
             }
             catch (Exception ex)
@@ -9400,14 +9410,15 @@ namespace Supervertaler.Trados
             if (UiThread.InvokeRequired && UiThread.IsAvailable)
                 return UiThread.Invoke(() => BridgeGetSuperMemoryContext(query));
 
+            string requestedBank = query != null ? (query.Bank ?? "").Trim() : "";
+
+            // The open project's instructions (supervertaler-instructions.md), placed
+            // as the prompts place them - only with the active bank: another bank
+            // asked for by name is not this project's context.
+            var instructions = requestedBank.Length == 0 ? LoadProjectInstructionsNow() : null;
+
             if (_settings?.AiSettings?.IncludeSuperMemoryContext == false)
-            {
-                return new BridgeSuperMemoryContextResponse
-                {
-                    Available = false,
-                    Note = "SuperMemory context is switched off in AI Settings."
-                };
-            }
+                return SuperMemorySwitchedOffResponse(instructions);
 
             // An explicitly requested bank wins over the active one. Before
             // this existed the argument was simply not a parameter, so a caller
@@ -9415,7 +9426,6 @@ namespace Supervertaler.Trados
             // field in the response that reads exactly like confirmation. That
             // is how another filing's locked terminology reaches a prompt with
             // nothing to signal it.
-            string requestedBank = query != null ? (query.Bank ?? "").Trim() : "";
             MemoryBankReader reader;
             string bankName;
 
@@ -9452,15 +9462,6 @@ namespace Supervertaler.Trados
             var readDir = requestedBank.Length > 0
                 ? Settings.UserDataPath.GetMemoryBankDir(bankName)
                 : ActiveMemoryBankDir;
-            // The open project's instructions (supervertaler-instructions.md), placed
-            // as the prompts place them - only with the active bank: another bank
-            // asked for by name is not this project's context.
-            ProjectInstructions.Loaded instructions = null;
-            if (requestedBank.Length == 0)
-            {
-                try { instructions = ProjectInstructions.Load(ProjectInstructionsFolder(_activeDocument), GetDocumentTargetLanguage()); }
-                catch { instructions = null; }
-            }
 
             if (reader == null || !Settings.UserDataPath.HasBankToRead(readDir))
             {
@@ -9559,6 +9560,42 @@ namespace Supervertaler.Trados
         /// ignored, and said to be: a caller still passing it expects another
         /// client's profile and would otherwise not know it got this bank.
         /// </summary>
+        /// <summary>
+        /// get_supermemory_context with SuperMemory switched off in AI Settings: no
+        /// bank is read, but the project's instructions still go with every AI task,
+        /// so they are the answer when there are any. Static and free of Studio, for
+        /// tools\project_instructions_test.ps1.
+        /// </summary>
+        internal static BridgeSuperMemoryContextResponse SuperMemorySwitchedOffResponse(ProjectInstructions.Loaded instructions)
+        {
+            const string off = "SuperMemory context is switched off in AI Settings, so no memory bank is read.";
+            if (instructions == null || !instructions.HasContent)
+                return new BridgeSuperMemoryContextResponse
+                {
+                    Available = false,
+                    Note = JoinNotes(off, ProjectInstructions.Describe(instructions))
+                };
+            return new BridgeSuperMemoryContextResponse
+            {
+                Available = true,
+                Context = MemoryBankReader.FormatForPrompt(null, instructions),
+                Sources = instructions.Parts.Select(x => x.Path).ToList(),
+                Note = off + " The project instructions below are sent with every AI task all the same. "
+                     + ProjectInstructions.Describe(instructions)
+            };
+        }
+
+        /// <summary>
+        /// The open document's project instructions, read now, for its target
+        /// language. Null when they cannot be read at all; an empty Loaded when
+        /// there is no document, no project folder or no file.
+        /// </summary>
+        private ProjectInstructions.Loaded LoadProjectInstructionsNow()
+        {
+            try { return ProjectInstructions.Load(ProjectInstructionsFolder(_activeDocument), GetDocumentTargetLanguage()); }
+            catch { return null; }
+        }
+
         private static string JoinNotes(string a, string b)
         {
             if (string.IsNullOrWhiteSpace(a)) return string.IsNullOrWhiteSpace(b) ? null : b;
@@ -10744,12 +10781,73 @@ namespace Supervertaler.Trados
             }
         }
 
+        /// <summary>
+        /// The Report's paragraph on the open project's instructions: which files go
+        /// with its AI tasks, or why none do. Null with no document open. Static and
+        /// free of Studio, for tools\project_instructions_test.ps1.
+        /// </summary>
+        internal static string ProjectInstructionsReport(bool documentOpen, ProjectInstructions.Loaded loaded)
+        {
+            if (!documentOpen) return null;
+            const string head = "**Project instructions.** ";
+            var folder = loaded?.Folder;
+            if (string.IsNullOrWhiteSpace(folder))
+                return head + "None: this document has no project folder on this computer, so there is nowhere to keep them.";
+
+            Func<IEnumerable<string>, string> list = items =>
+            {
+                var l = items.Select(x => "`" + x + "`").ToList();
+                return l.Count <= 1 ? string.Join("", l)
+                    : string.Join(", ", l.Take(l.Count - 1)) + " and " + l[l.Count - 1];
+            };
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+
+            string text;
+            if (loaded.HasContent)
+            {
+                text = head + list(loaded.Parts.Select(p => p.Path))
+                     + (loaded.Parts.Count == 1 ? " goes" : " go")
+                     + " with every AI task in this project, even with SuperMemory switched off: "
+                     + loaded.SentChars.ToString("N0", inv) + " characters. They rank above this bank, "
+                     + "and the bank's project file ranks above them.";
+                if (loaded.Truncated)
+                    text += " Only the first " + ProjectInstructions.MaxChars.ToString("N0", inv)
+                          + " characters are sent, so the AI does not see the rest.";
+            }
+            else
+            {
+                var plain = ProjectInstructions.PathFor(folder);
+                bool folderThere, plainThere;
+                try { folderThere = Directory.Exists(folder); plainThere = folderThere && File.Exists(plain); }
+                catch { folderThere = plainThere = false; }
+                text = !folderThere
+                    ? head + "None: the project folder `" + folder + "` is not there (moved, or on a drive that is not connected)."
+                    : loaded.Problems.Count > 0
+                        ? head + "None are sent."   // the problems below say why
+                    : plainThere
+                        ? head + "`" + plain + "` is empty, or still as Create made it, so nothing is sent."
+                        : head + "None for this project. Write them in `" + plain + "`, or click **Instructions** to create it.";
+            }
+            if (loaded.OtherLanguageFiles.Count > 0)
+                text += " " + list(loaded.OtherLanguageFiles)
+                      + (loaded.OtherLanguageFiles.Count == 1 ? " is" : " are")
+                      + " for another target language and left out.";
+            foreach (var problem in loaded.Problems)
+                text += " **" + problem + "**";
+            return text;
+        }
+
         private void OnOverview(object sender, EventArgs e)
         {
             try
             {
                 var bankDir = ActiveMemoryBankDir;
                 var bankName = ActiveMemoryBankName;
+
+                // The project's instructions go with its AI tasks whatever the bank is,
+                // so every form of the report ends with them.
+                var instructionsText = ProjectInstructionsReport(_activeDocument != null, LoadProjectInstructionsNow());
+                var instructionsTail = instructionsText == null ? "" : "\n\n" + instructionsText;
 
                 if (!Directory.Exists(bankDir))
                 {
@@ -10759,7 +10857,7 @@ namespace Supervertaler.Trados
                         "Expected location:\n`" + bankDir + "`" +
                         (UserDataPath.HasBankToRead(bankDir)
                             ? "\n\nYour `" + MemoryBankReader.SharedBankName + "` bank is still sent with this project's requests."
-                            : ""));
+                            : "") + instructionsTail);
                     return;
                 }
 
@@ -10768,7 +10866,7 @@ namespace Supervertaler.Trados
                     ShowSuperMemoryAnswer(
                         "**" + bankName + "** still uses the old folder layout, so nothing in it is " +
                         "being read - it contributes nothing to the AI's context.\n\n" +
-                        "Use the Convert button in the toolbar first.");
+                        "Use the Convert button in the toolbar first." + instructionsTail);
                     return;
                 }
 
@@ -10967,6 +11065,12 @@ namespace Supervertaler.Trados
                     }
                 }
                 catch { }
+
+                if (instructionsText != null)
+                {
+                    sb.AppendLine();
+                    sb.AppendLine(instructionsText);
+                }
 
                 if (warnings.Count > 0)
                 {
@@ -12474,7 +12578,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         ClipboardRelay.FormatForRevise(
                             segments, sourceLang, targetLang, customPromptContent, termbaseTerms,
                             includeDocContext ? CollectBilingualDocumentContext() : null,
-                            includeTermMeta, targetOnly));
+                            includeTermMeta, targetOnly, ClipboardInstructionsBlock(batchControl)));
                     return;
                 }
 
@@ -12488,7 +12592,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         ClipboardRelay.FormatForProofreading(
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
-                            bilingualDocSegments, includeTermMeta, targetOnly));
+                            bilingualDocSegments, includeTermMeta, targetOnly,
+                            ClipboardInstructionsBlock(batchControl)));
                     return;
                 }
 
@@ -12508,10 +12613,25 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
                             docSegments, maxDocSegs, includeTermMeta,
-                            structureContext: structureMode, labels: labels),
+                            structureContext: structureMode, labels: labels,
+                            instructionsBlock: ClipboardInstructionsBlock(batchControl)),
                         labels, structureMode);
                 });
             });
+        }
+
+        /// <summary>
+        /// What Clipboard Mode sends in place of the memory bank block: the
+        /// project's instructions on their own (no bank, as before), read now,
+        /// or null when there are none. The log says which file was read, or why
+        /// none was sent, as it does for a run.
+        /// </summary>
+        private string ClipboardInstructionsBlock(Controls.BatchTranslateControl batchControl)
+        {
+            var loaded = LoadProjectInstructionsNow();
+            var line = ProjectInstructions.Describe(loaded);
+            if (line != null) batchControl?.AppendLog(line);
+            return loaded != null && loaded.HasContent ? MemoryBankReader.FormatForPrompt(null, loaded) : null;
         }
 
         private void CopyClipboardText(
@@ -14103,7 +14223,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     if (batchControl.IsClipboardMode)
                     {
                         promptText = ClipboardRelay.FormatForRevise(segments, sourceLang, targetLang,
-                            customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly);
+                            customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly,
+                            ClipboardInstructionsBlock(batchControl));
                     }
                     else
                     {
@@ -14135,11 +14256,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     if (batchControl.IsClipboardMode)
                     {
                         // What Copy to Clipboard copies. No memory bank: Clipboard Mode
-                        // sends none for a translation either.
+                        // sends none for a translation either. The project
+                        // instructions, as every mode does.
                         promptText = ClipboardRelay.FormatForProofreading(
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
-                            bilingualDocSegments, includeTermMeta, targetOnly);
+                            bilingualDocSegments, includeTermMeta, targetOnly,
+                            ClipboardInstructionsBlock(batchControl));
                     }
                     else
                     {
@@ -14198,7 +14321,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                                     segments, sourceLang, targetLang,
                                     customPromptContent, termbaseTerms, customSystemPrompt,
                                     docSegments, maxDocSegs, includeTermMeta,
-                                    structureContext: structureMode)));
+                                    structureContext: structureMode,
+                                    instructionsBlock: ClipboardInstructionsBlock(batchControl))));
                         return;
                     }
                     else
