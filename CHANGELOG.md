@@ -13,6 +13,7 @@
 
 ### Added
 - ★ **Project instructions: a file in the Studio project folder that every AI task in the project follows, above the memory bank.** Write the client's instructions or a brief in `supervertaler-instructions.md` (or `.nl-BE.md` for one language) beside the project file; Batch Translate, Proofread, Revise, the AI Assistant and AutoPrompt send it, and Preview prompt shows it. Open it, or create it, with **Instructions** on the SuperMemory toolbar.
+- **The MCP batch tools `export_target`, `analyze_files`, `pretranslate` and `update_tm` can name the project to run on.** Pass `project` (its name or .sdlproj path); without it they work on the project of the document in the Editor, as before. Every refusal now names the project it looked at, so an export no longer lands on, or is refused for, the wrong project when another job is open.
 
 ## [18.20.213 / 19.20.213] – 2026-12-13
 

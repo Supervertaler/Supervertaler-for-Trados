@@ -68,17 +68,17 @@ namespace Supervertaler.Trados.Core
         /// generated file the newest version of each target file, so an open
         /// document could not be saved afterwards (Studio would show Save As).
         /// </summary>
-        internal static string ExportRefusal(IList<EditorDocuments.Doc> openOfProject)
+        internal static string ExportRefusal(string projectName, IList<EditorDocuments.Doc> openOfProject)
         {
             var open = openOfProject ?? new List<EditorDocuments.Doc>();
             if (open.Count == 0) return null;
             var which = string.Join("; ", open.Take(5).Select(d => d.Label)) + (open.Count > 5 ? $" and {open.Count - 5} more" : "");
             var unsaved = open.Count(d => d.Unsaved);
-            return $"export_target was not started: {open.Count} document(s) of this project are open in the Editor ({which})" +
+            return $"export_target was not started: {open.Count} document(s) of project \"{projectName}\" are open in the Editor ({which})" +
                    (unsaved > 0 ? $", {unsaved} with unsaved changes" : "") + ". Studio's Generate Target Translations records " +
                    "each generated file as the newest version of its file, and a document still open can then no longer be " +
                    "saved (Studio would ask where to save it). Close them first - close_project with save: true saves and " +
-                   "closes them all - then run export_target.";
+                   "closes them all - then run export_target (with project, if another project's document is still open).";
         }
 
         /// <summary>Last-write times, UTC; a missing or unreadable file gives DateTime.MinValue.</summary>

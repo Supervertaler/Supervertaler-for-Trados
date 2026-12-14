@@ -6683,7 +6683,19 @@ namespace Supervertaler.Trados
                     };
             }
 
+            // With 'project': that project from this Studio's Projects list, matched as
+            // open_project / close_project match it (read on this thread, through the
+            // watchdog). Without it: as before, see the grab below.
+            ProjectOpener.Entry named = null;
+            if (!string.IsNullOrWhiteSpace(req?.Project))
+            {
+                named = FindListedProject(req.Project.Trim(), "run " + friendly + " on", "started", out var findError);
+                if (named == null)
+                    return new BridgeRunTaskResponse { Ok = false, Error = $"{friendly} was not started: " + (findError ?? "").Replace("Nothing was started. ", ""), Task = task };
+            }
+
             Sdl.ProjectAutomation.FileBased.FileBasedProject project = null;
+            string projectName = named?.Name;
             Guid[] fileIds = null;
             string grabError = null;
             var ctrl = _control?.Value;
@@ -6691,22 +6703,48 @@ namespace Supervertaler.Trados
             {
                 try
                 {
-                    // The project of the document in the editor; with none open (export_target
-                    // wants its documents closed, see DocumentSave.ExportRefusal), Studio's
-                    // current project - what get_active_project / close_project leave selected.
-                    // A tab closed meanwhile can leave _activeDocument behind: only a document still open counts.
-                    var live = _activeDocument;
-                    try { if (live != null && EditorDocumentsStudio.Find(EditorDocumentsStudio.IdOf(live)) == null) live = null; } catch { }
-                    project = live?.Project as Sdl.ProjectAutomation.FileBased.FileBasedProject
-                              ?? SdlTradosStudio.Application?.GetController<ProjectsController>()?.CurrentProject;
-                    if (project == null) { grabError = "no file-based project is open in Studio (open one with open_project)"; return; }
+                    if (named != null)
+                    {
+                        // Studio's own object for it, never a second FileBasedProject on the same file.
+                        var wanted = ProjectOpener.NormalPath(named.ProjectFile);
+                        project = SdlTradosStudio.Application?.GetController<ProjectsController>()?.GetAllProjects()
+                            .FirstOrDefault(p => { try { return ProjectOpener.NormalPath(p.FilePath) == wanted; } catch { return false; } });
+                        if (project == null)
+                        {
+                            grabError = $"{friendly} was not started: project \"{named.Name}\" is in the Projects list but Studio " +
+                                        "has not loaded it. Open it once with open_project, then try again.";
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        // The project of the document in the editor; with none open (export_target
+                        // wants its documents closed, see DocumentSave.ExportRefusal), Studio's
+                        // current project - what get_active_project / close_project leave selected.
+                        // A tab closed meanwhile can leave _activeDocument behind: only a document still open counts.
+                        var live = _activeDocument;
+                        try { if (live != null && EditorDocumentsStudio.Find(EditorDocumentsStudio.IdOf(live)) == null) live = null; } catch { }
+                        project = live?.Project as Sdl.ProjectAutomation.FileBased.FileBasedProject
+                                  ?? SdlTradosStudio.Application?.GetController<ProjectsController>()?.CurrentProject;
+                        if (project == null)
+                        {
+                            grabError = $"{friendly} was not started: no file-based project is open in Studio. " +
+                                        "Pass project, or open one with open_project.";
+                            return;
+                        }
+                    }
+                    try { projectName = project.GetProjectInfo()?.Name ?? projectName; } catch { }
                     fileIds = project.GetTargetLanguageFiles()
                         .Where(f => f.Role != Sdl.ProjectAutomation.Core.FileRole.Reference)
                         .Select(f => f.Id).ToArray();
                     if (templateId == Sdl.ProjectAutomation.Core.AutomaticTaskTemplateIds.GenerateTargetTranslations)
-                        grabError = DocumentSave.ExportRefusal(EditorDocuments.OfProject(EditorDocumentsStudio.Snapshot(), project.FilePath));
+                        grabError = DocumentSave.ExportRefusal(projectName, EditorDocuments.OfProject(EditorDocumentsStudio.Snapshot(), project.FilePath));
                 }
-                catch (Exception ex) { grabError = ex.Message; }
+                catch (Exception ex)
+                {
+                    var inner = ex is System.Reflection.TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                    grabError = $"{friendly} was not started" + (projectName != null ? $" on project \"{projectName}\"" : "") + $": {inner.Message}";
+                }
             };
             try
             {
@@ -6718,7 +6756,7 @@ namespace Supervertaler.Trados
             if (grabError != null)
                 return new BridgeRunTaskResponse { Ok = false, Error = grabError, Task = task };
             if (project == null || fileIds == null || fileIds.Length == 0)
-                return new BridgeRunTaskResponse { Ok = false, Error = "no target files to process", Task = task };
+                return new BridgeRunTaskResponse { Ok = false, Error = $"{friendly} was not started: project \"{projectName}\" has no target files to process.", Task = task };
 
             // Only one batch task at a time – they mutate the project on disk and
             // running two concurrently would clobber each other.
@@ -6728,7 +6766,7 @@ namespace Supervertaler.Trados
                 {
                     Ok = false,
                     Task = task,
-                    Error = $"a batch task ({busy.Friendly}, jobId \"{busy.Id}\") is still running – " +
+                    Error = $"{friendly} was not started on project \"{projectName}\": a batch task ({busy.Friendly}, jobId \"{busy.Id}\") is still running – " +
                             "wait for it to finish (poll get_task_status) before starting another."
                 };
 
@@ -6760,7 +6798,7 @@ namespace Supervertaler.Trados
                 JobId = job.Id,
                 Task = task,
                 FilesProcessed = fileIds.Length,
-                Note = $"Started {friendly} on {fileIds.Length} file(s) in the background – it can take a while on " +
+                Note = $"Started {friendly} on {fileIds.Length} file(s) of project \"{projectName}\" in the background – it can take a while on " +
                        $"large projects. Poll get_task_status with jobId \"{job.Id}\" to see when it finishes" +
                        (task == "analyze"
                            ? "; once it reports done, get_project_statistics will show the leverage bands."
