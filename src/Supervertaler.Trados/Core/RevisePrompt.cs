@@ -167,10 +167,48 @@ namespace Supervertaler.Trados.Core
             return sb.ToString();
         }
 
+        /// <summary>
+        /// The user prompt for a request that holds segments of several files of
+        /// a merged document - only Clipboard Mode sends one, as its single
+        /// request covers the whole scope (an API run splits per file). Studio
+        /// numbers each file from 1, so every header also names its file:
+        /// [SEGMENT 0012, FILE 2], file k being <paramref name="files"/>[k - 1].
+        /// The output contract asks for each header exactly as given, and
+        /// <see cref="ParseBatchResponse"/> reads the file back.
+        /// </summary>
+        public static string BuildMultiFileUserPrompt(
+            List<(int number, int file, string source, string target)> segments,
+            bool targetOnly, IList<string> files)
+        {
+            var sb = new StringBuilder(segments.Count * (targetOnly ? 160 : 310) + 512);
+            sb.AppendLine("**SEGMENTS TO REVISE (" + segments.Count + " segments" +
+                (targetOnly ? ", translation only" : "") + "):**");
+            sb.AppendLine();
+            sb.AppendLine("These segments come from " + files.Count + " files of one document, and each file is numbered "
+                + "from 1, so one number can occur in several files. Every header names its file, as in [SEGMENT 0012, FILE 2]. "
+                + "Answer for each with its header exactly as given, the file included: an answer without its file cannot be used.");
+            sb.AppendLine("The files:");
+            for (int k = 0; k < files.Count; k++)
+                sb.AppendLine("  File " + (k + 1) + ": " + files[k]);
+            sb.AppendLine();
+            foreach (var seg in segments)
+            {
+                sb.AppendLine("[SEGMENT " + seg.number.ToString("D4") + ", FILE " + seg.file + "]");
+                if (!targetOnly) sb.AppendLine("Source: " + seg.source);
+                sb.AppendLine("Target: " + seg.target);
+                sb.AppendLine();
+            }
+            sb.Append("**YOUR ANSWER (one per segment):**");
+            return sb.ToString();
+        }
+
         /// <summary>One answer read from a reply.</summary>
         public sealed class Answer
         {
             public int Number;
+            /// <summary>The file the header named ([SEGMENT 0012, FILE 2]), or 0
+            /// when it named none.</summary>
+            public int File;
             /// <summary>The reply said REVISED.</summary>
             public bool Revised;
             /// <summary>The Change line, or null.</summary>
@@ -181,10 +219,10 @@ namespace Supervertaler.Trados.Core
         }
 
         private static readonly Regex Header = new Regex(
-            @"^\s*\**\s*\[SEGMENT\s+(\d+)\]\s*\**\s*[:\-–]?\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\b\**\s*$",
+            @"^\s*\**\s*\[SEGMENT\s+(\d+)(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*[:\-–]?\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\b\**\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex HeaderOnly = new Regex(
-            @"^\s*\**\s*\[SEGMENT\s+(\d+)\]\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^\s*\**\s*\[SEGMENT\s+(\d+)(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex VerdictOnly = new Regex(
             @"^\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ChangeLine = new Regex(@"^\s*\**Change\**\s*:\**\s*(.*)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -228,12 +266,13 @@ namespace Supervertaler.Trados.Core
             for (int i = 0; i < lines.Length; i++)
             {
                 var line = lines[i].TrimEnd('\r');
-                string number = null, verdict = null;
+                string number = null, verdict = null, fileNo = null;
                 var m = Header.Match(line);
                 if (m.Success)
                 {
                     number = m.Groups[1].Value;
-                    verdict = m.Groups[2].Value;
+                    fileNo = m.Groups[2].Value;
+                    verdict = m.Groups[3].Value;
                 }
                 else
                 {
@@ -246,6 +285,7 @@ namespace Supervertaler.Trados.Core
                         if (v.Success)
                         {
                             number = h.Groups[1].Value;
+                            fileNo = h.Groups[2].Value;
                             verdict = v.Groups[1].Value;
                             i = next;
                         }
@@ -264,8 +304,10 @@ namespace Supervertaler.Trados.Core
                 {
                     Flush();
                     if (!int.TryParse(number, out var n)) continue;
+                    int f = 0;
+                    if (fileNo.Length > 0 && !int.TryParse(fileNo, out f)) continue;
                     var word = Regex.Replace(verdict.ToUpperInvariant(), @"\s+", " ");
-                    current = new Answer { Number = n, Revised = word == "REVISED" || word == "CHANGED" };
+                    current = new Answer { Number = n, File = f, Revised = word == "REVISED" || word == "CHANGED" };
                     continue;
                 }
                 if (current == null) continue;

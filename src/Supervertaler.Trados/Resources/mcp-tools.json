@@ -765,9 +765,14 @@
             "default": null
           },
           "contains": {
-            "description": "Only segments whose source or target contains this text (case-insensitive). Omit for all.",
+            "description": "Only segments whose source or target contains this text (case-insensitive). Omit for all. To search for a non-breaking space, set decodeEntities=true and write it as &nbsp; (e.g. contains='230&nbsp;V'): the character itself, or the JSON escape \\u00a0, may arrive as an ordinary space and then matches every segment with a space.",
             "type": "string",
             "default": null
+          },
+          "decodeEntities": {
+            "description": "Decode HTML entities in 'contains' before searching: &nbsp; becomes a non-breaking space (U+00A0), &#NNN; / &#xHH; that code point, &amp; a literal &. Off by default, because a document may contain the text &nbsp; itself.",
+            "type": "boolean",
+            "default": false
           },
           "limit": {
             "description": "Maximum number of segments to return (default 200).",

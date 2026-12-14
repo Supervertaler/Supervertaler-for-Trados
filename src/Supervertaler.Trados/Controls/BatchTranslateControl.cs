@@ -356,7 +356,7 @@ namespace Supervertaler.Trados.Controls
             clipTip.SetToolTip(_chkClipboardMode,
                 "Use a chat window (claude.ai, ChatGPT, Gemini, etc.) instead of the API:\r\n" +
                 "no API key, no API cost.\r\n\r\n" +
-                "Translate and Proofread: Copy to Clipboard copies the request with the\r\n" +
+                "Translate, Proofread and Revise: Copy to Clipboard copies the request with the\r\n" +
                 "segments, instructions, terminology and context. Paste it into the chat,\r\n" +
                 "copy the reply and click Paste from Clipboard.\r\n\r\n" +
                 "AutoPrompt: copies its request too. Paste the chat’s reply back with\r\n" +
