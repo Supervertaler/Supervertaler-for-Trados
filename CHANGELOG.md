@@ -14,6 +14,7 @@
 ### Added
 - ★ **Project instructions: a file in the Studio project folder that every AI task in the project follows, above the memory bank.** Write the client's instructions or a brief in `supervertaler-instructions.md` (or `.nl-BE.md` for one language) beside the project file; Batch Translate, Proofread, Revise, the AI Assistant and AutoPrompt send it, and Preview prompt shows it. Open it, or create it, with **Instructions** on the SuperMemory toolbar.
 - **The MCP batch tools `export_target`, `analyze_files`, `pretranslate` and `update_tm` can name the project to run on.** Pass `project` (its name or .sdlproj path); without it they work on the project of the document in the Editor, as before. Every refusal now names the project it looked at, so an export no longer lands on, or is refused for, the wrong project when another job is open.
+
 ### Changed
 - **Revise works in Clipboard Mode in a document merged from several files.** Each segment in the copied request names its file as well as its number, and each answer goes back by both, so an answer that leaves the file out is not used. Before, Clipboard Mode was refused there.
 - **Clipboard Mode replies are shorter, most of all for long sentences.** The AI now repeats only the first few words of each source sentence, which is enough to check that every translation goes back to the right segment. A reply that repeats whole sentences is read as before.
