@@ -84,6 +84,17 @@ namespace Supervertaler.Trados.Core
             /// <summary>What goes into the prompt; null when there is nothing to send.</summary>
             public string Block;
 
+            /// <summary>
+            /// What <see cref="Block"/> was formatted from: the bank as selected for
+            /// the document, or null when nothing from it is sent. Kept so the project
+            /// instructions can be put in their place without selecting again
+            /// (<see cref="WithInstructions"/>). Never changed after it is made.
+            /// </summary>
+            public KbContext Context;
+
+            /// <summary>The project instructions in <see cref="Block"/>, when it has any.</summary>
+            public ProjectInstructions.Loaded Instructions;
+
             /// <summary>Lines for the Batch log, each complete in itself.</summary>
             public List<string> Log = new List<string>();
 
@@ -284,6 +295,46 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
+        /// <paramref name="bank"/> (null: no bank block) with the project instructions
+        /// of <paramref name="projectFolder"/> read now and put in their place
+        /// (<see cref="MemoryBankReader.FormatForPrompt(KbContext, ProjectInstructions.Loaded)"/>).
+        /// A new result: the bank's is remembered for the document and shared by every
+        /// caller, while the instructions are read again for each run, so an edit made
+        /// outside while Studio is open reaches the next one.
+        ///
+        /// <para>Sent whether or not the memory bank is: the instructions belong to the
+        /// project, not to the translator's bank. Never throws; reads a few small files,
+        /// so call it off the UI thread where it can be.</para>
+        /// </summary>
+        internal static Result WithInstructions(Result bank, string projectFolder, string targetLang)
+        {
+            ProjectInstructions.Loaded loaded;
+            try { loaded = ProjectInstructions.Load(projectFolder, targetLang); }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Log("SuperMemory", "Project instructions could not be read: " + ex.Message);
+                return bank;
+            }
+
+            var line = ProjectInstructions.Describe(loaded);
+            if (!loaded.HasContent && line == null) return bank;
+
+            var result = new Result
+            {
+                Context = bank?.Context,
+                Instructions = loaded.HasContent ? loaded : null,
+                SelectionProblem = bank?.SelectionProblem,
+                AskAgain = bank?.AskAgain ?? false,
+            };
+            if (bank != null) result.Log.AddRange(bank.Log);
+            if (line != null) result.Log.Add(line);
+            result.Block = loaded.HasContent
+                ? MemoryBankReader.FormatForPrompt(result.Context, loaded)
+                : bank?.Block;
+            return result;
+        }
+
+        /// <summary>
         /// Drops <paramref name="t"/> as the remembered block when its question never
         /// reached a model, so the next caller - the preview, Alt+T, the next run -
         /// asks again rather than sending the whole bank until a bank file changes
@@ -377,7 +428,8 @@ namespace Supervertaler.Trados.Core
                 var extract = BankExtract.Build(full, documentText, sourceLang, targetLang, TokenBudget,
                     chooseArticles, earlierChoice: null, chooserName: chooserName);
 
-                result.Block = extract.Context.HasContent ? MemoryBankReader.FormatForPrompt(extract.Context) : null;
+                result.Context = extract.Context.HasContent ? extract.Context : null;
+                result.Block = result.Context != null ? MemoryBankReader.FormatForPrompt(result.Context) : null;
 
                 if (!extract.Selected)
                 {
@@ -402,7 +454,8 @@ namespace Supervertaler.Trados.Core
                 try
                 {
                     var whole = reload?.Invoke();
-                    result.Block = whole != null && whole.HasContent ? MemoryBankReader.FormatForPrompt(whole) : null;
+                    result.Context = whole != null && whole.HasContent ? whole : null;
+                    result.Block = result.Context != null ? MemoryBankReader.FormatForPrompt(result.Context) : null;
                     result.Log.Add("SuperMemory: could not select from the bank (" + ex.Message + "); sending it "
                         + "as before, within the " + Tokens(TokenBudget) + " budget.");
                 }
@@ -410,6 +463,7 @@ namespace Supervertaler.Trados.Core
                 {
                     DiagnosticLog.Log("SuperMemory", "Loading the bank whole failed too: " + ex2);
                     result.Block = null;
+                    result.Context = null;
                     result.Log.Add("SuperMemory: could not read the bank (" + ex2.Message + "); nothing from it is sent.");
                 }
                 return result;

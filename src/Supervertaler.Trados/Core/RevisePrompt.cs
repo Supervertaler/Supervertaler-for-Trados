@@ -44,6 +44,8 @@ namespace Supervertaler.Trados.Core
             bool includeTermMetadata, string kbContext, bool targetOnly)
         {
             var hasBank = !string.IsNullOrWhiteSpace(kbContext);
+            // "# SUPERMEMORY", or "# PROJECT INSTRUCTIONS" when only those are sent.
+            var bankHeading = Supervertaler.Core.ProjectInstructions.HeadingOf(kbContext);
             var sb = new StringBuilder(4096);
 
             sb.AppendLine("You revise existing " + targetLang + " translations" +
@@ -63,7 +65,7 @@ namespace Supervertaler.Trados.Core
             if (targetOnly)
                 sb.AppendLine("- Without the source, do not make a change that depends on what the source says.");
             if (hasBank)
-                sb.AppendLine("- The # SUPERMEMORY section holds the client's decisions and the translator's standing rules. A revision must not break them, " +
+                sb.AppendLine("- The " + bankHeading + " section holds the client's decisions and the translator's standing rules. A revision must not break them, " +
                     "unless the instructions say the change replaces one of them.");
 
             sb.AppendLine();

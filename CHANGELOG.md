@@ -11,6 +11,9 @@
 
 ## [18.20.214 / 19.20.214] – Unreleased
 
+### Added
+- ★ **Project instructions: a file in the Studio project folder that every AI task in the project follows, above the memory bank.** Write the client's instructions or a brief in `supervertaler-instructions.md` (or `.nl-BE.md` for one language) beside the project file; Batch Translate, Proofread, Revise, the AI Assistant and AutoPrompt send it, and Preview prompt shows it. Open it, or create it, with **Instructions** on the SuperMemory toolbar.
+
 ## [18.20.213 / 19.20.213] – 2026-12-13
 
 ### Added

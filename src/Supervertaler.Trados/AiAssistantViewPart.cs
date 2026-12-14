@@ -417,6 +417,7 @@ namespace Supervertaler.Trados
             _control.Value.OpenBankFolderRequested += OnOpenBankFolder;
             _control.Value.HarvestTrackedChangesRequested += OnHarvestTrackedChanges;
             _control.Value.OverviewRequested += OnOverview;
+            _control.Value.ProjectInstructionsRequested += OnProjectInstructions;
             _control.Value.SuperMemoryRefreshRequested += (s, e) => RefreshSuperMemoryInboxCount();
             _control.Value.MemoryBankChanged += OnMemoryBankChanged;
             _control.Value.NewMemoryBankRequested += OnNewMemoryBankRequested;
@@ -7991,15 +7992,16 @@ namespace Supervertaler.Trados
                 var tmPairs = includeTm ? CollectTmReferencePairs() : new List<TmMatch>();
 
                 // Phase 4b: SuperMemory KB context (if enabled)
-                string kbContext = null;
-                if (aiSettings.IncludeSuperMemoryContext && aiSettings.IncludeSuperMemoryInAutoPrompt)
+                string kbContext;
                 {
                     var projectName = TermLensEditorViewPart.GetCurrentProjectName();
                     // A translation use: notes marked audience: assistant stay out.
                     // Otherwise the whole bank within the budget, not a per-document
-                    // selection - the same as memoQ's AutoPrompt.
+                    // selection - the same as memoQ's AutoPrompt. The project
+                    // instructions go in even with the bank switched off for AutoPrompt.
                     kbContext = LoadKbContextForPrompt(projectName, sourceLang, targetLang,
-                        forTranslation: true)?.Trim();
+                        forTranslation: true,
+                        includeBank: aiSettings.IncludeSuperMemoryContext && aiSettings.IncludeSuperMemoryInAutoPrompt)?.Trim();
                 }
 
                 // Phase 4b (#113): decide the gloss register. One small model call per
@@ -9073,30 +9075,33 @@ namespace Supervertaler.Trados
         /// no prompt read (item 10 after 197).</para>
         /// </summary>
         private string LoadKbContextForPrompt(string projectName, string sourceLang, string targetLang,
-            bool forTranslation = false)
+            bool forTranslation = false, bool includeBank = true)
         {
+            // The project's instructions (supervertaler-instructions.md), read now:
+            // they go whether or not the bank does, since they are the project's.
+            ProjectInstructions.Loaded instructions = null;
+            try { instructions = ProjectInstructions.Load(ProjectInstructionsFolder(_activeDocument), targetLang); }
+            catch { /* optional, like the bank */ }
+
+            KbContext ctx = null;
             try
             {
-                // Check if memory-bank context is enabled in settings
-                if (_settings?.AiSettings?.IncludeSuperMemoryContext == false)
-                    return null;
-
-                // The bank or _shared beside it (UserDataPath.HasBankToRead).
-                var reader = EnsureKbReader();
-                if (reader == null || !UserDataPath.HasBankToRead(ActiveMemoryBankDir)) return null;
-
-                var ctx = reader.LoadContext(
-                    projectName, null, sourceLang, targetLang,
-                    tokenBudget: 24000, forTranslation: forTranslation);
-
-                if (ctx == null) return null;
-
-                return MemoryBankReader.FormatForPrompt(ctx);
+                // The bank or _shared beside it (UserDataPath.HasBankToRead), when
+                // memory-bank context is enabled in settings.
+                var reader = includeBank && _settings?.AiSettings?.IncludeSuperMemoryContext != false
+                    ? EnsureKbReader() : null;
+                if (reader != null && UserDataPath.HasBankToRead(ActiveMemoryBankDir))
+                    ctx = reader.LoadContext(
+                        projectName, null, sourceLang, targetLang,
+                        tokenBudget: 24000, forTranslation: forTranslation);
             }
             catch
             {
-                return null; // KB is optional – never block translation
+                ctx = null; // KB is optional – never block translation
             }
+
+            try { return MemoryBankReader.FormatForPrompt(ctx, instructions); }
+            catch { return null; }
         }
 
         /// <summary>
@@ -9154,12 +9159,51 @@ namespace Supervertaler.Trados
             string fileName = null;
             try { fileName = doc?.ActiveFile?.Name; } catch { /* document in transition */ }
 
-            return TranslationBankContext.ForDocument(
+            var bank = TranslationBankContext.ForDocument(
                 _settings?.AiSettings, bankName, projectName, sourceLang, targetLang,
                 DocumentKeyForBank(doc), fileName,
                 () => string.Join("\n",
                     CollectDocumentSourceSegments(doc).Select(seg => SegmentTagHandler.StripTagPlaceholders(seg.Text))),
                 () => CreateLlmClient(out _, AiTask.Light));
+
+            // The project instructions, read again for every run (the bank's block
+            // is remembered per document; they are not). The folder is Studio's,
+            // so it is taken here, on the UI thread; the files are read on the pool.
+            var projectFolder = ProjectInstructionsFolder(doc);
+            if (projectFolder == null) return bank;
+            return bank.ContinueWith(t => TranslationBankContext.WithInstructions(
+                    t.Status == TaskStatus.RanToCompletion ? t.Result : null, projectFolder, targetLang),
+                CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        }
+
+        /// <summary>
+        /// The folder of the project <paramref name="doc"/> belongs to, where its
+        /// <c>supervertaler-instructions.md</c> lives; null when there is none on this
+        /// computer (no document, a project with no local folder). Asked of Studio
+        /// each time, so a project opened from where it was moved to is looked for
+        /// there. UI thread only.
+        /// </summary>
+        internal static string ProjectInstructionsFolder(IStudioDocument doc)
+        {
+            try
+            {
+                var fbp = doc?.Project as Sdl.ProjectAutomation.FileBased.FileBasedProject;
+                var file = fbp?.FilePath;
+                if (!string.IsNullOrEmpty(file)) return System.IO.Path.GetDirectoryName(file);
+            }
+            catch { /* next route */ }
+
+            // ProjectInfo.LocalProjectFolder by reflection, as ResolveProjectAnchorPathCore
+            // reads it: a server project's local copy has one, a project with none returns null.
+            try
+            {
+                var proj = (object)doc?.Project;
+                var info = proj?.GetType().GetMethod("GetProjectInfo", Type.EmptyTypes)?.Invoke(proj, null);
+                var folder = info?.GetType().GetProperty("LocalProjectFolder")?.GetValue(info, null) as string;
+                if (!string.IsNullOrEmpty(folder)) return folder;
+            }
+            catch { /* none */ }
+            return null;
         }
 
         /// <summary>
@@ -9365,8 +9409,28 @@ namespace Supervertaler.Trados
             var readDir = requestedBank.Length > 0
                 ? Settings.UserDataPath.GetMemoryBankDir(bankName)
                 : ActiveMemoryBankDir;
+            // The open project's instructions (supervertaler-instructions.md), placed
+            // as the prompts place them - only with the active bank: another bank
+            // asked for by name is not this project's context.
+            ProjectInstructions.Loaded instructions = null;
+            if (requestedBank.Length == 0)
+            {
+                try { instructions = ProjectInstructions.Load(ProjectInstructionsFolder(_activeDocument), GetDocumentTargetLanguage()); }
+                catch { instructions = null; }
+            }
+
             if (reader == null || !Settings.UserDataPath.HasBankToRead(readDir))
             {
+                if (instructions != null && instructions.HasContent)
+                    return new BridgeSuperMemoryContextResponse
+                    {
+                        Available = true,
+                        Bank = bankName,
+                        Context = MemoryBankReader.FormatForPrompt(null, instructions),
+                        Sources = instructions.Parts.Select(x => x.Path).ToList(),
+                        Note = "No memory bank found at " + readDir + "; only the project instructions. "
+                             + ProjectInstructions.Describe(instructions)
+                    };
                 return new BridgeSuperMemoryContextResponse
                 {
                     Available = false,
@@ -9401,12 +9465,16 @@ namespace Supervertaler.Trados
 
             if (ctx == null)
             {
+                var only = instructions != null && instructions.HasContent;
                 return new BridgeSuperMemoryContextResponse
                 {
-                    Available = false,
+                    Available = only,
                     Bank = bankName,
                     Domain = domain,
+                    Context = only ? MemoryBankReader.FormatForPrompt(null, instructions) : null,
+                    Sources = only ? instructions.Parts.Select(x => x.Path).ToList() : null,
                     Note = "The memory bank has no content to load."
+                         + (only ? " " + ProjectInstructions.Describe(instructions) : "")
                 };
             }
 
@@ -9416,6 +9484,7 @@ namespace Supervertaler.Trados
             if (ctx.TerminologyPaths != null) sources.AddRange(ctx.TerminologyPaths);
             if (ctx.ExtraPaths != null) sources.AddRange(ctx.ExtraPaths);
             if (!string.IsNullOrWhiteSpace(ctx.ProjectText) && ctx.ProjectPath != null) sources.Add(ctx.ProjectPath);
+            if (instructions != null) sources.AddRange(instructions.Parts.Select(x => x.Path));
 
             // Say what did not fit. The default budget is deliberately small
             // (see above), so trimming is normal rather than exceptional — which
@@ -9433,10 +9502,10 @@ namespace Supervertaler.Trados
                 Client = ctx.ClientName,
                 Domain = ctx.DomainName ?? domain,
                 DetectionMethod = ctx.DetectionMethod,
-                Context = MemoryBankReader.FormatForPrompt(ctx),
+                Context = MemoryBankReader.FormatForPrompt(ctx, instructions),
                 Sources = sources,
                 Trimmed = trimmed,
-                Note = AppendTrimNote(ClientArgumentNote(query), ctx, budget)
+                Note = JoinNotes(AppendTrimNote(ClientArgumentNote(query), ctx, budget), ProjectInstructions.Describe(instructions))
             };
         }
 
@@ -9447,6 +9516,12 @@ namespace Supervertaler.Trados
         /// ignored, and said to be: a caller still passing it expects another
         /// client's profile and would otherwise not know it got this bank.
         /// </summary>
+        private static string JoinNotes(string a, string b)
+        {
+            if (string.IsNullOrWhiteSpace(a)) return string.IsNullOrWhiteSpace(b) ? null : b;
+            return string.IsNullOrWhiteSpace(b) ? a : a + " " + b;
+        }
+
         private static string ClientArgumentNote(BridgeSuperMemoryQuery query)
         {
             if (string.IsNullOrWhiteSpace(query?.Client)) return null;
@@ -10598,6 +10673,34 @@ namespace Supervertaler.Trados
         /// answering now are "what is in here", "how much of the prompt does it
         /// take", and "is anything obviously wrong".
         /// </summary>
+        /// <summary>
+        /// The toolbar's Instructions button: shows the open project's
+        /// supervertaler-instructions.md for editing, or offers to create it.
+        /// </summary>
+        private void OnProjectInstructions(object sender, EventArgs e)
+        {
+            try
+            {
+                var folder = ProjectInstructionsFolder(_activeDocument);
+                var owner = _control?.Value?.FindForm();
+                if (folder == null)
+                {
+                    MessageBox.Show(owner,
+                        "Open a document of a Studio project first.\n\nProject instructions live in the project's own folder "
+                        + "(" + ProjectInstructions.FileName + "), and this project has no folder on this computer.",
+                        "Project instructions", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                using (var dlg = new ProjectInstructionsDialog(folder, GetProjectName(), GetDocumentTargetLanguage()))
+                    dlg.ShowDialog(owner);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(_control?.Value?.FindForm(), "Could not open the project instructions:\n\n" + ex.Message,
+                    "Project instructions", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private void OnOverview(object sender, EventArgs e)
         {
             try

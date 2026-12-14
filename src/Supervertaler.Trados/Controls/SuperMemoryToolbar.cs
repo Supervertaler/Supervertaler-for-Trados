@@ -20,6 +20,7 @@ namespace Supervertaler.Trados.Controls
         private Button _btnOverview;   // now the bank report
         private Button _btnOpenFolder;
         private Button _btnHarvest;
+        private Button _btnInstructions;
         private Button _btnRefresh;
 
         /// <summary>
@@ -51,6 +52,9 @@ namespace Supervertaler.Trados.Controls
         /// <summary>Raised to harvest the open document's tracked changes into
         /// the active bank's reference/ folder.</summary>
         public event EventHandler HarvestRequested;
+
+        /// <summary>The project's instructions file (supervertaler-instructions.md) is to be shown or created.</summary>
+        public event EventHandler ProjectInstructionsRequested;
 
 
         /// <summary>Raised when the user clicks the refresh button.</summary>
@@ -278,6 +282,19 @@ namespace Supervertaler.Trados.Controls
                 "to reference/ as source material; nothing reads it automatically." + Environment.NewLine +
                 "A change that recurs is a rule worth adding to terminology.md.");
 
+            // ─── Project instructions ───────────────────────────────
+            // Not part of the bank: supervertaler-instructions.md in the Studio
+            // project folder. Here because this is where the translator looks at
+            // what goes into the prompts besides the document.
+            _btnInstructions = MakeActionButton("Instructions", btnFont);
+            _btnInstructions.Click += (s, e) => ProjectInstructionsRequested?.Invoke(this, EventArgs.Empty);
+            ClickThrough.Attach(_btnInstructions, () => ProjectInstructionsRequested?.Invoke(this, EventArgs.Empty));
+            tip.SetToolTip(_btnInstructions,
+                "This project's instructions: supervertaler-instructions.md in the" + Environment.NewLine +
+                "Studio project folder, written before the work starts. They go with" + Environment.NewLine +
+                "every AI task in the project and take precedence over the memory bank." + Environment.NewLine +
+                "View, edit or create the file.");
+
             // ─── Refresh button ─────────────────────────────────────
             _btnRefresh = new Button
             {
@@ -311,6 +328,7 @@ namespace Supervertaler.Trados.Controls
             Controls.Add(_btnOverview);
             Controls.Add(_btnOpenFolder);
             Controls.Add(_btnHarvest);
+            Controls.Add(_btnInstructions);
             Controls.Add(_btnConvertLegacy);
             Controls.Add(_lnkHelp);
             Controls.Add(_cmbMemoryBank);
@@ -343,7 +361,8 @@ namespace Supervertaler.Trados.Controls
             Place(_lnkHelp, 6);
             Place(_btnOverview, 2);
             Place(_btnOpenFolder, 2);
-            Place(_btnHarvest, 6);
+            Place(_btnHarvest, 2);
+            Place(_btnInstructions, 6);
             Place(_btnRefresh, 0);
         }
 

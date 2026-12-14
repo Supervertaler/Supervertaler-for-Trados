@@ -134,6 +134,9 @@ namespace Supervertaler.Trados.Controls
         /// <summary>Raised when the user clicks "Overview" in the SuperMemory toolbar.</summary>
         public event EventHandler OverviewRequested;
 
+        /// <summary>The toolbar's Instructions button: the project's instructions file.</summary>
+        public event EventHandler ProjectInstructionsRequested;
+
         /// <summary>Open the active bank's folder on disk.</summary>
         public event EventHandler OpenBankFolderRequested;
 
@@ -458,6 +461,8 @@ namespace Supervertaler.Trados.Controls
                 OpenBankFolderRequested?.Invoke(this, EventArgs.Empty);
             _superMemoryToolbar.HarvestRequested += (s, e) =>
                 HarvestTrackedChangesRequested?.Invoke(this, EventArgs.Empty);
+            _superMemoryToolbar.ProjectInstructionsRequested += (s, e) =>
+                ProjectInstructionsRequested?.Invoke(this, EventArgs.Empty);
             _superMemoryToolbar.RefreshRequested += (s, e) =>
                 SuperMemoryRefreshRequested?.Invoke(this, EventArgs.Empty);
             _superMemoryToolbar.MemoryBankChanged += (s, e) =>

@@ -40,6 +40,8 @@ namespace Supervertaler.Trados.Core
                     documentSegments, kbContext);
 
             var hasBank = !string.IsNullOrWhiteSpace(kbContext);
+            // "# SUPERMEMORY", or "# PROJECT INSTRUCTIONS" when only those are sent.
+            var bankHeading = Supervertaler.Core.ProjectInstructions.HeadingOf(kbContext);
             var sb = new StringBuilder(4096);
 
             // Persona and task
@@ -80,7 +82,7 @@ namespace Supervertaler.Trados.Core
             // point the bank says nothing about is not an error on the bank's
             // account: without that, a model reads a silent bank as a rule broken.
             if (hasBank)
-                sb.AppendLine("- The # SUPERMEMORY section below holds the client's decisions and the translator's standing rules for this work. Check every translation against it as you do against the termbase: a translation that departs from a rule, term decision or style instruction there is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where the memory bank says nothing about a point, it gives no grounds for an issue.");
+                sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against it as you do against the termbase: a translation that departs from a rule, term decision or style instruction there is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where the memory bank says nothing about a point, it gives no grounds for an issue.");
 
             sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT \u2013 NOT to within-batch positions.");
 
@@ -247,6 +249,8 @@ namespace Supervertaler.Trados.Core
             string kbContext)
         {
             var hasBank = !string.IsNullOrWhiteSpace(kbContext);
+            // "# SUPERMEMORY", or "# PROJECT INSTRUCTIONS" when only those are sent.
+            var bankHeading = Supervertaler.Core.ProjectInstructions.HeadingOf(kbContext);
             var sb = new StringBuilder(4096);
 
             sb.AppendLine("You are an expert " + targetLang + " proofreader. The texts below are translations from " +
@@ -284,7 +288,7 @@ namespace Supervertaler.Trados.Core
             // what needs the source: most term decisions say which target word
             // renders which source word.
             if (hasBank)
-                sb.AppendLine("- The # SUPERMEMORY section below holds the client's decisions and the translator's standing rules for this work. Check every translation against its language and style rules, and against any term decision you can judge from the translation alone, such as a word it says never to use in any context. A translation that departs from such a rule is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where a rule depends on what the source says, or the memory bank says nothing about a point, it gives no grounds for an issue.");
+                sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against its language and style rules, and against any term decision you can judge from the translation alone, such as a word it says never to use in any context. A translation that departs from such a rule is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where a rule depends on what the source says, or the memory bank says nothing about a point, it gives no grounds for an issue.");
 
             sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT – NOT to within-batch positions.");
 
