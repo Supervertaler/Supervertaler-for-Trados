@@ -213,6 +213,11 @@ before proposing a change.
 - **`export_target`** and **`save_document`** touch files on disk. Ask first. Close the project's documents before `export_target` (`close_project` with
   `save: true`): it refuses while one is open, because a document open during
   an export can no longer be saved.
+- **Batch tasks on a given project.** `export_target`, `analyze_files`,
+  `pretranslate` and `update_tm` take an optional `project` (name or .sdlproj,
+  as for `open_project`). Without it they use the project of the document in
+  the Editor, so pass it whenever another project's document is open - for
+  example after `close_project`, when Studio switches to whatever is left.
 - **`create_project`** makes a new Studio project from source files. Show the
   user the plan (name, languages, template, location, files) and get their yes
   first. It runs in the BACKGROUND like `pretranslate`: poll `get_task_status`.

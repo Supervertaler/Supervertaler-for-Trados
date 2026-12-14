@@ -148,7 +148,7 @@ namespace Supervertaler.Trados
             try
             {
                 var response = new BridgeDocumentsResponse();
-                var project = FindProjectToClose(req.Project, out var findError);
+                var project = FindListedProject(req.Project, "close", "closed", out var findError);
                 if (project == null) return Fail(response, findError);
 
                 if (!ReadState(response, out var docs)) return response;
@@ -196,9 +196,12 @@ namespace Supervertaler.Trados
             }
         }
 
-        /// <summary>The project in this Studio's Projects list that close_project
-        /// means (projects.xml, then Studio's live list), or null and why.</summary>
-        private static ProjectOpener.Entry FindProjectToClose(string query, out string error)
+        /// <summary>The project in this Studio's Projects list that a tool's
+        /// <c>project</c> means (projects.xml, then Studio's live list), as
+        /// open_project matches it; or null and why. <paramref name="verb"/> /
+        /// <paramref name="done"/> word the refusal ("close" / "closed").
+        /// Not on the UI thread: Studio's list is read through the watchdog.</summary>
+        internal static ProjectOpener.Entry FindListedProject(string query, string verb, string done, out string error)
         {
             var studioDocs = ProjectCreator.RunningStudioDocumentsFolder();
             var xml = studioDocs != null ? Path.Combine(studioDocs, "Projects", "projects.xml") : null;
@@ -215,8 +218,8 @@ namespace Supervertaler.Trados
             error = null;
             if (match.Project != null) return match.Project;
             error = ProjectOpener.RegistrablePath(query) != null
-                ? $"\"{query}\" is not in this Studio's Projects list, so there is nothing to close."
-                : "Nothing was closed. " + match.Error;
+                ? $"\"{query}\" is not in this Studio's Projects list, so there is nothing to {verb}."
+                : $"Nothing was {done}. " + match.Error;
             if (liveError != null) error += " (Studio's live list could not be read: " + liveError + ")";
             return null;
         }

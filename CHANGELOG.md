@@ -11,6 +11,9 @@
 
 ## [18.20.214 / 19.20.214] – Unreleased
 
+### Added
+- **The MCP batch tools `export_target`, `analyze_files`, `pretranslate` and `update_tm` can name the project to run on.** Pass `project` (its name or .sdlproj path); without it they work on the project of the document in the Editor, as before. Every refusal now names the project it looked at, so an export no longer lands on, or is refused for, the wrong project when another job is open.
+
 ## [18.20.213 / 19.20.213] – 2026-12-13
 
 ### Added

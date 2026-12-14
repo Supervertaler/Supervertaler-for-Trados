@@ -1330,6 +1330,11 @@ namespace Supervertaler.Trados.Core
     {
         /// <summary>"pretranslate", "update-tm", or "export-target".</summary>
         [DataMember(Name = "task", IsRequired = true)] public string Task { get; set; }
+        /// <summary>Optional: the project to run it on - a name (or a part only one
+        /// project name contains) or the full path of its .sdlproj, matched as
+        /// open_project does. Omitted: the project of the document in the Editor,
+        /// else Studio's current project.</summary>
+        [DataMember(Name = "project", EmitDefaultValue = false)] public string Project { get; set; }
     }
 
     [DataContract]

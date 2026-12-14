@@ -531,9 +531,9 @@ try {
 } finally { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
 
 $mExp = $DS.GetMethod('ExportRefusal', $Static)
-Check ($null -eq $mExp.Invoke($null, [object[]](,(DocList @())))) 'S8 export_target with no document of the project open: allowed'
-$x = $mExp.Invoke($null, [object[]](,(DocList @((NewDoc 'e1' @('a.html.sdlxliff') $true), (NewDoc 'e2' @('b.html.sdlxliff'))))))
-Check ($x -like 'export_target was not started: 2 document(s)*"a.html.sdlxliff"*1 with unsaved changes*close_project with save: true*') "S9 export_target with documents open: refused, says how to proceed - $x"
+Check ($null -eq $mExp.Invoke($null, [object[]]@('PROJ-001', (DocList @())))) 'S8 export_target with no document of the project open: allowed'
+$x = $mExp.Invoke($null, [object[]]@('PROJ-001', (DocList @((NewDoc 'e1' @('a.html.sdlxliff') $true), (NewDoc 'e2' @('b.html.sdlxliff'))))))
+Check ($x -like 'export_target was not started: 2 document(s) of project "PROJ-001"*"a.html.sdlxliff"*1 with unsaved changes*close_project with save: true*with project*') "S9 export_target with documents open: refused, names the project, says how to proceed - $x"
 
 $mAF = $DS.GetMethod('ActiveFileName', $Static)
 function Names([string[]]$n) { $l = New-Object 'System.Collections.Generic.List[string]'; foreach ($s in $n) { $l.Add($s) }; return ,$l.psobject.BaseObject }
@@ -561,6 +561,26 @@ try {
 $sd = $byName['save_document'].description; $ex = $byName['export_target'].description
 Check ($sd -like '*Save As*' -and $sd -notlike '*right before a batch task / export*') 'S15 save_document description: no "save, then export with the document open" advice; explains the refusal'
 Check ($ex -like '*open in the Editor*close_project*') 'S16 export_target description: close the documents first'
+
+# ---- B: batch tasks on a named project (214) ------------------------------------------
+# export_target, analyze_files, pretranslate and update_tm take an optional project, so they
+# can reach a project whose documents are closed while another project's document is open.
+foreach ($n in 'export_target', 'analyze_files', 'pretranslate', 'update_tm') {
+    $pp = $byName[$n].inputSchema.properties.project
+    Check ($null -ne $pp -and $pp.type -eq 'string' -and $pp.description -like '*Projects list*' -and @($byName[$n].inputSchema.required) -notcontains 'project') "B1 $n has an optional project (name or .sdlproj)"
+}
+Check ($byName['export_target'].description -like '*pass project*another project*' -and $byName['analyze_files'].description -like '*named in project*') 'B2 export_target / analyze_files descriptions say when to pass project'
+$RtReqT = T 'Supervertaler.Trados.Core.BridgeRunTaskRequest'
+Check ($null -ne $RtReqT.GetProperty('Project')) 'B3 the bridge request carries project'
+$pane = [Runtime.Serialization.FormatterServices]::GetUninitializedObject($Part)
+$mRun = $Part.GetMethod('BridgeRunTask', $Inst)
+function RunTask($task, $proj) { $q = [Activator]::CreateInstance($RtReqT); $q.Task = $task; $q.Project = $proj; $mRun.Invoke($pane, @($q)) }
+$x = RunTask 'export-target' 'PROJ-001'
+Check (-not $x.Ok -and $x.Error -like 'Generate target translations was not started: No project*"PROJ-001"*' -and -not $x.Started) "B4 a project that cannot be found: refused, nothing started - $($x.Error)"
+$x = RunTask 'pretranslate' $null
+Check (-not $x.Ok -and $x.Error -like 'Pre-translate was not started*' -and $x.Error -notlike '*"?"*' -and $x.Error -notlike '*target of an invocation*' -and -not $x.Started) "B5 no project and none open: refused, says to pass project - $($x.Error)"
+$x = RunTask 'analyze' '   '
+Check (-not $x.Ok -and $x.Error -like 'Analyse Files was not started*' -and $x.Error -notlike '*Nothing was started. *Projects list*') "B6 a blank project counts as omitted - $($x.Error)"
 
 [FakeUi]::Stop()
 Write-Host ""
