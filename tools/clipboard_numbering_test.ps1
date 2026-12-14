@@ -304,6 +304,69 @@ try {
     if ($gs.Count -eq 0) { $gs = @($toolsJson | Where-Object { $_.name -eq 'get_segments' }) }
     Check ($gs.Count -eq 1 -and $gs[0].inputSchema.properties.decodeEntities.type -eq 'boolean') "get_segments offers decodeEntities"
 
+    # ── 8 ────────────────────────────────────────────────────────────────
+    Write-Host "8 Revise in Clipboard Mode on a five-file merge (4,075 segments)"
+    $bpType = $asm.GetType('Supervertaler.Trados.Core.BatchProofreader', $true)
+    $inst = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
+    $mUser = $bpType.GetMethod('UserPromptFor', $all)
+    $mApply = $bpType.GetMethod('ApplyReviseReply', $inst)
+    # As Studio gives them: Index is the position within its file.
+    $rv = (MakeDoc $files).Segs
+    foreach ($s in $rv) {
+        $s.Index = [int]$s.Number - 1
+        $s.ExistingTarget = "Target $([array]::IndexOf(@($files.Name), $s.File) + 1)-$($s.Number)."
+    }
+    $N = $rv.Count
+    $req = $mUser.Invoke($null, @($rv, 0, $N, $false, $true))
+    Check ($req -match '(?m)^\[SEGMENT 0001, FILE 2\]\r?$' -and $req -match '(?m)^\[SEGMENT 0815, FILE 5\]\r?$') "the request heads each segment with its file: [SEGMENT 0001, FILE 2]"
+    Check ($req -match '(?m)^  File 3: 03_Support\.html\r?$') "and lists which file is which"
+    # A reply revising every segment, its text saying which segment it was for.
+    $sbR = New-Object System.Text.StringBuilder
+    foreach ($m in [regex]::Matches($req, '(?m)^\[SEGMENT (\d+), FILE (\d+)\]')) {
+        $null = $sbR.AppendLine("[SEGMENT $($m.Groups[1].Value), FILE $($m.Groups[2].Value)] REVISED")
+        $null = $sbR.AppendLine("Change: test")
+        $null = $sbR.AppendLine("Revised: Rev $($m.Groups[2].Value)-$([int]$m.Groups[1].Value).")
+    }
+    $reviseReply = $sbR.ToString()
+    function ApplyRevise([string]$reply) {
+        $bp = [Activator]::CreateInstance($bpType)
+        $got = New-Object System.Collections.ArrayList
+        $bp.add_SegmentProofread({ param($s, $e) $null = $got.Add($e) }.GetNewClosure())
+        $res = $mApply.Invoke($bp, @($reply, $rv, 0, $N))
+        @{ Res = $res; Got = $got }
+    }
+    function ReviseAllRight($got) {
+        foreach ($e in $got) {
+            $k = [array]::IndexOf(@($files.Name), $e.Issue.FileName) + 1
+            if ($e.NoVerdict -or $e.Issue.CorrectedTarget -ne "Rev $k-$($e.SegmentIndex + 1).") { return $false }
+        }
+        $true
+    }
+    $a = ApplyRevise $reviseReply
+    Check ($a.Res.Item2 -eq 4075 -and $a.Got.Count -eq 4075 -and (ReviseAllRight $a.Got)) "every one of the 4,075 proposals lands on its own segment, file and number"
+    $shuffled = (($reviseReply -split '(?=\[SEGMENT )' | Where-Object { $_ }) | Sort-Object { Get-Random -SetSeed 7 }) -join ''
+    $a = ApplyRevise $shuffled
+    Check ($a.Res.Item2 -eq 4075 -and (ReviseAllRight $a.Got)) "answers in another order: still all right"
+    $noFileR = $reviseReply -replace ', FILE \d+\]', ']'
+    $a = ApplyRevise $noFileR
+    Check ($a.Res.Item1 + $a.Res.Item2 -eq 0 -and $a.Res.Item3 -eq 4075) "answers that drop the file: none used, all 4,075 'not answered'"
+    $oneBad = $reviseReply -replace '(?m)^\[SEGMENT 0007, FILE 3\] REVISED', '[SEGMENT 0007] REVISED'
+    $a = ApplyRevise $oneBad
+    Check ($a.Res.Item2 -eq 4074 -and $a.Res.Item3 -eq 1 -and (ReviseAllRight ($a.Got | Where-Object { -not $_.NoVerdict }))) "one answer without its file: that segment not answered, no other touched"
+    $a = ApplyRevise ($reviseReply -replace '(?m)^\[SEGMENT 0007, FILE 3\]', '[SEGMENT 0007, FILE 9]')
+    Check ($a.Res.Item3 -eq 1 -and $a.Res.Item2 -eq 4074) "a file the request did not have: not used"
+    $a = ApplyRevise ($reviseReply -replace ', FILE (\d+)\] REVISED', ', file $1] **REVISED**')
+    Check ($a.Res.Item2 -eq 4075 -and (ReviseAllRight $a.Got)) "case and bold in the header do not matter"
+    # A one-file request (every API request) reads as before, and a file named there must be file 1.
+    $one = NewSegList; for ($k = 0; $k -lt 815; $k++) { $one.Add($rv[815 + $k]) }
+    $reqOne = $mUser.Invoke($null, @($one, 0, 815, $false, $true))
+    Check ($reqOne -match '(?m)^\[SEGMENT 0001\]\r?$' -and $reqOne -notmatch 'FILE \d' -and $reqOne -match 'All of these segments are in the file "02_Products\.html"') "a request within one file: [SEGMENT 0001], as before"
+    $bp1 = [Activator]::CreateInstance($bpType)
+    $r1 = $mApply.Invoke($bp1, @("[SEGMENT 0003] UNCHANGED`r`n[SEGMENT 0004, FILE 1] UNCHANGED`r`n[SEGMENT 0005, FILE 2] UNCHANGED", $one, 0, 815))
+    Check ($r1.Item1 -eq 2 -and $r1.Item3 -eq 813) "there a header with FILE 1 still counts, one with FILE 2 does not"
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $null = ApplyRevise $reviseReply
+    Check ($sw.ElapsedMilliseconds -lt 5000) "reading a 4,075-answer Revise reply: $($sw.ElapsedMilliseconds) ms"
+
     # ── 6 ────────────────────────────────────────────────────────────────
     Write-Host "6 Time"
     $sw = [Diagnostics.Stopwatch]::StartNew()

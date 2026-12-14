@@ -12,6 +12,7 @@
 ## [18.20.214 / 19.20.214] – Unreleased
 
 ### Changed
+- **Revise works in Clipboard Mode in a document merged from several files.** Each segment in the copied request names its file as well as its number, and each answer goes back by both, so an answer that leaves the file out is not used. Before, Clipboard Mode was refused there.
 - **Clipboard Mode replies are shorter, most of all for long sentences.** The AI now repeats only the first few words of each source sentence, which is enough to check that every translation goes back to the right segment. A reply that repeats whole sentences is read as before.
 
 ### Fixed

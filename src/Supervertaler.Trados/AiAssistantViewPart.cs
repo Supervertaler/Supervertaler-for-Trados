@@ -12281,19 +12281,6 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 if (clipLimit > 0 && segments.Count > clipLimit)
                     segments = segments.Take(clipLimit).ToList();
 
-                // Revise: the reply's answers are matched back by segment number,
-                // and Studio numbers every file of a merged document from 1. One
-                // clipboard request holds the whole scope, so it must not hold
-                // one number twice (the API run splits its requests instead).
-                if (batchControl.CurrentMode == BatchMode.Revise
-                    && BatchProofreader.Batches(segments, int.MaxValue).Count > 1)
-                {
-                    batchControl.AppendLog("This scope covers several files of a merged document, whose segment numbers repeat, " +
-                        "so one clipboard reply could not be matched back to its segments. Filter the document to one file, " +
-                        "or run Revise without Clipboard Mode. Nothing was copied.", true);
-                    return;
-                }
-
                 // Get termbase terms (filtered by AI-disabled list)
                 // Fallback-served MultiTerm termbases only answer per-segment lookups, so
                 // terms for segments the user never visited would silently miss the prompt

@@ -354,6 +354,18 @@ namespace Supervertaler.Trados.Core
         internal static string UserPromptFor(IList<BatchSegment> segments, int startIdx, int endIdx,
             bool targetOnly = false, bool revise = false)
         {
+            // Clipboard Mode's one request can span the files of a merged
+            // document: then every header names its file (RequestFiles).
+            var files = RequestFiles(segments, startIdx, endIdx);
+            if (revise && files.Count > 1)
+            {
+                var multi = new List<(int number, int file, string source, string target)>(endIdx - startIdx);
+                for (int i = startIdx; i < endIdx; i++)
+                    multi.Add((segments[i].Index + 1, FileNumber(files, segments[i].File),
+                        segments[i].SourceText, segments[i].ExistingTarget));
+                return RevisePrompt.BuildMultiFileUserPrompt(multi, targetOnly, files);
+            }
+
             var promptSegments = new List<(int number, string source, string target)>(endIdx - startIdx);
             for (int i = startIdx; i < endIdx; i++)
             {
@@ -382,15 +394,26 @@ namespace Supervertaler.Trados.Core
         internal (int ok, int revised, int notAnswered) ApplyReviseReply(
             string response, IList<BatchSegment> segments, int startIdx, int endIdx)
         {
-            var answers = new Dictionary<int, RevisePrompt.Answer>();
+            // Matched by number, and in a request that spans several files
+            // (Clipboard Mode on a merged document) by file and number: each file
+            // is numbered from 1. There an answer that names no file, or a file
+            // the request did not have, matches nothing - it is never guessed.
+            // In a one-file request a file, if named, must be file 1.
+            var files = RequestFiles(segments, startIdx, endIdx);
+            bool multi = files.Count > 1;
+            var answers = new Dictionary<long, RevisePrompt.Answer>();
             foreach (var a in RevisePrompt.ParseBatchResponse(response))
-                answers[a.Number] = a;   // a repeated number: the last answer stands
+            {
+                if (multi ? (a.File < 1 || a.File > files.Count) : a.File > 1) continue;
+                answers[AnswerKey(multi ? a.File : 0, a.Number)] = a;   // a repeated number: the last answer stands
+            }
 
             int ok = 0, revised = 0, unread = 0;
             for (int i = startIdx; i < endIdx; i++)
             {
                 var seg = segments[i];
-                if (!answers.TryGetValue(seg.Index + 1, out var answer)
+                var key = AnswerKey(multi ? FileNumber(files, seg.File) : 0, seg.Index + 1);
+                if (!answers.TryGetValue(key, out var answer)
                     || (answer.Revised && string.IsNullOrWhiteSpace(answer.Text)))
                 {
                     RaiseNotAnswered(seg);
@@ -416,6 +439,30 @@ namespace Supervertaler.Trados.Core
             }
             return (ok, revised, unread);
         }
+
+        private static long AnswerKey(int file, int number) => ((long)file << 32) | (uint)number;
+
+        /// <summary>The files the segments from <paramref name="startIdx"/> up to
+        /// <paramref name="endIdx"/> belong to, in order of first appearance -
+        /// file k of a multi-file request is element k - 1. Empty for a document
+        /// of one file (File is null there); one entry for a request within one
+        /// file of a merged document, which is every API request (Batches).</summary>
+        internal static List<string> RequestFiles(IList<BatchSegment> segments, int startIdx, int endIdx)
+        {
+            var files = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = startIdx; i < endIdx; i++)
+            {
+                var f = segments[i].File;
+                if (f != null && seen.Add(f)) files.Add(f);
+            }
+            return files;
+        }
+
+        /// <summary>1-based number of <paramref name="file"/> in
+        /// <see cref="RequestFiles"/>'s list, 0 when it is not there.</summary>
+        internal static int FileNumber(List<string> files, string file) =>
+            file == null ? 0 : files.FindIndex(f => string.Equals(f, file, StringComparison.OrdinalIgnoreCase)) + 1;
 
         private void RaiseNotAnswered(BatchSegment seg)
         {
