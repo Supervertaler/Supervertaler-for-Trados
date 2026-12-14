@@ -297,5 +297,22 @@ namespace Supervertaler.Trados.Core
             try { p = Path.GetFullPath(p); } catch { }
             return p.TrimEnd('\\').ToUpperInvariant();
         }
+
+        /// <summary>
+        /// What to add to open_project's error when Studio refuses a file with
+        /// "The translatable file X is not a bilingual file": the file's newest
+        /// version in the project is no longer an SDLXLIFF, typically because
+        /// Generate Target Translations recorded the generated file as its newest
+        /// version. Studio's own way back is Revert to SDLXLIFF. Empty for any other
+        /// message. English Studio wording only; another language gets no hint.
+        /// </summary>
+        internal static string NotBilingualHint(string studioMessage)
+        {
+            if (string.IsNullOrEmpty(studioMessage) ||
+                studioMessage.IndexOf("is not a bilingual file", StringComparison.OrdinalIgnoreCase) < 0)
+                return "";
+            return " To open it again, select the file in Studio's Files view and choose Revert to SDLXLIFF " +
+                   "(Home > File Actions); Supervertaler does not do this for you.";
+        }
     }
 }

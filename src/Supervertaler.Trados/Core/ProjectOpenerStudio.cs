@@ -174,6 +174,7 @@ namespace Supervertaler.Trados.Core
             {
                 var inner = (ex as AggregateException)?.InnerException ?? ex;
                 result.Error = "Opening the project failed: " + inner.Message +
+                               ProjectOpener.NotBilingualHint(inner.Message) +
                                (result.Registered ? " (the project was added to Studio's Projects list)" : "");
                 try { DiagnosticLog.WriteAlways("OpenProject", "failed for " + projectQuery + ": " + ex); } catch { }
                 return result;

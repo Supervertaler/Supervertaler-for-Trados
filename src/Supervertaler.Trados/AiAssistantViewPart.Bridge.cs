@@ -338,7 +338,7 @@ namespace Supervertaler.Trados
             }
             catch (Exception ex)
             {
-                result = new ProjectOpenerStudio.Result { Ok = false, Error = "Opening the project failed: " + ex.Message };
+                result = new ProjectOpenerStudio.Result { Ok = false, Error = "Opening the project failed: " + ex.Message + ProjectOpener.NotBilingualHint(ex.Message) };
             }
             sw.Stop();
             lock (job.Sync)

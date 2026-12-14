@@ -582,6 +582,16 @@ Check (-not $x.Ok -and $x.Error -like 'Pre-translate was not started*' -and $x.E
 $x = RunTask 'analyze' '   '
 Check (-not $x.Ok -and $x.Error -like 'Analyse Files was not started*' -and $x.Error -notlike '*Nothing was started. *Projects list*') "B6 a blank project counts as omitted - $($x.Error)"
 
+# ---- N: "not a bilingual file" points to Revert to SDLXLIFF (214) -------------------------
+# After Generate Target Translations Studio will not open the file again; open_project's
+# error adds where Studio's own way back is.
+$PO = T 'Supervertaler.Trados.Core.ProjectOpener'
+$mNB = $PO.GetMethod('NotBilingualHint', $Static)
+$h = $mNB.Invoke($null, @('The translatable file pagina.html is not a bilingual file.'))
+Check ($h -like ' To open it again*Files view*Revert to SDLXLIFF (Home > File Actions)*does not do this for you.') "N1 Studio's 'not a bilingual file': the hint names Revert to SDLXLIFF - $h"
+Check ($mNB.Invoke($null, @('THE TRANSLATABLE FILE X IS NOT A BILINGUAL FILE')) -ne '') 'N2 matched in any case'
+Check ($mNB.Invoke($null, @('The project is in use by another user.')) -eq '' -and $mNB.Invoke($null, @('')) -eq '' -and $mNB.Invoke($null, @([string]$null)) -eq '') 'N3 any other message, or none: no hint'
+
 [FakeUi]::Stop()
 Write-Host ""
 Write-Host "$($checks - $fails)/$checks passed"

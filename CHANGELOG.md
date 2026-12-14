@@ -20,6 +20,7 @@
 - **Clipboard Mode replies are shorter, most of all for long sentences.** The AI now repeats only the first few words of each source sentence, which is enough to check that every translation goes back to the right segment. A reply that repeats whole sentences is read as before.
 
 ### Fixed
+- **open_project says how to recover a file Studio calls "not a bilingual file".** After Generate Target Translations, Studio will not open that file again. The error now points to Revert to SDLXLIFF in Studio's Files view (Home > File Actions), which Supervertaler does not do for you.
 - **The MCP server’s get_segments can search for a non-breaking space.** Write it as `&nbsp;` in `contains` and set `decodeEntities`. The character itself could arrive as an ordinary space and then matched every segment with a space.
 - **In Clipboard Mode a segment has one number throughout the copied text: the number Studio shows.** The document list, the translation memory matches and the segments to translate used to number differently, so in the second file of a project “175.” was “Segment 1”. In a document of several files each file is numbered from 1, as in Studio, and each segment names its file. Paste from Clipboard checks every translation against its number and source line, and writes nothing from a reply numbered another way.
 
