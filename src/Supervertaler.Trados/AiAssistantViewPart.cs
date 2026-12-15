@@ -12578,7 +12578,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         ClipboardRelay.FormatForRevise(
                             segments, sourceLang, targetLang, customPromptContent, termbaseTerms,
                             includeDocContext ? CollectBilingualDocumentContext() : null,
-                            includeTermMeta, targetOnly, ClipboardInstructionsBlock(batchControl)));
+                            includeTermMeta, targetOnly, ClipboardKbBlock(batchControl, sourceLang, targetLang)));
                     return;
                 }
 
@@ -12593,7 +12593,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
                             bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardInstructionsBlock(batchControl)));
+                            ClipboardKbBlock(batchControl, sourceLang, targetLang)));
                     return;
                 }
 
@@ -12614,24 +12614,41 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             customPromptContent, termbaseTerms, customSystemPrompt,
                             docSegments, maxDocSegs, includeTermMeta,
                             structureContext: structureMode, labels: labels,
-                            instructionsBlock: ClipboardInstructionsBlock(batchControl)),
+                            kbContext: ClipboardKbBlock(batchControl, sourceLang, targetLang)),
                         labels, structureMode);
                 });
             });
         }
 
         /// <summary>
-        /// What Clipboard Mode sends in place of the memory bank block: the
-        /// project's instructions on their own (no bank, as before), read now,
-        /// or null when there are none. The log says which file was read, or why
-        /// none was sent, as it does for a run.
+        /// The memory bank block Clipboard Mode sends: the same section, under the
+        /// same setting, as a run's (<see cref="KbContextForTranslation(string, string, string)"/>),
+        /// with the project instructions in their place - but made without any AI
+        /// call (<see cref="TranslationBankContext.ForClipboard"/>): a large bank
+        /// reuses a run's choice for this document, or keeps every article. Null
+        /// when there is nothing to send. The Batch log gets one line for the bank
+        /// and one for the instructions, as a run's does. UI thread: it reads the
+        /// Trados document.
         /// </summary>
-        private string ClipboardInstructionsBlock(Controls.BatchTranslateControl batchControl)
+        private string ClipboardKbBlock(Controls.BatchTranslateControl batchControl, string sourceLang, string targetLang)
         {
-            var loaded = LoadProjectInstructionsNow();
-            var line = ProjectInstructions.Describe(loaded);
-            if (line != null) batchControl?.AppendLog(line);
-            return loaded != null && loaded.HasContent ? MemoryBankReader.FormatForPrompt(null, loaded) : null;
+            var doc = _activeDocument;
+            string fileName = null;
+            try { fileName = doc?.ActiveFile?.Name; } catch { /* document in transition */ }
+
+            var result = TranslationBankContext.ForClipboard(
+                _settings?.AiSettings, _settings?.AiSettings?.ActiveMemoryBankName,
+                GetProjectName(), sourceLang, targetLang, DocumentKeyForBank(doc), fileName,
+                () => string.Join("\n",
+                    CollectDocumentSourceSegments(doc).Select(seg => SegmentTagHandler.StripTagPlaceholders(seg.Text))));
+
+            var projectFolder = ProjectInstructionsFolder(doc);
+            if (projectFolder != null)
+                result = TranslationBankContext.WithInstructions(result, projectFolder, targetLang);
+
+            if (result != null && batchControl != null)
+                foreach (var line in result.Log) batchControl.AppendLog(line);
+            return result?.Block;
         }
 
         private void CopyClipboardText(
@@ -14224,7 +14241,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     {
                         promptText = ClipboardRelay.FormatForRevise(segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardInstructionsBlock(batchControl));
+                            ClipboardKbBlock(batchControl, sourceLang, targetLang));
                     }
                     else
                     {
@@ -14255,14 +14272,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                     if (batchControl.IsClipboardMode)
                     {
-                        // What Copy to Clipboard copies. No memory bank: Clipboard Mode
-                        // sends none for a translation either. The project
-                        // instructions, as every mode does.
+                        // What Copy to Clipboard copies: the memory bank and project
+                        // instructions as a run sends them, made without an AI call.
                         promptText = ClipboardRelay.FormatForProofreading(
                             segments, sourceLang, targetLang,
                             customPromptContent, termbaseTerms, customSystemPrompt,
                             bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardInstructionsBlock(batchControl));
+                            ClipboardKbBlock(batchControl, sourceLang, targetLang));
                     }
                     else
                     {
@@ -14322,7 +14338,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                                     customPromptContent, termbaseTerms, customSystemPrompt,
                                     docSegments, maxDocSegs, includeTermMeta,
                                     structureContext: structureMode,
-                                    instructionsBlock: ClipboardInstructionsBlock(batchControl))));
+                                    kbContext: ClipboardKbBlock(batchControl, sourceLang, targetLang))));
                         return;
                     }
                     else

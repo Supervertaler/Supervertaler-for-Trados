@@ -212,7 +212,7 @@ namespace Supervertaler.Trados.Core
                 if (!UserDataPath.HasBankToRead(bankDir)) return none;
                 var reader = new MemoryBankReader(bankDir);
 
-                var key = string.Join("\n", bankDir, BankFingerprint(bankDir, projectName), sourceLang, targetLang, documentKey);
+                var key = CacheKey(bankDir, projectName, sourceLang, targetLang, documentKey);
                 lock (_lastLock)
                 {
                     if (_last != null && string.Equals(key, _lastKey, StringComparison.Ordinal)) return _last;
@@ -292,6 +292,124 @@ namespace Supervertaler.Trados.Core
                 DiagnosticLog.WriteAlways("SuperMemory", "Could not prepare the bank for translation, so nothing from it is sent: " + ex.Message);
                 return none;   // the bank is optional - never block translation
             }
+        }
+
+        /// <summary>What a document's remembered block is keyed on: bank, state of its files, language pair, document.</summary>
+        private static string CacheKey(string bankDir, string projectName, string sourceLang, string targetLang, string documentKey)
+            => string.Join("\n", bankDir, BankFingerprint(bankDir, projectName), sourceLang, targetLang, documentKey);
+
+        /// <summary>
+        /// The bank block for Clipboard Mode (Copy to Clipboard and its Preview
+        /// prompt): the block <see cref="ForDocument"/> makes, made without ever
+        /// asking a model. Clipboard Mode is for translators with no API key, so a
+        /// bank over <see cref="BankExtract.Threshold"/> cannot have its articles
+        /// chosen: when an earlier run already chose them for this document, bank
+        /// state and language pair (the remembered block), that choice is reused;
+        /// otherwise <see cref="BankExtract"/> runs with no chooser - terminology rows
+        /// narrowed to the document, every article kept, the usual budget trimming,
+        /// exactly as when the choice fails on a run.
+        ///
+        /// <para>Synchronous, and it never changes the remembered block: a block
+        /// made here without a choice must not stand in for the choice the next run
+        /// makes. Its <see cref="Result.Log"/> holds one line naming the bank and
+        /// what of it goes. Null when the setting is off or there is no bank to
+        /// read, as for a run. <paramref name="documentText"/> is called on the
+        /// caller's thread, and only for a large bank with no remembered choice.
+        /// Never throws.</para>
+        /// </summary>
+        internal static Result ForClipboard(
+            AiSettings ai,
+            string bankName,
+            string projectName,
+            string sourceLang,
+            string targetLang,
+            string documentKey,
+            string fileName,
+            Func<string> documentText)
+        {
+            try
+            {
+                if (ai?.IncludeSuperMemoryContext == false) return null;
+
+                if (string.IsNullOrWhiteSpace(bankName)) bankName = UserDataPath.DefaultMemoryBankName;
+                var bankDir = UserDataPath.GetMemoryBankDir(bankName);
+                if (!UserDataPath.HasBankToRead(bankDir)) return null;
+                var reader = new MemoryBankReader(bankDir);
+                var which = reader.VaultExists
+                    ? "bank '" + bankName + "'"
+                    : "no project bank (" + MemoryBankReader.SharedBankName + " only)";
+
+                // A run's block for this very document and bank state, already made.
+                // One still being made is not waited for: that wait can be minutes.
+                Task<Result> remembered = null;
+                var key = CacheKey(bankDir, projectName, sourceLang, targetLang, documentKey);
+                lock (_lastLock)
+                {
+                    if (_last != null && string.Equals(key, _lastKey, StringComparison.Ordinal)) remembered = _last;
+                }
+                if (remembered != null && remembered.Status == TaskStatus.RanToCompletion && remembered.Result != null)
+                {
+                    var earlier = remembered.Result;
+                    return ClipboardCopy(earlier, earlier.Context == null
+                        ? "SuperMemory (" + which + "): nothing from the bank is sent."
+                        : "SuperMemory (" + which + "): " + Tokens(earlier.Context.EstimatedTokens)
+                          + " in the request, as the last run sent it for this document.");
+                }
+
+                var full = reader.LoadContext(projectName, null, sourceLang, targetLang,
+                    tokenBudget: 0, forTranslation: true);
+                if (full == null) return null;
+                var before = full.EstimatedTokens;
+
+                Result result;
+                string line;
+                if (before <= BankExtract.Threshold)
+                {
+                    result = Build(full, null, sourceLang, targetLang, null, null, null, null, null);
+                    line = result.Context == null
+                        ? "SuperMemory (" + which + "): nothing from the bank is sent."
+                        : "SuperMemory (" + which + "): " + Tokens(result.Context.EstimatedTokens) + " in the request, the whole bank.";
+                }
+                else
+                {
+                    var text = documentText?.Invoke() ?? "";
+                    var label = (projectName ?? "this project") + ", " + (fileName ?? "this document")
+                        + ", " + which + ", Clipboard Mode";
+                    result = Build(full, text, sourceLang, targetLang,
+                        null,   // no chooser: Clipboard Mode makes no AI call
+                        null,
+                        () => new MemoryBankReader(bankDir).LoadContext(projectName, null, sourceLang, targetLang,
+                            tokenBudget: TokenBudget, forTranslation: true),
+                        label,
+                        // Its own file: the run's extract for this document stays as the run wrote it.
+                        FileStem(fileName, documentKey) + " (Clipboard Mode)");
+                    var path = result.Log.Select(l => l.Trim())
+                        .FirstOrDefault(l => l.StartsWith("What was sent, and why: ", StringComparison.Ordinal));
+                    line = result.Context == null
+                        ? "SuperMemory (" + which + "): nothing from the bank is sent."
+                        : "SuperMemory (" + which + "): " + Tokens(result.Context.EstimatedTokens) + " of the bank's "
+                          + Tokens(before) + " in the request. Clipboard Mode makes no AI call, so the parts this "
+                          + "document needs are not chosen: "
+                          + (path != null ? "terminology is narrowed to the document and every article kept"
+                                          : "every part kept")
+                          + ", within a budget of " + Tokens(TokenBudget) + "."
+                          + (path != null ? " " + path : "");
+                }
+                return ClipboardCopy(result, line);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.WriteAlways("SuperMemory", "Could not prepare the bank for Clipboard Mode, so nothing from it is copied: " + ex.Message);
+                return null;
+            }
+        }
+
+        /// <summary>A new result with <paramref name="bank"/>'s block and context and one log line.</summary>
+        private static Result ClipboardCopy(Result bank, string line)
+        {
+            var copy = new Result { Block = bank.Block, Context = bank.Context };
+            copy.Log.Add(line);
+            return copy;
         }
 
         /// <summary>

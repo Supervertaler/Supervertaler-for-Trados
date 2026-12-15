@@ -16,6 +16,7 @@
 - **The MCP batch tools `export_target`, `analyze_files`, `pretranslate` and `update_tm` can name the project to run on.** Pass `project` (its name or .sdlproj path); without it they work on the project of the document in the Editor, as before. Every refusal now names the project it looked at, so an export no longer lands on, or is refused for, the wrong project when another job is open.
 
 ### Changed
+- **Clipboard Mode now copies the memory bank with every request, as a run sends it.** Translate, Proofread and Revise, in Copy to Clipboard and Preview prompt, carry the active bank and `_shared` when SuperMemory is switched on in AI Settings, and the Batch log says how much went. A large bank is narrowed to the document's terminology with no AI call, or keeps what an earlier run chose for the document.
 - **Revise works in Clipboard Mode in a document merged from several files.** Each segment in the copied request names its file as well as its number, and each answer goes back by both, so an answer that leaves the file out is not used. Before, Clipboard Mode was refused there.
 - **Clipboard Mode replies are shorter, most of all for long sentences.** The AI now repeats only the first few words of each source sentence, which is enough to check that every translation goes back to the right segment. A reply that repeats whole sentences is read as before.
 
