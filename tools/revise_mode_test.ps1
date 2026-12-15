@@ -317,9 +317,11 @@ public static class ReviseModeTest {
         Check(Mode().ToString() == "Revise" && Button().EndsWith("Revise"), "Revise ticked: mode Revise, button 'Revise'");
         Check(ctlT.GetMethod("GetSelectedProofreadScope").Invoke(ctl, null).ToString() == "TranslatedAndConfirmed", "Revise starts on Translated + approved/signed-off");
         Check(((System.Windows.Forms.Control)F("_chkTargetOnly")).Visible && ((System.Windows.Forms.Control)F("_chkAddComments")).Visible
-              && !((System.Windows.Forms.Control)F("_chkSendTmMatches")).Visible, "translation-only and comments shown, TM matches hidden");
+              && ((System.Windows.Forms.Control)F("_chkSendTmMatches")).Visible
+              && ((System.Windows.Forms.Control)F("_chkSendTmMatches")).Enabled, "translation-only, comments and TM matches shown (TM from 214)");
         ((System.Windows.Forms.CheckBox)F("_chkTargetOnly")).Checked = true;
         Check((bool)ctlT.GetProperty("TargetOnly").GetValue(ctl, null), "translation-only applies in Revise");
+        Check(!((System.Windows.Forms.Control)F("_chkSendTmMatches")).Enabled, "translation-only greys out TM matches");
         ((System.Windows.Forms.RadioButton)F("_rbProofread")).Checked = true; System.Windows.Forms.Application.DoEvents();
         Check(Mode().ToString() == "Proofread" && Button().EndsWith("Proofread"), "Revise -> Proofread: mode and button follow");
         Check(((System.Windows.Forms.CheckBox)F("_chkAddComments")).Text == "Also add issues as Trados comments", "the comments box reads as Proofread's again");

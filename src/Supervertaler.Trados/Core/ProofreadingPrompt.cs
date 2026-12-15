@@ -85,6 +85,7 @@ namespace Supervertaler.Trados.Core
                 sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against it as you do against the termbase: a translation that departs from a rule, term decision or style instruction there is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where the memory bank says nothing about a point, it gives no grounds for an issue.");
 
             sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT \u2013 NOT to within-batch positions.");
+            sb.AppendLine(RevisePrompt.OriginRule);
 
             // The batch carries each segment's inline tags (BatchProofreader,
             // SegmentTagHandler.ToProofreadText), so that a Corrected line comes
@@ -291,6 +292,7 @@ namespace Supervertaler.Trados.Core
                 sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against its language and style rules, and against any term decision you can judge from the translation alone, such as a word it says never to use in any context. A translation that departs from such a rule is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where a rule depends on what the source says, or the memory bank says nothing about a point, it gives no grounds for an issue.");
 
             sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT – NOT to within-batch positions.");
+            sb.AppendLine(RevisePrompt.OriginRule);
 
             // The target's tags are numbered as the source's (ToProofreadText), so
             // they can start anywhere; Apply still checks a correction against the
@@ -394,9 +396,17 @@ namespace Supervertaler.Trados.Core
         /// also how # DOCUMENT CONTENT numbers it under the file's heading. Null
         /// for a one-file document, whose request reads exactly as before.</param>
         public static string BuildBatchUserPrompt(List<(int number, string source, string target)> segments,
-            bool targetOnly = false, string file = null)
+            bool targetOnly = false, string file = null, IList<string> origins = null, string memoryBlock = null)
         {
-            var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300));
+            var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300) + (memoryBlock?.Length ?? 0));
+
+            // The translation memory's matches (214), ahead of the segments as in
+            // Translate's request: RevisePrompt.BuildMemoryBlock.
+            if (!string.IsNullOrWhiteSpace(memoryBlock))
+            {
+                sb.AppendLine(memoryBlock.TrimEnd());
+                sb.AppendLine();
+            }
 
             sb.AppendLine("**SEGMENTS TO REVIEW (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
@@ -408,13 +418,11 @@ namespace Supervertaler.Trados.Core
                 sb.AppendLine();
             }
 
-            foreach (var seg in segments)
+            for (int i = 0; i < segments.Count; i++)
             {
-                sb.AppendLine("[SEGMENT " + seg.number.ToString("D4") + "]");
-                if (!targetOnly)
-                    sb.AppendLine("Source: " + seg.source);
-                sb.AppendLine("Target: " + seg.target);
-                sb.AppendLine();
+                var seg = segments[i];
+                RevisePrompt.AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + "]",
+                    origins != null && i < origins.Count ? origins[i] : null, seg.source, seg.target, targetOnly);
             }
 
             sb.Append("**YOUR REVIEW (one verdict per segment):**");
@@ -511,7 +519,8 @@ namespace Supervertaler.Trados.Core
                     if (headerOnly.Success)
                     {
                         int next = i + 1;
-                        while (next < lines.Length && lines[next].Trim().Length == 0) next++;
+                        while (next < lines.Length && (lines[next].Trim().Length == 0
+                                || SegmentOriginLabel.IsLabelLine(lines[next].TrimEnd('\r')))) next++;
                         var verdictLine = next < lines.Length
                             ? verdictOnlyPattern.Match(lines[next].TrimEnd('\r'))
                             : Match.Empty;
@@ -552,6 +561,9 @@ namespace Supervertaler.Trados.Core
                 }
                 else if (currentNumber >= 0)
                 {
+                    // A segment's Origin line, copied from the request: not the verdict's.
+                    if (SegmentOriginLabel.IsLabelLine(line)) continue;
+
                     var issueMatch = issuePattern.Match(line);
                     if (issueMatch.Success)
                     {

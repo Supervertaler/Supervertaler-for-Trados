@@ -12470,6 +12470,21 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             });
         }
 
+        /// <summary>
+        /// 214: <see cref="WithClipboardTmMatches"/> for Proofread and Revise,
+        /// whose check of the translation alone sends no matches (they are there
+        /// to be compared with the source): then <paramref name="then"/> runs at once.
+        /// </summary>
+        private void WithReviewTmMatches(
+            Controls.BatchTranslateControl batchControl, AiSettings aiSettings,
+            List<BatchSegment> segments, bool targetOnly, Action then)
+        {
+            if (targetOnly) { then(); return; }
+            var toSearch = NeedTmSearch(segments);
+            if (toSearch.Count == 0) { then(); return; }
+            WithClipboardTmMatches(batchControl, aiSettings, toSearch, then);
+        }
+
         private void OnCopyToClipboardRequested(object sender, EventArgs e)
         {
             SafeInvoke(() =>
@@ -12574,26 +12589,31 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         batchControl.AppendLog(problem, true);
                         return;
                     }
-                    CopyClipboardText(batchControl, segments, "revision",
-                        ClipboardRelay.FormatForRevise(
-                            segments, sourceLang, targetLang, customPromptContent, termbaseTerms,
-                            includeDocContext ? CollectBilingualDocumentContext() : null,
-                            includeTermMeta, targetOnly, ClipboardKbBlock(batchControl, sourceLang, targetLang)));
+                    // 214: the TM matches first, as for Translate (#116), then the text.
+                    WithReviewTmMatches(batchControl, aiSettings, segments, targetOnly, () =>
+                        CopyClipboardText(batchControl, segments, "revision",
+                            ClipboardRelay.FormatForRevise(
+                                segments, sourceLang, targetLang, customPromptContent, termbaseTerms,
+                                includeDocContext ? CollectBilingualDocumentContext() : null,
+                                includeTermMeta, targetOnly, ClipboardKbBlock(batchControl, sourceLang, targetLang))));
                     return;
                 }
 
                 if (batchControl.CurrentMode == BatchMode.Proofread)
                 {
-                    var bilingualDocSegments = includeDocContext
-                        ? CollectBilingualDocumentContext()
-                        : null;
+                    WithReviewTmMatches(batchControl, aiSettings, segments, targetOnly, () =>
+                    {
+                        var bilingualDocSegments = includeDocContext
+                            ? CollectBilingualDocumentContext()
+                            : null;
 
-                    CopyClipboardText(batchControl, segments, "proofreading",
-                        ClipboardRelay.FormatForProofreading(
-                            segments, sourceLang, targetLang,
-                            customPromptContent, termbaseTerms, customSystemPrompt,
-                            bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardKbBlock(batchControl, sourceLang, targetLang)));
+                        CopyClipboardText(batchControl, segments, "proofreading",
+                            ClipboardRelay.FormatForProofreading(
+                                segments, sourceLang, targetLang,
+                                customPromptContent, termbaseTerms, customSystemPrompt,
+                                bilingualDocSegments, includeTermMeta, targetOnly,
+                                ClipboardKbBlock(batchControl, sourceLang, targetLang)));
+                    });
                     return;
                 }
 
@@ -14239,9 +14259,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     var bilingualDocSegments = includeDocContext ? CollectBilingualDocumentContext() : null;
                     if (batchControl.IsClipboardMode)
                     {
-                        promptText = ClipboardRelay.FormatForRevise(segments, sourceLang, targetLang,
-                            customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardKbBlock(batchControl, sourceLang, targetLang));
+                        // 214: what Copy to Clipboard would copy, TM matches included.
+                        WithReviewTmMatches(batchControl, aiSettings, segments, targetOnly, () =>
+                            ShowPromptPreview(batchControl, aiSettings, segments.Count,
+                                ClipboardRelay.FormatForRevise(segments, sourceLang, targetLang,
+                                    customPromptContent, termbaseTerms, bilingualDocSegments, includeTermMeta, targetOnly,
+                                    ClipboardKbBlock(batchControl, sourceLang, targetLang))));
+                        return;
                     }
                     else
                     {
@@ -14252,6 +14276,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         var batchSize = Core.MemoryGuard.EffectiveBatchSize(aiSettings?.BatchSize ?? 0);
                         var firstBatch = BatchProofreader.Batches(segments, batchSize);
                         var previewCount = firstBatch.Count > 0 ? firstBatch[0].end : 0;
+                        if (!targetOnly) PreviewTmMatches(aiSettings, segments, previewCount);   // 214
                         promptText = system
                             + Environment.NewLine + Environment.NewLine
                             + "════════ USER MESSAGE ════════"
@@ -14274,11 +14299,14 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     {
                         // What Copy to Clipboard copies: the memory bank and project
                         // instructions as a run sends them, made without an AI call.
-                        promptText = ClipboardRelay.FormatForProofreading(
-                            segments, sourceLang, targetLang,
-                            customPromptContent, termbaseTerms, customSystemPrompt,
-                            bilingualDocSegments, includeTermMeta, targetOnly,
-                            ClipboardKbBlock(batchControl, sourceLang, targetLang));
+                        WithReviewTmMatches(batchControl, aiSettings, segments, targetOnly, () =>
+                            ShowPromptPreview(batchControl, aiSettings, segments.Count,
+                                ClipboardRelay.FormatForProofreading(
+                                    segments, sourceLang, targetLang,
+                                    customPromptContent, termbaseTerms, customSystemPrompt,
+                                    bilingualDocSegments, includeTermMeta, targetOnly,
+                                    ClipboardKbBlock(batchControl, sourceLang, targetLang))));
+                        return;
                     }
                     else
                     {
@@ -14301,6 +14329,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         // two files, or one number twice, into a request.
                         var firstBatch = BatchProofreader.Batches(segments, batchSize);
                         var previewCount = firstBatch.Count > 0 ? firstBatch[0].end : 0;
+                        if (!targetOnly) PreviewTmMatches(aiSettings, segments, previewCount);   // 214
 
                         promptText = proofSystemPrompt
                             + Environment.NewLine + Environment.NewLine
@@ -14441,6 +14470,24 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 ShowPromptPreview(batchControl, aiSettings, segments.Count, promptText, bankProblem);
             });
+        }
+
+        /// <summary>
+        /// 214: Preview prompt of a Proofread or Revise run searches the memories
+        /// for the segments of the request it shows, as Translate's preview does
+        /// (#116) - only those, not the whole scope. On the UI thread, like
+        /// Translate's: one request's worth. A failure shows the request without
+        /// matches, and is logged.
+        /// </summary>
+        private void PreviewTmMatches(AiSettings aiSettings, List<BatchSegment> segments, int count)
+        {
+            var plan = PrepareTmLookup(aiSettings);
+            if (plan == null || plan.NothingToSearch || count <= 0) return;
+            var prevCursor = Cursor.Current;
+            Cursor.Current = Cursors.WaitCursor;
+            try { ApplyTmMatches(plan, NeedTmSearch(segments.GetRange(0, Math.Min(count, segments.Count))), CancellationToken.None); }
+            catch (Exception ex) { Core.DiagnosticLog.Log("TmFuzzy", "Preview lookup failed: " + ex.Message); }
+            finally { Cursor.Current = prevCursor; }
         }
 
         private void ShowPromptPreview(
@@ -14957,6 +15004,12 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 var ct = _proofreadCts.Token;
 
+                // 214: the translation memory's matches, as Batch Translate searches
+                // them (#116): what the search needs is read here, on the UI thread,
+                // and the search runs in the task below. Not for a check of the
+                // translation alone: a match is there to be compared with the source.
+                var tmPlan = targetOnly ? null : PrepareTmLookup(aiSettings);
+
                 // A run that ends before ProofreadAsync could raise Completed - Stop
                 // pressed while the bank was being selected, or a failure before the
                 // first batch - has to do what Completed does: reset the panel and let go
@@ -14974,6 +15027,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 {
                     try
                     {
+                        SearchTmForRun(tmPlan, segments, ct, batchControl);
+
                         var kbContext = await AwaitKbForTranslation(kbTask, ct, batchControl, alwaysReport: true);
 
                         await proofreader.ProofreadAsync(
@@ -14992,6 +15047,59 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     }
                 });
             });
+        }
+
+        /// <summary>
+        /// 214: the TM search of a Proofread or Revise run, off the UI thread:
+        /// fills each segment's match (<see cref="ApplyTmMatches"/>) and says in
+        /// the log how many were found and how long it took. A search that fails
+        /// is logged and the run goes on without matches - they are reference,
+        /// and losing the run over them would cost more. Cancel stops it
+        /// (OperationCanceledException, which the caller handles).
+        /// </summary>
+        /// <summary>
+        /// 214: the segments of a Proofread or Revise scope worth searching the
+        /// memories for. Not one Studio already records as an unedited 100% or
+        /// context match: its search can only bring back that same match, which
+        /// the request leaves out (RevisePrompt.BuildMemoryBlock), at ~12 ms a
+        /// segment - most of a pretranslated document. The segments are the
+        /// scope's own objects, so a match found lands on them.
+        /// </summary>
+        private static List<BatchSegment> NeedTmSearch(List<BatchSegment> segments) =>
+            // TmMatchPercent is still what CollectProofreadSegments read off the
+            // origin (tm or auto-propagated only): nothing has searched yet.
+            segments.Where(sg => sg.TmMatchPercent < BatchTranslator.ExactMatch).ToList();
+
+        private void SearchTmForRun(TmLookupPlan plan, List<BatchSegment> segments, CancellationToken ct,
+            Controls.BatchTranslateControl batchControl)
+        {
+            if (plan == null) return;
+            if (plan.SkippedNote != null)
+                SafeInvoke(() => batchControl.AppendLog(plan.SkippedNote));
+            if (plan.NothingToSearch) return;
+
+            var toSearch = NeedTmSearch(segments);
+            if (toSearch.Count == 0) return;
+            SafeInvoke(() => batchControl.AppendLog("Searching the project's translation memories for matches..."));
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var found = ApplyTmMatches(plan, toSearch, ct);
+                sw.Stop();
+                SafeInvoke(() => batchControl.AppendLog(
+                    found + " of " + toSearch.Count + " segment(s) searched have a TM match at "
+                    + plan.MinScore + "% or better (" + sw.ElapsedMilliseconds + " ms)."));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                Core.DiagnosticLog.Log("TmFuzzy", "Proofread/Revise lookup failed: " + ex.Message);
+                SafeInvoke(() => batchControl.AppendLog("The TM search failed (" + ex.Message
+                    + ") – continuing without TM matches.", true));
+            }
         }
 
         /// <summary>
@@ -15592,7 +15700,11 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                             // #110: gated here, so the run and the preview both see
                             // zero when the translator has turned it off.
                             TmMatchPercent = (_settings?.AiSettings?.SendTmMatchesInBatch ?? true)
-                                ? TmMatchPercentOf(pair) : 0
+                                ? TmMatchPercentOf(pair) : 0,
+
+                            // 214: always sent - a few words a segment, and what a
+                            // prompt about fuzzy or 100% matches needs to find them.
+                            Origin = Core.SegmentOriginLabel.Of(pair)
                         });
                     }
 

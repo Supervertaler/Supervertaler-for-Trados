@@ -207,18 +207,23 @@ namespace Supervertaler.Trados.Core
             sb.AppendLine("translatable content are omitted from this batch but still occupy their number.");
             sb.AppendLine("Answer in the format of the OUTPUT CONTRACT above, and cite these same numbers in Evidence lines.");
             sb.AppendLine();
+
+            // 214: the translation memory's matches and each segment's origin, as
+            // an API run sends them (BatchProofreader.UserPromptFor).
+            var memoryBlock = BatchProofreader.MemoryBlockFor(segments, 0, segments.Count, targetOnly, false, null);
+            if (!string.IsNullOrWhiteSpace(memoryBlock))
+            {
+                sb.AppendLine(memoryBlock.TrimEnd());
+                sb.AppendLine();
+            }
+
             sb.AppendLine("**SEGMENTS TO REVIEW (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
 
             foreach (var seg in segments)
-            {
-                sb.Append("[SEGMENT ").Append((seg.Index + 1).ToString("D4")).AppendLine("]");
-                if (!targetOnly)
-                    sb.Append("Source: ").AppendLine(seg.SourceText);
-                sb.Append("Target: ").AppendLine(seg.ExistingTarget ?? "");
-                sb.AppendLine();
-            }
+                RevisePrompt.AppendSegment(sb, "[SEGMENT " + (seg.Index + 1).ToString("D4") + "]", seg.Origin,
+                    seg.SourceText, seg.ExistingTarget ?? "", targetOnly);
 
             sb.Append("**YOUR REVIEW (one verdict per segment):**");
 

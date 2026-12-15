@@ -13,6 +13,7 @@
 
 ### Added
 - ★ **Project instructions: a file in the Studio project folder that every AI task in the project follows, above the memory bank.** Write the client's instructions or a brief in `supervertaler-instructions.md` (or `.nl-BE.md` for one language) beside the project file; Batch Translate, Proofread, Revise, Clipboard Mode, the AI Assistant, AutoPrompt and the MCP tools send it, and Preview prompt and the bank's **Report** show it. Open it, or create it, with **Instructions** on the SuperMemory toolbar.
+- ★ **Revise and Proofread now tell the AI where each translation came from, and can send it the translation memory's matches.** Each segment carries its origin as Studio records it, such as "85% fuzzy match" or "100% context match (CM)", so a prompt can single out the fuzzy or 100% matches. With **Send TM matches to the AI** ticked, a fuzzy match's source is shown next to the segment's own, so the AI can see what changed. Not with Translation only.
 - **The MCP batch tools `export_target`, `analyze_files`, `pretranslate` and `update_tm` can name the project to run on.** Pass `project` (its name or .sdlproj path); without it they work on the project of the document in the Editor, as before. Every refusal now names the project it looked at, so an export no longer lands on, or is refused for, the wrong project when another job is open.
 
 ### Changed

@@ -91,6 +91,13 @@ namespace Supervertaler.Trados.Core
         public FuzzyNumberDifference TmNumbers { get; set; }
 
         /// <summary>
+        /// Revise and Proofread: where the segment's current translation came
+        /// from, as Studio records it (<see cref="SegmentOriginLabel"/>), or null.
+        /// Sent on the segment's "Origin:" line.
+        /// </summary>
+        public string Origin { get; set; }
+
+        /// <summary>
         /// Whether the source segment contains inline tags (formatting, field codes, etc.).
         /// When true, SourceText contains numbered tag placeholders and TagMap is populated.
         /// </summary>

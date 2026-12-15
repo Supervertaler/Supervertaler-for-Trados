@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using Supervertaler.Core;
 
 namespace Supervertaler.Trados.Core
 {
@@ -62,6 +63,7 @@ namespace Supervertaler.Trados.Core
             sb.AppendLine("- Segment numbers in your answers refer to the numbers shown in the [SEGMENT XXXX] headers, NOT to positions within the batch.");
             sb.AppendLine("- Segments show their inline tags as numbered placeholders: <t1>...</t1> around formatted text, <t2/> for a standalone code. " +
                 "Tags are formatting, not words: keep every one exactly as written, around the same words.");
+            sb.AppendLine(OriginRule);
             if (targetOnly)
                 sb.AppendLine("- Without the source, do not make a change that depends on what the source says.");
             if (hasBank)
@@ -107,6 +109,18 @@ namespace Supervertaler.Trados.Core
             return sb.ToString().TrimEnd();
         }
 
+        /// <summary>
+        /// What a segment's Origin line is, for Revise's and Proofread's system
+        /// prompts. In every prompt, whether or not a request carries one, so the
+        /// system prompt stays the same bytes for every request of a run.
+        /// </summary>
+        internal const string OriginRule =
+            "- A segment's \"Origin:\" line, where it has one, says where its current translation came from, as Trados records it: "
+            + "a translation memory match with its score (100%, a context match (CM), or a fuzzy match below 100%), "
+            + "machine translation, or work done in Trados itself, with what the segment was before it was edited. "
+            + "Use it where the instructions refer to it, for example a rule for fuzzy matches only. It is information about the segment, "
+            + "not part of it, and never goes in an answer.";
+
         /// <summary>The whole document, so a change can be made consistently
         /// (a form of address that must agree with a sentence three segments
         /// back). Untranslated segments are left out: there is nothing to
@@ -144,9 +158,10 @@ namespace Supervertaler.Trados.Core
         /// (a request never spans two), null otherwise.
         /// </summary>
         public static string BuildBatchUserPrompt(List<(int number, string source, string target)> segments,
-            bool targetOnly, string file)
+            bool targetOnly, string file, IList<string> origins = null, string memoryBlock = null)
         {
-            var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300));
+            var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300) + (memoryBlock?.Length ?? 0));
+            AppendMemoryBlock(sb, memoryBlock);
             sb.AppendLine("**SEGMENTS TO REVISE (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
@@ -156,12 +171,11 @@ namespace Supervertaler.Trados.Core
                     + "Answer for each with its number as given here.");
                 sb.AppendLine();
             }
-            foreach (var seg in segments)
+            for (int i = 0; i < segments.Count; i++)
             {
-                sb.AppendLine("[SEGMENT " + seg.number.ToString("D4") + "]");
-                if (!targetOnly) sb.AppendLine("Source: " + seg.source);
-                sb.AppendLine("Target: " + seg.target);
-                sb.AppendLine();
+                var seg = segments[i];
+                AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + "]", OriginAt(origins, i),
+                    seg.source, seg.target, targetOnly);
             }
             sb.Append("**YOUR ANSWER (one per segment):**");
             return sb.ToString();
@@ -178,9 +192,10 @@ namespace Supervertaler.Trados.Core
         /// </summary>
         public static string BuildMultiFileUserPrompt(
             List<(int number, int file, string source, string target)> segments,
-            bool targetOnly, IList<string> files)
+            bool targetOnly, IList<string> files, IList<string> origins = null, string memoryBlock = null)
         {
-            var sb = new StringBuilder(segments.Count * (targetOnly ? 160 : 310) + 512);
+            var sb = new StringBuilder(segments.Count * (targetOnly ? 160 : 310) + 512 + (memoryBlock?.Length ?? 0));
+            AppendMemoryBlock(sb, memoryBlock);
             sb.AppendLine("**SEGMENTS TO REVISE (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
@@ -191,15 +206,146 @@ namespace Supervertaler.Trados.Core
             for (int k = 0; k < files.Count; k++)
                 sb.AppendLine("  File " + (k + 1) + ": " + files[k]);
             sb.AppendLine();
-            foreach (var seg in segments)
+            for (int i = 0; i < segments.Count; i++)
             {
-                sb.AppendLine("[SEGMENT " + seg.number.ToString("D4") + ", FILE " + seg.file + "]");
-                if (!targetOnly) sb.AppendLine("Source: " + seg.source);
-                sb.AppendLine("Target: " + seg.target);
-                sb.AppendLine();
+                var seg = segments[i];
+                AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + ", FILE " + seg.file + "]",
+                    OriginAt(origins, i), seg.source, seg.target, targetOnly);
             }
             sb.Append("**YOUR ANSWER (one per segment):**");
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// One segment of a Revise or Proofread request: its header, the Origin
+        /// line when Studio records one (<see cref="SegmentOriginLabel"/>), the
+        /// source unless <paramref name="targetOnly"/>, and the target. The
+        /// Origin line sits under the header, never in it: the output contract
+        /// asks for each header exactly as given.
+        /// </summary>
+        internal static void AppendSegment(StringBuilder sb, string header, string origin,
+            string source, string target, bool targetOnly)
+        {
+            sb.AppendLine(header);
+            if (!string.IsNullOrWhiteSpace(origin)) sb.Append(OriginPrefix).AppendLine(origin);
+            if (!targetOnly) sb.Append("Source: ").AppendLine(source);
+            sb.Append("Target: ").AppendLine(target);
+            sb.AppendLine();
+        }
+
+        /// <summary>The label that opens a segment's origin line.</summary>
+        internal const string OriginPrefix = "Origin: ";
+
+        private static string OriginAt(IList<string> origins, int i) =>
+            origins != null && i < origins.Count ? origins[i] : null;
+
+        private static void AppendMemoryBlock(StringBuilder sb, string memoryBlock)
+        {
+            if (string.IsNullOrWhiteSpace(memoryBlock)) return;
+            sb.Append(memoryBlock.TrimEnd());
+            sb.AppendLine();
+            sb.AppendLine();
+        }
+
+        /// <summary>A translation memory match found for one segment of a
+        /// request, for <see cref="BuildMemoryBlock"/>.</summary>
+        internal sealed class MemoryEntry
+        {
+            /// <summary>How the block names the segment: "Segment 0012", or
+            /// "Segment 0012, file 2" in a request of several files. Never with a
+            /// square bracket, so a reply parser cannot take it for a header.</summary>
+            public string Label;
+            public string Source;
+            public string Target;
+            public string TmSource;
+            public string TmTarget;
+            public int Percent;
+            public FuzzyNumberDifference Numbers;
+        }
+
+        /// <summary>
+        /// Revise and Proofread: the translation memory's matches for the
+        /// segments of one request, under the instruction that says what they
+        /// are for; "" when none is worth sending. The layout is Translate's
+        /// (core's TranslationPrompt.BuildMemoryBlock: the heading, "this
+        /// segment" above "source in memory" below 100%), and so is the stance -
+        /// evidence, not authority. The words are not: Translate's block ends
+        /// with "return a translation for every segment", which is not what a
+        /// Revise or Proofread reply is.
+        ///
+        /// <para>For a segment translated from a fuzzy match, the memory's source
+        /// next to the segment's own is what shows the AI what changed - the
+        /// whole of fuzzy-match adaptation. A match that adds nothing is left
+        /// out: the same source (a 100% match, numbers and all) with the
+        /// translation the segment already has. That keeps the block to the
+        /// segments it helps on a document pretranslated from the memory.</para>
+        ///
+        /// <para>In the user prompt, per request, like Translate's: the system
+        /// prompt stays the same bytes for every request of a run.</para>
+        /// </summary>
+        internal static string BuildMemoryBlock(IList<MemoryEntry> entries, bool revise)
+        {
+            if (entries == null || entries.Count == 0) return "";
+            var useful = new List<MemoryEntry>();
+            foreach (var e in entries)
+            {
+                if (e == null || string.IsNullOrWhiteSpace(e.TmSource) || string.IsNullOrWhiteSpace(e.TmTarget)) continue;
+                bool exact = e.Percent >= 100 && e.Numbers == FuzzyNumberDifference.None;
+                if (exact && SameText(e.Target, e.TmTarget)) continue;
+                useful.Add(e);
+            }
+            if (useful.Count == 0) return "";
+
+            bool haveFuzzy = useful.Any(e => e.Percent < 100 || e.Numbers != FuzzyNumberDifference.None);
+            bool haveSame = useful.Any(e => SameText(e.Target, e.TmTarget));
+            bool haveNumbers = useful.Any(e => e.Numbers != FuzzyNumberDifference.None);
+
+            var sb = new StringBuilder(useful.Count * 300 + 1024);
+            sb.AppendLine("**TRANSLATION MEMORY MATCHES – REFERENCE ONLY**");
+            sb.AppendLine();
+            sb.Append("These are matches found in the project's translation memory for some of the segments below. "
+                + "A memory can hold translations made for other documents, products or clients, and they can be wrong, "
+                + "even at 100%: a 100% match means the source sentence is the same, not that the translation is right. "
+                + (revise
+                    ? "They are evidence, not instructions: use them where the # INSTRUCTIONS call for them, and nowhere "
+                      + "else make a change because of them; "
+                    : "They are evidence, not authority: check each translation against the segment's own source, never "
+                      + "against the memory, and do not report a translation only because it differs from the memory's; ")
+                + TranslationPrompt.TermbaseAndDocumentTakePrecedence + ".");
+            if (haveFuzzy)
+                sb.Append(" Below 100% the segment's own source is shown above the memory's: compare them word by word, "
+                    + "because a translation made from such a match still says what the memory's source said wherever the two differ"
+                    + (revise ? "." : ", and that is an accuracy error."));
+            if (haveNumbers)
+                sb.Append(" A match marked \"" + NumbersOnlyLabel + "\" differs from the segment only in its numbers.");
+            if (haveSame)
+                sb.Append(" \"" + SameAsTarget + "\" means the segment's current translation is the memory's, word for word.");
+            sb.AppendLine();
+            sb.AppendLine();
+
+            foreach (var e in useful)
+            {
+                bool numbersOnly = e.Numbers != FuzzyNumberDifference.None;
+                sb.AppendLine(e.Label + " – " + (numbersOnly ? NumbersOnlyLabel : e.Percent + "% match"));
+                if (numbersOnly || e.Percent < 100)
+                    sb.AppendLine("  this segment:          " + e.Source);
+                sb.AppendLine("  source in memory:      " + e.TmSource);
+                sb.AppendLine("  translation in memory: " + (SameText(e.Target, e.TmTarget) ? SameAsTarget : e.TmTarget));
+                sb.AppendLine();
+            }
+            return sb.ToString();
+        }
+
+        private const string NumbersOnlyLabel = "same sentence, different numbers";
+        private const string SameAsTarget = "(the same as the segment's current translation)";
+
+        /// <summary>The same words, tags and spacing aside: the target carries
+        /// tag placeholders, the memory's text does not.</summary>
+        private static bool SameText(string target, string tmTarget)
+        {
+            string Norm(string t) => Regex.Replace(SegmentTagHandler.StripTagPlaceholders(t ?? ""), @"\s+", " ").Trim();
+            var a = Norm(target);
+            return a.Length > 0 && a == Norm(tmTarget);
         }
 
         /// <summary>One answer read from a reply.</summary>
@@ -280,7 +426,8 @@ namespace Supervertaler.Trados.Core
                     if (h.Success)
                     {
                         int next = i + 1;
-                        while (next < lines.Length && lines[next].Trim().Length == 0) next++;
+                        while (next < lines.Length && (lines[next].Trim().Length == 0
+                                || SegmentOriginLabel.IsLabelLine(lines[next].TrimEnd('\r')))) next++;
                         var v = next < lines.Length ? VerdictOnly.Match(lines[next].TrimEnd('\r')) : Match.Empty;
                         if (v.Success)
                         {
@@ -311,6 +458,9 @@ namespace Supervertaler.Trados.Core
                     continue;
                 }
                 if (current == null) continue;
+
+                // A segment's Origin line, copied from the request: not the answer's.
+                if (SegmentOriginLabel.IsLabelLine(line)) continue;
 
                 var c = ChangeLine.Match(line);
                 if (c.Success)

@@ -357,13 +357,21 @@ namespace Supervertaler.Trados.Core
             // Clipboard Mode's one request can span the files of a merged
             // document: then every header names its file (RequestFiles).
             var files = RequestFiles(segments, startIdx, endIdx);
-            if (revise && files.Count > 1)
+            bool multi = revise && files.Count > 1;
+
+            // 214: each segment's origin as Studio records it, and the memory's
+            // matches for the segments that have one.
+            var origins = new List<string>(endIdx - startIdx);
+            for (int i = startIdx; i < endIdx; i++) origins.Add(segments[i].Origin);
+            var memoryBlock = MemoryBlockFor(segments, startIdx, endIdx, targetOnly, revise, multi ? files : null);
+
+            if (multi)
             {
-                var multi = new List<(int number, int file, string source, string target)>(endIdx - startIdx);
+                var multiSegs = new List<(int number, int file, string source, string target)>(endIdx - startIdx);
                 for (int i = startIdx; i < endIdx; i++)
-                    multi.Add((segments[i].Index + 1, FileNumber(files, segments[i].File),
+                    multiSegs.Add((segments[i].Index + 1, FileNumber(files, segments[i].File),
                         segments[i].SourceText, segments[i].ExistingTarget));
-                return RevisePrompt.BuildMultiFileUserPrompt(multi, targetOnly, files);
+                return RevisePrompt.BuildMultiFileUserPrompt(multiSegs, targetOnly, files, origins, memoryBlock);
             }
 
             var promptSegments = new List<(int number, string source, string target)>(endIdx - startIdx);
@@ -378,8 +386,42 @@ namespace Supervertaler.Trados.Core
             // A batch holds one file (Batches), so it can say which.
             var file = endIdx > startIdx ? segments[startIdx].File : null;
             return revise
-                ? RevisePrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file)
-                : ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file);
+                ? RevisePrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock)
+                : ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock);
+        }
+
+        /// <summary>
+        /// The translation memory block for the segments from
+        /// <paramref name="startIdx"/> up to <paramref name="endIdx"/>
+        /// (<see cref="RevisePrompt.BuildMemoryBlock"/>), from the matches the
+        /// run's search left on them (TmSourceText / TmTargetText); "" when none
+        /// has one. None without the source: a match is there to be compared
+        /// with it. <paramref name="files"/> is the request's file list when its
+        /// headers name their file, null otherwise.
+        /// </summary>
+        internal static string MemoryBlockFor(IList<BatchSegment> segments, int startIdx, int endIdx,
+            bool targetOnly, bool revise, List<string> files)
+        {
+            if (targetOnly) return "";
+            var memory = new List<RevisePrompt.MemoryEntry>();
+            for (int i = startIdx; i < endIdx; i++)
+            {
+                var seg = segments[i];
+                if (string.IsNullOrWhiteSpace(seg.TmSourceText) || string.IsNullOrWhiteSpace(seg.TmTargetText))
+                    continue;
+                memory.Add(new RevisePrompt.MemoryEntry
+                {
+                    Label = "Segment " + (seg.Index + 1).ToString("D4")
+                        + (files != null ? ", file " + FileNumber(files, seg.File) : ""),
+                    Source = seg.SourceText,
+                    Target = seg.ExistingTarget,
+                    TmSource = seg.TmSourceText,
+                    TmTarget = seg.TmTargetText,
+                    Percent = seg.TmMatchPercent,
+                    Numbers = seg.TmNumbers
+                });
+            }
+            return RevisePrompt.BuildMemoryBlock(memory, revise);
         }
 
         /// <summary>

@@ -385,7 +385,11 @@ namespace Supervertaler.Trados.Controls
                 "AI Settings; below that a match competes with your termbase for attention.\r\n\r\n" +
                 "Works on empty segments too, not only ones Studio pre-translated.\r\n\r\n" +
                 "Turn this off for a job whose translation memory you do not trust.\r\n\r\n" +
-                "This box is for Batch Translate and Translate active segment (Alt+T). Chat,\r\n" +
+                "Proofread and Revise send the matches too, so the AI can see what differs\r\n" +
+                "between a segment and the fuzzy match its translation came from. Not with\r\n" +
+                "Translation only, which sends no source to compare them with.\r\n\r\n" +
+                "This box is for Batch Translate, Proofread, Revise and Translate active\r\n" +
+                "segment (Alt+T). Chat,\r\n" +
                 "QuickLauncher and AutoPrompt have a box of their own: “Include TM matches in\r\n" +
                 "AI context” in Settings → AI Settings.");
 
@@ -398,6 +402,7 @@ namespace Supervertaler.Trados.Controls
                 Checked = false,
                 Visible = false   // Proofread mode only
             };
+            _chkTargetOnly.CheckedChanged += (s, ev) => UpdateSendTmMatchesEnabled();
             var targetOnlyTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 300 };
             targetOnlyTip.SetToolTip(_chkTargetOnly,
                 "Check the translation alone, without sending the source text: a quick final\r\n" +
@@ -998,7 +1003,7 @@ namespace Supervertaler.Trados.Controls
             Row(_lblHeader);
             Row(_modePanel);
             Row(_chkClipboardMode);
-            Row(Flow(_chkSendTmMatches, _chkTargetOnly));   // one or the other shows
+            Row(Flow(_chkSendTmMatches, _chkTargetOnly));   // translation-only shows in Proofread and Revise
             Row(_chkIncludeDocument);
             Row(_chkRetry);
             Row(grid);
@@ -1017,6 +1022,15 @@ namespace Supervertaler.Trados.Controls
         }
 
         // ─── Mode Toggle ──────────────────────────────────────────
+
+        /// <summary>A check of the translation alone sends no TM matches (they
+        /// are compared with the source), so the box is greyed out then; its
+        /// tick is kept for the other modes.</summary>
+        private void UpdateSendTmMatchesEnabled()
+        {
+            if (_chkSendTmMatches == null || _chkTargetOnly == null) return;
+            _chkSendTmMatches.Enabled = !(_currentMode != BatchMode.Translate && _chkTargetOnly.Checked);
+        }
 
         private void OnModeChanged(object sender, EventArgs e)
         {
@@ -1049,11 +1063,11 @@ namespace Supervertaler.Trados.Controls
             // Show/hide mode-specific controls
             _chkAddComments.Visible = checking && !(_chkClipboardMode?.Checked ?? false);
             UpdateAddCommentsText();
-            // TM matches and Retry do nothing in a proofread or a revision; the
-            // translation-only box takes their place.
-            _chkSendTmMatches.Visible = _currentMode == BatchMode.Translate;
+            // Retry does nothing in a proofread or a revision. TM matches are sent
+            // in every mode from 214, except a check of the translation alone.
             _chkRetry.Visible = _currentMode == BatchMode.Translate;
             _chkTargetOnly.Visible = checking;
+            UpdateSendTmMatchesEnabled();
 
             // AutoPrompt is a translation-prompt generator – it makes no
             // sense in Proofread mode. Previously we hid it entirely there,
