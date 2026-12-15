@@ -150,7 +150,7 @@ public static class ReviseTmTest {
         s.Origin = "100% match";
     }
     static string UserPrompt(IList<BatchSegment> segs, int start, int end, bool targetOnly, bool revise) {
-        return (string)Call(typeof(BatchProofreader), "UserPromptFor", segs, start, end, targetOnly, revise);
+        return (string)Call(typeof(BatchProofreader), "UserPromptFor", segs, start, end, targetOnly, revise, false);
     }
 
     class Run {
@@ -435,6 +435,21 @@ public static class ReviseTmTest {
             Say(n + " segments: " + hits + " matched in " + sw.ElapsedMilliseconds + " ms (" + (sw.Elapsed.TotalMilliseconds / n).ToString("F2") + " ms a segment)");
             Check(hits == n, n + " segments: every one matched");
         }
+        // Clipboard Mode's Stop TM search (214): a cancel in the middle of a long
+        // search ends it within one TM batch, not at the end of the scope.
+        var stopSegs = new List<BatchSegment>();
+        for (int i = 0; i < 2000; i++)
+            stopSegs.Add(new BatchSegment { Index = i, SourceText = "The " + Phrase(i) + " is firmly connected to the main housing.", ExistingTarget = "x" });
+        var stopCts = new CancellationTokenSource();
+        stopCts.CancelAfter(1500);
+        var swStop = Stopwatch.StartNew();
+        bool stopped = false;
+        try { Lookup(new List<string> { bigTm }, stopSegs, stopCts.Token); } catch (OperationCanceledException) { stopped = true; }
+        swStop.Stop();
+        int filled = stopSegs.Count(s => s.TmSourceText != null);
+        Say("Stop after 1,500 ms of a 2,000-segment search: ended at " + swStop.ElapsedMilliseconds + " ms");
+        Check(stopped && swStop.ElapsedMilliseconds < 3000, "a Stop half way ends the search within about a second of it (" + swStop.ElapsedMilliseconds + " ms)");
+        Check(filled == 0, "and a stopped search writes no matches onto the segments (" + filled + ")");
 
         var tenK = new List<BatchSegment>();
         for (int i = 0; i < 10000; i++) { var s = Seg(i); if (i % 2 == 0) Fuzzy(s, 75 + i % 25); else s.Origin = "100% context match (CM)"; tenK.Add(s); }

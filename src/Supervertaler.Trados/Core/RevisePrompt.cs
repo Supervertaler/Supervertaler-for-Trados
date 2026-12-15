@@ -41,7 +41,7 @@ namespace Supervertaler.Trados.Core
         /// term with a target term).</param>
         public static string BuildSystemPrompt(string sourceLang, string targetLang,
             List<TermEntry> terms, string customPromptContent,
-            List<(string source, string target)> documentSegments,
+            IList<ReviewDocumentSegment> documentSegments,
             bool includeTermMetadata, string kbContext, bool targetOnly)
         {
             var hasBank = !string.IsNullOrWhiteSpace(kbContext);
@@ -67,14 +67,18 @@ namespace Supervertaler.Trados.Core
             if (targetOnly)
                 sb.AppendLine("- Without the source, do not make a change that depends on what the source says.");
             if (hasBank)
-                sb.AppendLine("- The " + bankHeading + " section holds the client's decisions and the translator's standing rules. A revision must not break them, " +
-                    "unless the instructions say the change replaces one of them.");
+                sb.AppendLine("- The " + bankHeading + " section holds " + WhatTheBankHolds(bankHeading) + ". A revision must not break them, " +
+                    "unless the # INSTRUCTIONS say the change replaces one of them.");
 
             sb.AppendLine();
             sb.AppendLine();
             sb.AppendLine("# INSTRUCTIONS");
             sb.AppendLine();
-            sb.AppendLine(string.IsNullOrWhiteSpace(customPromptContent) ? "(none)" : customPromptContent.TrimEnd());
+            // The prompt's own headings go under # INSTRUCTIONS: a "# The change to
+            // make" (the Default Revise Prompt as 213 shipped it, and every copy
+            // cloned from it) read as a section of the request beside it.
+            sb.AppendLine(string.IsNullOrWhiteSpace(customPromptContent) ? "(none)"
+                : MarkdownHeadings.NestUnder(customPromptContent.TrimEnd(), 2));
 
             if (!targetOnly)
             {
@@ -110,6 +114,26 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
+        /// What the block <paramref name="bankHeading"/> names holds, for a
+        /// prompt's rule about it: a memory bank holds the client's decisions and
+        /// the translator's standing rules; # PROJECT INSTRUCTIONS on their own
+        /// (no bank) hold the instructions written for this project, and a rule
+        /// that spoke of the memory bank there named something that was not sent.
+        /// </summary>
+        internal static string WhatTheBankHolds(string bankHeading) =>
+            IsInstructionsOnly(bankHeading)
+                ? "the instructions written for this project before the work started"
+                : "the client's decisions and the translator's standing rules";
+
+        /// <summary>"the memory bank says nothing", or "the project instructions
+        /// say nothing" when only they are sent: the rule names what is sent.</summary>
+        internal static string BankSaysNothing(string bankHeading) =>
+            IsInstructionsOnly(bankHeading) ? "the project instructions say nothing" : "the memory bank says nothing";
+
+        private static bool IsInstructionsOnly(string bankHeading) =>
+            string.Equals(bankHeading, "# PROJECT INSTRUCTIONS", StringComparison.Ordinal);
+
+        /// <summary>
         /// What a segment's Origin line is, for Revise's and Proofread's system
         /// prompts. In every prompt, whether or not a request carries one, so the
         /// system prompt stays the same bytes for every request of a run.
@@ -123,29 +147,21 @@ namespace Supervertaler.Trados.Core
 
         /// <summary>The whole document, so a change can be made consistently
         /// (a form of address that must agree with a sentence three segments
-        /// back). Untranslated segments are left out: there is nothing to
-        /// revise in them. Null when there is nothing to show.</summary>
-        private static string DocumentBlock(List<(string source, string target)> documentSegments, bool targetOnly)
+        /// back), numbered as the batch is (<see cref="ReviewNumber"/>).
+        /// Untranslated segments are left out: there is nothing to revise in
+        /// them. Null when there is nothing to show.</summary>
+        private static string DocumentBlock(IList<ReviewDocumentSegment> documentSegments, bool targetOnly)
         {
-            if (documentSegments == null || documentSegments.Count == 0) return null;
             var body = new StringBuilder();
-            for (int i = 0; i < documentSegments.Count; i++)
-            {
-                var (source, target) = documentSegments[i];
-                if (string.IsNullOrWhiteSpace(SegmentTagHandler.StripTagPlaceholders(target ?? ""))) continue;
-                body.Append("[SEGMENT ").Append((i + 1).ToString("D4")).AppendLine("]");
-                if (!targetOnly) body.Append("Source: ").AppendLine(source ?? "");
-                body.Append(targetOnly ? "" : "Target: ").AppendLine(target);
-                body.AppendLine();
-            }
-            if (body.Length == 0) return null;
+            if (!ReviewDocument.AppendSegments(body, documentSegments, targetOnly, translatedOnly: true)) return null;
 
             var sb = new StringBuilder(body.Length + 512);
             sb.AppendLine("# DOCUMENT CONTENT");
             sb.AppendLine(targetOnly
                 ? "The translation of the whole document, without the source, for reference: use it to make the change consistently."
                 : "The whole document, source and translation, for reference: use it to make the change consistently.");
-            sb.AppendLine("Only the segments in the batch are revised. Untranslated segments are left out.");
+            sb.AppendLine("Only the segments in the batch are revised. Untranslated segments are left out. "
+                + "The numbers are the ones the batch's [SEGMENT XXXX] headers carry.");
             sb.AppendLine();
             sb.Append(body);
             return sb.ToString();
@@ -157,14 +173,16 @@ namespace Supervertaler.Trados.Core
         /// <paramref name="file"/> names the file in a document of several files
         /// (a request never spans two), null otherwise.
         /// </summary>
-        public static string BuildBatchUserPrompt(List<(int number, string source, string target)> segments,
-            bool targetOnly, string file, IList<string> origins = null, string memoryBlock = null)
+        public static string BuildBatchUserPrompt(List<(string number, string source, string target)> segments,
+            bool targetOnly, string file, IList<string> origins = null, string memoryBlock = null,
+            bool wholeDocument = false)
         {
             var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300) + (memoryBlock?.Length ?? 0));
             AppendMemoryBlock(sb, memoryBlock);
             sb.AppendLine("**SEGMENTS TO REVISE (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
+            AppendWholeDocumentLine(sb, wholeDocument);
             if (!string.IsNullOrEmpty(file))
             {
                 sb.AppendLine("All of these segments are in the file \"" + file + "\", numbered as in that file. "
@@ -174,7 +192,7 @@ namespace Supervertaler.Trados.Core
             for (int i = 0; i < segments.Count; i++)
             {
                 var seg = segments[i];
-                AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + "]", OriginAt(origins, i),
+                AppendSegment(sb, "[SEGMENT " + ReviewNumber.Header(seg.number) + "]", OriginAt(origins, i),
                     seg.source, seg.target, targetOnly);
             }
             sb.Append("**YOUR ANSWER (one per segment):**");
@@ -191,8 +209,9 @@ namespace Supervertaler.Trados.Core
         /// <see cref="ParseBatchResponse"/> reads the file back.
         /// </summary>
         public static string BuildMultiFileUserPrompt(
-            List<(int number, int file, string source, string target)> segments,
-            bool targetOnly, IList<string> files, IList<string> origins = null, string memoryBlock = null)
+            List<(string number, int file, string source, string target)> segments,
+            bool targetOnly, IList<string> files, IList<string> origins = null, string memoryBlock = null,
+            bool wholeDocument = false)
         {
             var sb = new StringBuilder(segments.Count * (targetOnly ? 160 : 310) + 512 + (memoryBlock?.Length ?? 0));
             AppendMemoryBlock(sb, memoryBlock);
@@ -206,10 +225,11 @@ namespace Supervertaler.Trados.Core
             for (int k = 0; k < files.Count; k++)
                 sb.AppendLine("  File " + (k + 1) + ": " + files[k]);
             sb.AppendLine();
+            AppendWholeDocumentLine(sb, wholeDocument);
             for (int i = 0; i < segments.Count; i++)
             {
                 var seg = segments[i];
-                AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + ", FILE " + seg.file + "]",
+                AppendSegment(sb, "[SEGMENT " + ReviewNumber.Header(seg.number) + ", FILE " + seg.file + "]",
                     OriginAt(origins, i), seg.source, seg.target, targetOnly);
             }
             sb.Append("**YOUR ANSWER (one per segment):**");
@@ -230,6 +250,18 @@ namespace Supervertaler.Trados.Core
             if (!string.IsNullOrWhiteSpace(origin)) sb.Append(OriginPrefix).AppendLine(origin);
             if (!targetOnly) sb.Append("Source: ").AppendLine(source);
             sb.Append("Target: ").AppendLine(target);
+            sb.AppendLine();
+        }
+
+        /// <summary>
+        /// Item 5 of 214: a request that holds every segment # DOCUMENT CONTENT
+        /// would list is sent without that block (<see cref="ReviewDocument.RequestHoldsWholeDocument"/>),
+        /// and says so here instead, once, above its segments.
+        /// </summary>
+        internal static void AppendWholeDocumentLine(StringBuilder sb, bool wholeDocument)
+        {
+            if (!wholeDocument) return;
+            sb.AppendLine(ReviewDocument.WholeDocumentLine);
             sb.AppendLine();
         }
 
@@ -351,7 +383,9 @@ namespace Supervertaler.Trados.Core
         /// <summary>One answer read from a reply.</summary>
         public sealed class Answer
         {
-            public int Number;
+            /// <summary>The segment's number as the header gave it, as a key
+            /// (<see cref="ReviewNumber.Key"/>): "12", "331a".</summary>
+            public string Number;
             /// <summary>The file the header named ([SEGMENT 0012, FILE 2]), or 0
             /// when it named none.</summary>
             public int File;
@@ -365,10 +399,10 @@ namespace Supervertaler.Trados.Core
         }
 
         private static readonly Regex Header = new Regex(
-            @"^\s*\**\s*\[SEGMENT\s+(\d+)(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*[:\-–]?\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\b\**\s*$",
+            @"^\s*\**\s*\[SEGMENT\s+(" + ReviewNumber.Pattern + @")(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*[:\-–]?\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\b\**\s*$",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex HeaderOnly = new Regex(
-            @"^\s*\**\s*\[SEGMENT\s+(\d+)(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+            @"^\s*\**\s*\[SEGMENT\s+(" + ReviewNumber.Pattern + @")(?:\s*,\s*FILE\s+(\d+))?\]\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex VerdictOnly = new Regex(
             @"^\s*\**\s*(UNCHANGED|NO\s+CHANGE|OK|REVISED|CHANGED)\s*\**\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly Regex ChangeLine = new Regex(@"^\s*\**Change\**\s*:\**\s*(.*)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -450,7 +484,8 @@ namespace Supervertaler.Trados.Core
                 if (number != null)
                 {
                     Flush();
-                    if (!int.TryParse(number, out var n)) continue;
+                    var n = ReviewNumber.Key(number);
+                    if (n.Length == 0) continue;
                     int f = 0;
                     if (fileNo.Length > 0 && !int.TryParse(fileNo, out f)) continue;
                     var word = Regex.Replace(verdict.ToUpperInvariant(), @"\s+", " ");

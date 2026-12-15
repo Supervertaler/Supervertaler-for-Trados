@@ -67,7 +67,7 @@ namespace Supervertaler.Trados.Core
             int batchSize,
             CancellationToken cancellationToken,
             string customPromptContent = null,
-            List<(string source, string target)> documentSegments = null,
+            IList<ReviewDocumentSegment> documentSegments = null,
             string kbContext = null,
             bool targetOnly = false,
             string requestLead = null,
@@ -95,13 +95,23 @@ namespace Supervertaler.Trados.Core
             // and the memory bank, which the translation is checked against.
             var includeDoc = aiSettings?.IncludeDocumentContext != false;
             var includeTermMeta = aiSettings?.IncludeTermMetadata != false;
+
+            if (batchSize <= 0) batchSize = 20;
+
+            // Split into batches: never two files, never one number twice.
+            var batches = Batches(segments, batchSize);
+            int totalBatches = batches.Count;
+
+            // One request that holds the whole document needs no copy of it
+            // (DocumentFor): it says so in one line instead.
+            var document = DocumentFor(segments, includeDoc ? documentSegments : null, totalBatches, revise, targetOnly,
+                out var wholeDocument);
             var systemPrompt = revise
                 ? RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms, customPromptContent,
-                    includeDoc ? documentSegments : null, includeTermMeta, kbContext, targetOnly)
+                    document, includeTermMeta, kbContext, targetOnly)
                 : ProofreadingPrompt.BuildSystemPrompt(
                     sourceLang, targetLang, termbaseTerms, customPromptContent,
-                    includeDoc ? documentSegments : null,
-                    includeTermMeta, kbContext, targetOnly);
+                    document, includeTermMeta, kbContext, targetOnly);
 
             // Resolve provider settings
             var provider = aiSettings.SelectedProvider ?? LlmModels.ProviderOpenAi;
@@ -137,12 +147,6 @@ namespace Supervertaler.Trados.Core
             var modelInfo = LlmModels.FindModel(model);
             int maxTokens = modelInfo?.DefaultMaxTokens ?? 16384;
 
-            if (batchSize <= 0) batchSize = 20;
-
-            // Split into batches: never two files, never one number twice.
-            var batches = Batches(segments, batchSize);
-            int totalBatches = batches.Count;
-
             RaiseProgress(0, segments.Count, revise ? "Starting Revise..." : "Starting proofreading...", false, TimeSpan.Zero);
 
             using (var client = send != null ? null : new LlmClient(provider, model, apiKey, baseUrl, maxTokens,
@@ -167,7 +171,7 @@ namespace Supervertaler.Trados.Core
                         var batchSw = Stopwatch.StartNew();
 
                         var userPrompt = BatchTranslator.WithLead(requestLead,
-                            UserPromptFor(segments, startIdx, endIdx, targetOnly, revise));
+                            UserPromptFor(segments, startIdx, endIdx, targetOnly, revise, wholeDocument));
 
                         // Call LLM. enablePromptCaching: the system prompt (instructions + termbase +
                         // memory bank + bilingual document context) is byte-stable across all batches
@@ -202,8 +206,8 @@ namespace Supervertaler.Trados.Core
                         var parsed = ProofreadingPrompt.ParseBatchResponse(
                             response, startIdx + 1, batchCount);
 
-                        // Map parsed results back to segments by absolute number
-                        var resultMap = new Dictionary<int, (bool isOk, string issue, string suggestion, string evidence, string corrected)>();
+                        // Map parsed results back to segments by Studio's number (ReviewNumber)
+                        var resultMap = new Dictionary<string, (bool isOk, string issue, string suggestion, string evidence, string corrected)>(StringComparer.Ordinal);
                         foreach (var p in parsed)
                             resultMap[p.segmentNumber] = (p.isOk, p.issueDescription, p.suggestion, p.evidence, p.corrected);
 
@@ -214,27 +218,9 @@ namespace Supervertaler.Trados.Core
 
                         for (int i = startIdx; i < endIdx; i++)
                         {
-                            int number = segments[i].Index + 1; // absolute document position, matches prompt
-
-                            // Extract paragraph unit ID and segment ID from ref array
-                            string puId = null, segId = null;
-                            if (segments[i].SegmentPairRef is string[] refArr && refArr.Length >= 2)
-                            {
-                                puId = refArr[0];
-                                segId = refArr[1];
-                            }
-
-                            var proofResult = new ProofreadingIssue
-                            {
-                                SegmentIndex = segments[i].Index,
-                                SegmentNumber = segments[i].Index + 1, // actual document segment number
-                                FileName = segments[i].File,
-                                SourceText = segments[i].SourceText,
-                                TargetText = segments[i].ExistingTarget,
-                                SegmentPairRef = segments[i].SegmentPairRef,
-                                ParagraphUnitId = puId,
-                                SegmentId = segId
-                            };
+                            // The number the request's header gave it: Studio's (ReviewNumber).
+                            var number = ReviewNumber.Key(ReviewNumber.Of(segments[i]));
+                            var proofResult = IssueFor(segments[i]);
 
                             bool noVerdict = false;
                             if (resultMap.TryGetValue(number, out var result))
@@ -344,16 +330,18 @@ namespace Supervertaler.Trados.Core
         /// The user prompt for the batch of <paramref name="segments"/> from
         /// <paramref name="startIdx"/> up to <paramref name="endIdx"/>. Internal so
         /// Preview prompt builds it through the same function the run does.
-        /// Segments carry their absolute document numbers (Index + 1), so the model
-        /// can cite them against the same numbers in # DOCUMENT CONTENT, and their
+        /// Segments carry the numbers Studio shows (<see cref="ReviewNumber"/>), so the
+        /// model can cite them against the same numbers in # DOCUMENT CONTENT, and their
         /// tags as placeholders, the target's numbered as the source's
         /// (<see cref="SegmentTagHandler.ToProofreadText"/>), so a Corrected line
         /// comes back with them. <paramref name="targetOnly"/> leaves the
         /// source out (<see cref="ProofreadingPrompt.BuildTargetOnlySystemPrompt"/>).
         /// </summary>
         internal static string UserPromptFor(IList<BatchSegment> segments, int startIdx, int endIdx,
-            bool targetOnly = false, bool revise = false)
+            bool targetOnly = false, bool revise = false, bool wholeDocument = false)
         {
+            // wholeDocument: the request holds the whole document and the system
+            // prompt has no # DOCUMENT CONTENT (DocumentFor); it says so, once.
             // Clipboard Mode's one request can span the files of a merged
             // document: then every header names its file (RequestFiles).
             var files = RequestFiles(segments, startIdx, endIdx);
@@ -367,18 +355,18 @@ namespace Supervertaler.Trados.Core
 
             if (multi)
             {
-                var multiSegs = new List<(int number, int file, string source, string target)>(endIdx - startIdx);
+                var multiSegs = new List<(string number, int file, string source, string target)>(endIdx - startIdx);
                 for (int i = startIdx; i < endIdx; i++)
-                    multiSegs.Add((segments[i].Index + 1, FileNumber(files, segments[i].File),
+                    multiSegs.Add((ReviewNumber.Of(segments[i]), FileNumber(files, segments[i].File),
                         segments[i].SourceText, segments[i].ExistingTarget));
-                return RevisePrompt.BuildMultiFileUserPrompt(multiSegs, targetOnly, files, origins, memoryBlock);
+                return RevisePrompt.BuildMultiFileUserPrompt(multiSegs, targetOnly, files, origins, memoryBlock, wholeDocument);
             }
 
-            var promptSegments = new List<(int number, string source, string target)>(endIdx - startIdx);
+            var promptSegments = new List<(string number, string source, string target)>(endIdx - startIdx);
             for (int i = startIdx; i < endIdx; i++)
             {
                 promptSegments.Add((
-                    number: segments[i].Index + 1, // the number Studio shows; per file in a merged document
+                    number: ReviewNumber.Of(segments[i]), // the number Studio shows; per file in a merged document
                     source: segments[i].SourceText,
                     target: segments[i].ExistingTarget
                 ));
@@ -386,8 +374,8 @@ namespace Supervertaler.Trados.Core
             // A batch holds one file (Batches), so it can say which.
             var file = endIdx > startIdx ? segments[startIdx].File : null;
             return revise
-                ? RevisePrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock)
-                : ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock);
+                ? RevisePrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock, wholeDocument)
+                : ProofreadingPrompt.BuildBatchUserPrompt(promptSegments, targetOnly, file, origins, memoryBlock, wholeDocument);
         }
 
         /// <summary>
@@ -411,7 +399,7 @@ namespace Supervertaler.Trados.Core
                     continue;
                 memory.Add(new RevisePrompt.MemoryEntry
                 {
-                    Label = "Segment " + (seg.Index + 1).ToString("D4")
+                    Label = "Segment " + ReviewNumber.Header(ReviewNumber.Of(seg))
                         + (files != null ? ", file " + FileNumber(files, seg.File) : ""),
                     Source = seg.SourceText,
                     Target = seg.ExistingTarget,
@@ -443,7 +431,7 @@ namespace Supervertaler.Trados.Core
             // In a one-file request a file, if named, must be file 1.
             var files = RequestFiles(segments, startIdx, endIdx);
             bool multi = files.Count > 1;
-            var answers = new Dictionary<long, RevisePrompt.Answer>();
+            var answers = new Dictionary<string, RevisePrompt.Answer>(StringComparer.Ordinal);
             foreach (var a in RevisePrompt.ParseBatchResponse(response))
             {
                 if (multi ? (a.File < 1 || a.File > files.Count) : a.File > 1) continue;
@@ -454,7 +442,7 @@ namespace Supervertaler.Trados.Core
             for (int i = startIdx; i < endIdx; i++)
             {
                 var seg = segments[i];
-                var key = AnswerKey(multi ? FileNumber(files, seg.File) : 0, seg.Index + 1);
+                var key = AnswerKey(multi ? FileNumber(files, seg.File) : 0, ReviewNumber.Key(ReviewNumber.Of(seg)));
                 if (!answers.TryGetValue(key, out var answer)
                     || (answer.Revised && string.IsNullOrWhiteSpace(answer.Text)))
                 {
@@ -482,7 +470,7 @@ namespace Supervertaler.Trados.Core
             return (ok, revised, unread);
         }
 
-        private static long AnswerKey(int file, int number) => ((long)file << 32) | (uint)number;
+        private static string AnswerKey(int file, string number) => file + "|" + number;
 
         /// <summary>The files the segments from <paramref name="startIdx"/> up to
         /// <paramref name="endIdx"/> belong to, in order of first appearance -
@@ -524,10 +512,12 @@ namespace Supervertaler.Trados.Core
                 puId = refArr[0];
                 segId = refArr[1];
             }
+            var number = ReviewNumber.Of(seg);
             return new ProofreadingIssue
             {
                 SegmentIndex = seg.Index,
-                SegmentNumber = seg.Index + 1,
+                SegmentNumber = ReviewNumber.Numeric(number),
+                Number = number,   // as Studio shows it: "331 a" for a split segment
                 FileName = seg.File,
                 SourceText = seg.SourceText,
                 TargetText = seg.ExistingTarget,
@@ -555,21 +545,41 @@ namespace Supervertaler.Trados.Core
             if (batchSize <= 0) batchSize = 20;
 
             int start = 0;
-            var numbers = new HashSet<int>();
+            var numbers = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < segments.Count; i++)
             {
+                var number = ReviewNumber.Key(ReviewNumber.Of(segments[i]));
                 if (i > start && (i - start >= batchSize
                         || !string.Equals(segments[i].File, segments[start].File, StringComparison.OrdinalIgnoreCase)
-                        || numbers.Contains(segments[i].Index)))
+                        || numbers.Contains(number)))
                 {
                     batches.Add((start, i));
                     start = i;
                     numbers.Clear();
                 }
-                numbers.Add(segments[i].Index);
+                numbers.Add(number);
             }
             batches.Add((start, segments.Count));
             return batches;
+        }
+
+        /// <summary>
+        /// The document a run's system prompt carries: <paramref name="document"/>,
+        /// or null when the run is one request (<paramref name="requests"/>) that
+        /// holds every segment the block would list - Clipboard Mode, or a short
+        /// document through the API - since it would only repeat the request.
+        /// <paramref name="wholeDocument"/> then says so, for the request's one
+        /// line (<see cref="ReviewDocument.WholeDocumentLine"/>). A run of
+        /// several requests keeps the block: each request holds a part.
+        /// Internal so Preview prompt and Clipboard Mode decide it the same way.
+        /// </summary>
+        internal static IList<ReviewDocumentSegment> DocumentFor(IList<BatchSegment> segments,
+            IList<ReviewDocumentSegment> document, int requests, bool revise, bool targetOnly, out bool wholeDocument)
+        {
+            // Revise and the translation-only check list translated segments only.
+            wholeDocument = requests == 1
+                && ReviewDocument.RequestHoldsWholeDocument(segments, document, translatedOnly: revise || targetOnly);
+            return wholeDocument ? null : document;
         }
 
         private void RaiseProgress(int current, int total, string message,

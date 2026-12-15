@@ -97,6 +97,8 @@ namespace Supervertaler.Trados.Controls
 
         // State
         private bool _isRunning;
+        // Clipboard Mode's TM search before a copy (214): the Copy button is its Stop.
+        private bool _clipboardSearching;
         private string _currentProvider;
         private string _currentModel;
 
@@ -725,8 +727,7 @@ namespace Supervertaler.Trados.Controls
                 Font = bodyFont,
                 Visible = false
             };
-            _btnCopyToClipboard.Click += (s, ev) =>
-                CopyToClipboardRequested?.Invoke(this, EventArgs.Empty);
+            _btnCopyToClipboard.Click += (s, ev) => OnCopyClick();
 
             _btnPasteFromClipboard = new Button
             {
@@ -1183,6 +1184,34 @@ namespace Supervertaler.Trados.Controls
         }
 
         // ─── Event Handlers ──────────────────────────────────────
+
+        /// <summary>
+        /// Copy to Clipboard, or Stop while the TM search before a copy runs: in
+        /// Clipboard Mode the Copy button stands where ▶ Translate does, so it is
+        /// where the translator stops work, as ■ Stop is for a run.
+        /// </summary>
+        private void OnCopyClick()
+        {
+            if (_clipboardSearching)
+                StopRequested?.Invoke(this, EventArgs.Empty);
+            else
+                CopyToClipboardRequested?.Invoke(this, EventArgs.Empty);
+        }
+
+        /// <summary>
+        /// 214: while Clipboard Mode searches the translation memories before a
+        /// copy (or a preview), the Copy button reads "■ Stop TM search" and
+        /// raises <see cref="StopRequested"/>; the panel is otherwise locked as
+        /// for a run (<see cref="SetRunning"/>, which the caller sets first).
+        /// UI thread.
+        /// </summary>
+        public void SetClipboardSearching(bool searching)
+        {
+            _clipboardSearching = searching;
+            if (_btnCopyToClipboard == null) return;
+            _btnCopyToClipboard.Text = searching ? "\u25A0  Stop TM search" : "\uD83D\uDCCB  Copy to Clipboard";
+            _btnCopyToClipboard.Enabled = searching || !_isRunning;
+        }
 
         private void OnActionClick(object sender, EventArgs e)
         {

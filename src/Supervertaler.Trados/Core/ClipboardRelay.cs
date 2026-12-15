@@ -162,12 +162,16 @@ namespace Supervertaler.Trados.Core
             string customPromptContent = null,
             List<TermEntry> termbaseTerms = null,
             string customSystemPrompt = null,
-            List<(string source, string target)> documentSegments = null,
+            IList<ReviewDocumentSegment> documentSegments = null,
             bool includeTermMetadata = true,
             bool targetOnly = false,
             string kbContext = null)
         {
             var sb = new StringBuilder(segments.Count * 400 + 4096);
+
+            // One request: when it holds the whole document, the document is not
+            // sent a second time (BatchProofreader.DocumentFor).
+            documentSegments = BatchProofreader.DocumentFor(segments, documentSegments, 1, false, targetOnly, out var wholeDocument);
 
             // Build system prompt using proofreading base. Document context is
             // bilingual (source + target) and untruncated — matches the API path so
@@ -198,13 +202,14 @@ namespace Supervertaler.Trados.Core
             //     ([SEGMENT NNNN] / Issue: / Evidence: / Suggestion:), so a
             //     second spec here just told the model something different, and
             //     a model obeying the last thing it read dropped Evidence:.
-            // Both are gone: the numbering comes from seg.Index (which counts
-            // every document segment, filtered or not) and the format is defined
-            // exactly once, in the system prompt.
+            // Both are gone: the numbering is Studio's (ReviewNumber, from 214:
+            // seg.Index before, which drifted from # DOCUMENT CONTENT after a
+            // merge or a split) and the format is defined exactly once, in the
+            // system prompt.
             sb.AppendLine("Review the translated segments below.");
             sb.AppendLine();
-            sb.AppendLine("Segment numbers are document-absolute and are NOT contiguous: segments with no");
-            sb.AppendLine("translatable content are omitted from this batch but still occupy their number.");
+            sb.AppendLine("Segment numbers are the ones the CAT tool shows, and need not be contiguous: segments with");
+            sb.AppendLine("no translatable content are omitted from this batch but still occupy their number.");
             sb.AppendLine("Answer in the format of the OUTPUT CONTRACT above, and cite these same numbers in Evidence lines.");
             sb.AppendLine();
 
@@ -220,9 +225,10 @@ namespace Supervertaler.Trados.Core
             sb.AppendLine("**SEGMENTS TO REVIEW (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
+            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument);
 
             foreach (var seg in segments)
-                RevisePrompt.AppendSegment(sb, "[SEGMENT " + (seg.Index + 1).ToString("D4") + "]", seg.Origin,
+                RevisePrompt.AppendSegment(sb, "[SEGMENT " + ReviewNumber.Header(ReviewNumber.Of(seg)) + "]", seg.Origin,
                     seg.SourceText, seg.ExistingTarget ?? "", targetOnly);
 
             sb.Append("**YOUR REVIEW (one verdict per segment):**");
@@ -240,16 +246,19 @@ namespace Supervertaler.Trados.Core
         public static string FormatForRevise(
             List<BatchSegment> segments, string sourceLang, string targetLang,
             string customPromptContent, List<TermEntry> termbaseTerms,
-            List<(string source, string target)> documentSegments,
+            IList<ReviewDocumentSegment> documentSegments,
             bool includeTermMetadata, bool targetOnly, string kbContext = null)
         {
             var sb = new StringBuilder(segments.Count * 400 + 4096);
+            // One request: when it holds the whole document, the document is not
+            // sent a second time (BatchProofreader.DocumentFor).
+            documentSegments = BatchProofreader.DocumentFor(segments, documentSegments, 1, true, targetOnly, out var wholeDocument);
             sb.AppendLine(RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms, customPromptContent,
                 documentSegments, includeTermMetadata, kbContext, targetOnly));
             sb.AppendLine();
             sb.AppendLine("---");
             sb.AppendLine();
-            sb.Append(BatchProofreader.UserPromptFor(segments, 0, segments.Count, targetOnly, revise: true));
+            sb.Append(BatchProofreader.UserPromptFor(segments, 0, segments.Count, targetOnly, revise: true, wholeDocument: wholeDocument));
             return sb.ToString().TrimEnd();
         }
 

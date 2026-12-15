@@ -30,7 +30,7 @@ namespace Supervertaler.Trados.Core
         /// source side of <paramref name="documentSegments"/> are then not sent.</param>
         public static string BuildSystemPrompt(string sourceLang, string targetLang,
             List<TermEntry> terms = null, string customPromptContent = null,
-            List<(string source, string target)> documentSegments = null,
+            IList<ReviewDocumentSegment> documentSegments = null,
             bool includeTermMetadata = true,
             string kbContext = null,
             bool targetOnly = false)
@@ -82,9 +82,9 @@ namespace Supervertaler.Trados.Core
             // point the bank says nothing about is not an error on the bank's
             // account: without that, a model reads a silent bank as a rule broken.
             if (hasBank)
-                sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against it as you do against the termbase: a translation that departs from a rule, term decision or style instruction there is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where the memory bank says nothing about a point, it gives no grounds for an issue.");
+                sb.AppendLine("- The " + bankHeading + " section below holds " + RevisePrompt.WhatTheBankHolds(bankHeading) + " for this work. Check every translation against it as you do against the termbase: a translation that departs from a rule, term decision or style instruction there is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where " + RevisePrompt.BankSaysNothing(bankHeading) + " about a point, it gives no grounds for an issue.");
 
-            sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT \u2013 NOT to within-batch positions.");
+            sb.AppendLine(NumbersRule(documentSegments != null && documentSegments.Count > 0));
             sb.AppendLine(RevisePrompt.OriginRule);
 
             // The batch carries each segment's inline tags (BatchProofreader,
@@ -138,19 +138,12 @@ namespace Supervertaler.Trados.Core
                 sb.AppendLine("flagging an issue. Do not raise a consistency concern you have not confirmed against");
                 sb.AppendLine("this document.");
                 sb.AppendLine();
-                sb.AppendLine("Segment numbers below are document-absolute and match the [SEGMENT XXXX] numbers in");
-                sb.AppendLine("the batch you are reviewing. An empty Target line means that segment has not yet");
-                sb.AppendLine("been translated.");
+                sb.AppendLine("Segment numbers below are the ones the CAT tool shows, and match the [SEGMENT XXXX]");
+                sb.AppendLine("numbers in the batch you are reviewing. An empty Target line means that segment has not");
+                sb.AppendLine("yet been translated.");
                 sb.AppendLine();
 
-                for (int i = 0; i < documentSegments.Count; i++)
-                {
-                    var pair = documentSegments[i];
-                    sb.Append("[SEGMENT ").Append((i + 1).ToString("D4")).AppendLine("]");
-                    sb.Append("Source: ").AppendLine(pair.source ?? "");
-                    sb.Append("Target: ").AppendLine(pair.target ?? "");
-                    sb.AppendLine();
-                }
+                ReviewDocument.AppendSegments(sb, documentSegments, targetOnly: false, translatedOnly: false);
             }
 
             // Last, after the custom prompt and the document, as on the translation
@@ -246,7 +239,7 @@ namespace Supervertaler.Trados.Core
         /// for Apply's checks; it is only never sent.</para>
         /// </summary>
         internal static string BuildTargetOnlySystemPrompt(string sourceLang, string targetLang,
-            string customPromptContent, List<(string source, string target)> documentSegments,
+            string customPromptContent, IList<ReviewDocumentSegment> documentSegments,
             string kbContext)
         {
             var hasBank = !string.IsNullOrWhiteSpace(kbContext);
@@ -289,9 +282,9 @@ namespace Supervertaler.Trados.Core
             // what needs the source: most term decisions say which target word
             // renders which source word.
             if (hasBank)
-                sb.AppendLine("- The " + bankHeading + " section below holds the client's decisions and the translator's standing rules for this work. Check every translation against its language and style rules, and against any term decision you can judge from the translation alone, such as a word it says never to use in any context. A translation that departs from such a rule is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where a rule depends on what the source says, or the memory bank says nothing about a point, it gives no grounds for an issue.");
+                sb.AppendLine("- The " + bankHeading + " section below holds " + RevisePrompt.WhatTheBankHolds(bankHeading) + " for this work. Check every translation against its language and style rules, and against any term decision you can judge from the translation alone, such as a word it says never to use in any context. A translation that departs from such a rule is an ISSUE even where it would otherwise pass as a matter of style. Name the rule it breaks in the Issue line. Where a rule depends on what the source says, or " + RevisePrompt.BankSaysNothing(bankHeading) + " about a point, it gives no grounds for an issue.");
 
-            sb.AppendLine("- Segment numbers in your verdicts and any Evidence citations refer to the document-absolute numbers shown in [SEGMENT XXXX] headers and in # DOCUMENT CONTENT – NOT to within-batch positions.");
+            sb.AppendLine(NumbersRule(documentSegments != null && documentSegments.Count > 0));
             sb.AppendLine(RevisePrompt.OriginRule);
 
             // The target's tags are numbered as the source's (ToProofreadText), so
@@ -318,15 +311,7 @@ namespace Supervertaler.Trados.Core
             // The target side only, and only the segments that have one: an
             // untranslated segment would be its number and nothing else.
             var translated = new StringBuilder();
-            for (int i = 0; documentSegments != null && i < documentSegments.Count; i++)
-            {
-                var target = documentSegments[i].target;
-                if (string.IsNullOrWhiteSpace(SegmentTagHandler.StripTagPlaceholders(target ?? "")))
-                    continue;
-                translated.Append("[SEGMENT ").Append((i + 1).ToString("D4")).AppendLine("]");
-                translated.AppendLine(target);
-                translated.AppendLine();
-            }
+            ReviewDocument.AppendSegments(translated, documentSegments, targetOnly: true, translatedOnly: true);
             if (translated.Length > 0)
             {
                 sb.AppendLine();
@@ -337,8 +322,8 @@ namespace Supervertaler.Trados.Core
                 sb.AppendLine("way elsewhere, and to cite segments in Evidence lines. Do not raise a consistency");
                 sb.AppendLine("concern you have not confirmed against this document.");
                 sb.AppendLine();
-                sb.AppendLine("Segment numbers below are document-absolute and match the [SEGMENT XXXX] numbers in");
-                sb.AppendLine("the batch you are reviewing. Segments not yet translated are left out.");
+                sb.AppendLine("Segment numbers below are the ones the CAT tool shows, and match the [SEGMENT XXXX]");
+                sb.AppendLine("numbers in the batch you are reviewing. Segments not yet translated are left out.");
                 sb.AppendLine();
                 sb.Append(translated);
             }
@@ -349,6 +334,13 @@ namespace Supervertaler.Trados.Core
 
             return sb.ToString().TrimEnd();
         }
+
+        /// <summary>The rule on which numbers a verdict cites: the ones in the
+        /// headers, and in # DOCUMENT CONTENT only when the request has one.</summary>
+        private static string NumbersRule(bool hasDocument) =>
+            "- Segment numbers in your verdicts and any Evidence citations refer to the numbers shown in the [SEGMENT XXXX] headers"
+            + (hasDocument ? " and in # DOCUMENT CONTENT" : "")
+            + ", which are the numbers the CAT tool shows \u2013 NOT to within-batch positions.";
 
         /// <summary>
         /// Appends language-specific quality checks based on the target language.
@@ -395,8 +387,9 @@ namespace Supervertaler.Trados.Core
         /// several files: they are numbered as Studio numbers that file, which is
         /// also how # DOCUMENT CONTENT numbers it under the file's heading. Null
         /// for a one-file document, whose request reads exactly as before.</param>
-        public static string BuildBatchUserPrompt(List<(int number, string source, string target)> segments,
-            bool targetOnly = false, string file = null, IList<string> origins = null, string memoryBlock = null)
+        public static string BuildBatchUserPrompt(List<(string number, string source, string target)> segments,
+            bool targetOnly = false, string file = null, IList<string> origins = null, string memoryBlock = null,
+            bool wholeDocument = false)
         {
             var sb = new StringBuilder(segments.Count * (targetOnly ? 150 : 300) + (memoryBlock?.Length ?? 0));
 
@@ -417,11 +410,12 @@ namespace Supervertaler.Trados.Core
                     + "Answer for each with its number as given here.");
                 sb.AppendLine();
             }
+            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument);
 
             for (int i = 0; i < segments.Count; i++)
             {
                 var seg = segments[i];
-                RevisePrompt.AppendSegment(sb, "[SEGMENT " + seg.number.ToString("D4") + "]",
+                RevisePrompt.AppendSegment(sb, "[SEGMENT " + ReviewNumber.Header(seg.number) + "]",
                     origins != null && i < origins.Count ? origins[i] : null, seg.source, seg.target, targetOnly);
             }
 
@@ -440,10 +434,10 @@ namespace Supervertaler.Trados.Core
         /// <returns>List of parsed results. <c>corrected</c> is the Corrected
         /// line as written (several lines joined with LF), or null; it is read
         /// only on an ISSUE verdict.</returns>
-        public static List<(int segmentNumber, bool isOk, string issueDescription, string suggestion, string evidence, string corrected)>
+        public static List<(string segmentNumber, bool isOk, string issueDescription, string suggestion, string evidence, string corrected)>
             ParseBatchResponse(string response, int batchStartNumber, int batchSize)
         {
-            var results = new List<(int, bool, string, string, string, string)>();
+            var results = new List<(string, bool, string, string, string, string)>();
             if (string.IsNullOrWhiteSpace(response))
                 return results;
 
@@ -451,7 +445,7 @@ namespace Supervertaler.Trados.Core
 
             // Pattern to match segment header: [SEGMENT 0001] OK/ISSUE
             var segmentPattern = new Regex(
-                @"^\s*\[SEGMENT\s+(\d+)\]\s*(OK|ISSUE|PASS|WARNING|FAIL|\u2713|\u2717|\u26A0)",
+                @"^\s*\[SEGMENT\s+(" + ReviewNumber.Pattern + @")\]\s*(OK|ISSUE|PASS|WARNING|FAIL|\u2713|\u2717|\u26A0)",
                 RegexOptions.IgnoreCase);
             // Pattern to match Issue: line
             var issuePattern = new Regex(@"^\s*Issue\s*:\s*(.+)", RegexOptions.IgnoreCase);
@@ -468,10 +462,11 @@ namespace Supervertaler.Trados.Core
             // of the segments it was given, and not one verdict was read: every
             // segment counted as OK, and the three issues it had found never reached
             // the Reports tab.
-            var headerOnlyPattern = new Regex(@"^\s*\[SEGMENT\s+(\d+)\]\s*$", RegexOptions.IgnoreCase);
+            var headerOnlyPattern = new Regex(@"^\s*\[SEGMENT\s+(" + ReviewNumber.Pattern + @")\]\s*$", RegexOptions.IgnoreCase);
             var verdictOnlyPattern = new Regex(@"^\s*(OK|ISSUE|PASS|WARNING|FAIL|✓|✗|⚠)\s*$", RegexOptions.IgnoreCase);
 
-            int currentNumber = -1;
+            // The segment's number as a key (ReviewNumber.Key): "12", "331a".
+            string currentNumber = null;
             bool currentIsOk = true;
             string currentIssue = null;
             string currentSuggestion = null;
@@ -496,7 +491,7 @@ namespace Supervertaler.Trados.Core
 
             void Flush()
             {
-                if (currentNumber >= 0)
+                if (currentNumber != null)
                     results.Add((currentNumber, currentIsOk, currentIssue, currentSuggestion, currentEvidence,
                         currentIsOk ? null : Corrected()));
             }
@@ -536,7 +531,7 @@ namespace Supervertaler.Trados.Core
                             // verdict before it, whose Corrected line would otherwise
                             // take it in as a line of the translation.
                             Flush();
-                            currentNumber = -1;
+                            currentNumber = null;
                             corrected = null;
                             correctedOpen = false;
                             continue;
@@ -549,7 +544,7 @@ namespace Supervertaler.Trados.Core
                     // Flush previous segment if any
                     Flush();
 
-                    currentNumber = int.Parse(headerNumber);
+                    currentNumber = ReviewNumber.Key(headerNumber);
                     var verdict = headerVerdict.Trim().ToUpperInvariant();
 
                     currentIsOk = verdict == "OK" || verdict == "PASS" || verdict == "\u2713";
@@ -559,7 +554,7 @@ namespace Supervertaler.Trados.Core
                     corrected = null;
                     correctedOpen = false;
                 }
-                else if (currentNumber >= 0)
+                else if (currentNumber != null)
                 {
                     // A segment's Origin line, copied from the request: not the verdict's.
                     if (SegmentOriginLabel.IsLabelLine(line)) continue;

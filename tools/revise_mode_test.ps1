@@ -148,7 +148,7 @@ public static class ReviseModeTest {
             "[SEGMENT 0005] CHANGED\r\nRevised: Tu as cinq.\r\n" +
             "That is all.");
         Check(a.Count == 5, "five answers read (" + a.Count + ")");
-        Func<int, RevisePrompt.Answer> A = n => a.FirstOrDefault(x => x.Number == n);
+        Func<int, RevisePrompt.Answer> A = n => a.FirstOrDefault(x => x.Number == n.ToString());
         Check(A(1) != null && !A(1).Revised, "plain UNCHANGED");
         Check(A(2) != null && A(2).Revised && A(2).Text == "Tu as le segment 2." && A(2).Change == "vous to tu", "bold header, CR LF, Change and Revised read");
         Check(A(3) != null && A(3).Revised && A(3).Text == "Ligne un\nligne deux", "verdict on the next line; a Revised text over two lines keeps its line break");
@@ -303,6 +303,109 @@ public static class ReviseModeTest {
         Check(!(bool)already.Invoke(null, new object[] { new[] { "AI proofreader (Model X): spelling" }, text, true }), "a proofreader's comment does not stop a revision's");
         Check((bool)already.Invoke(null, new object[] { new[] { "AI revision: something else" }, text, true }), "a revision comment already there does");
 
+        // ── L  214: Studio's numbers, document content, the bank rule's wording, Stop TM search
+        Console.WriteLine("L  214: numbers, document content, wording, Stop TM search");
+        // Studio's numbers after a merge (3 is gone) and a split (331 a / 331 b).
+        var studio = new List<BatchSegment>();
+        foreach (var num in new[] { "1", "2", "4", "331 a", "331 b" })
+            studio.Add(new BatchSegment { Index = studio.Count, Number = num, SourceText = "Source " + num + ".",
+                ExistingTarget = "Vous avez " + num + ".", SegmentPairRef = new[] { "pu" + num, "s" + num } });
+        var req = (string)typeof(BatchProofreader).GetMethod("UserPromptFor", Any).Invoke(null, new object[] { studio, 0, studio.Count, false, true, false });
+        Check(req.Contains("[SEGMENT 0004]") && req.Contains("[SEGMENT 0331a]") && req.Contains("[SEGMENT 0331b]") && !req.Contains("[SEGMENT 0003]"),
+              "the request carries Studio's numbers: 0004 after the merge, 0331a/0331b for the split, no 0003");
+        r = Apply("[SEGMENT 0004] REVISED\nChange: vous to tu\nRevised: Tu as 4.\n[SEGMENT 0331b] REVISED\nChange: vous to tu\nRevised: Tu as 331 b.\n" +
+                  "[SEGMENT 0001] UNCHANGED\n[SEGMENT 0002] UNCHANGED\n[SEGMENT 0331a] UNCHANGED\n", studio, 0, studio.Count);
+        var r4 = r.Revised.FirstOrDefault(i => i.Number == "4");
+        var r331b = r.Revised.FirstOrDefault(i => i.Number == "331 b");
+        Check(r.Revised.Count == 2 && r.Unchanged.Count == 3 && r.NotAnswered.Count == 0, "Revise reads the answers onto Studio's numbers (2 revised, 3 unchanged)");
+        Check(r4 != null && r4.SegmentIndex == 2 && r4.CorrectedTarget == "Tu as 4." && r4.Label == "4", "[SEGMENT 0004] is the third segment, labelled 4 on the Reports tab");
+        Check(r331b != null && r331b.SegmentIndex == 4 && r331b.Label == "331 b" && r331b.SegmentNumber == 331, "[SEGMENT 0331b] is 331 b, not 331 a");
+        var pp = ProofreadingPrompt.ParseBatchResponse("[SEGMENT 0331b] ISSUE\nIssue: x\nSuggestion: y\n[SEGMENT 0004] OK\n", 1, 2);
+        Check(pp.Count == 2 && pp[0].Item1 == ReviewNumber.Key("331 b") && pp[1].Item1 == ReviewNumber.Key("4"), "Proofread's parser reads split and gapped numbers");
+        // Proofread through the run: the issue lands on the segment Studio calls 331 b.
+        string seenProofSys = null;
+        var bpP = new BatchProofreader(); var runP = new Run(); runP.Attach(bpP);
+        bpP.ProofreadAsync(studio, "English", "French", new AiSettings(), null, 20, CancellationToken.None, null, null, null, false, null, false,
+            (sys, user, ct) => { seenProofSys = sys; return Task.FromResult("[SEGMENT 0001] OK\n[SEGMENT 0002] OK\n[SEGMENT 0004] OK\n[SEGMENT 0331a] OK\n[SEGMENT 0331b] ISSUE\nIssue: tone\nSuggestion: tu\n"); }).Wait();
+        Check(runP.Revised.Count == 1 && runP.Revised[0].Number == "331 b" && runP.Revised[0].SegmentIndex == 4 && runP.Unchanged.Count == 4,
+              "Proofread: the issue lands on 331 b, the other four are OK");
+        // The saved report keeps the number.
+        var rep2 = new ProofreadingReport { Revise = true, TotalSegmentsChecked = 1 };
+        rep2.Issues.Add(r331b);
+        Check(ProofreadingReportWriter.TrySaveState(rep2), "report with a split segment saved");
+        var back2 = ProofreadingReportWriter.TryLoadState();
+        Check(back2 != null && back2.Issues.Count == 1 && back2.Issues[0].Label == "331 b", "read back, the Reports tab still says 331 b");
+
+        // # DOCUMENT CONTENT carries the same numbers, per file in a merged document.
+        var docTwo = new List<ReviewDocumentSegment> {
+            new ReviewDocumentSegment("1", "a.docx", "A one.", "Un."), new ReviewDocumentSegment("331 a", "a.docx", "A split.", "Coupé."),
+            new ReviewDocumentSegment("1", "b.docx", "B one.", "Un b.") };
+        var sysDoc = RevisePrompt.BuildSystemPrompt("English", "French", null, "Change vous to tu.", docTwo, true, null, false);
+        Check(sysDoc.Contains("# DOCUMENT CONTENT") && sysDoc.Contains("[SEGMENT 0331a]") && sysDoc.Contains("## File 1 of 2: a.docx") && sysDoc.Contains("## File 2 of 2: b.docx"),
+              "document content: Studio's numbers, a heading where each file starts");
+
+        // Item 5: one request holding every segment leaves the document out.
+        Func<int, List<ReviewDocumentSegment>> Doc = n => Enumerable.Range(1, n).Select(i => new ReviewDocumentSegment(i.ToString(), null, "Source " + i + ".", "Vous avez le segment " + i + ".")).ToList();
+        Func<List<BatchSegment>, int, IList<ReviewDocumentSegment>, bool, List<string[]>> Sent = (sg, size, doc, rev) => {
+            var seen = new List<string[]>();
+            var bp = new BatchProofreader();
+            bp.ProofreadAsync(sg, "English", "French", new AiSettings(), null, size, CancellationToken.None, "Change vous to tu.", doc, null, false, null, rev,
+                (sys, user, ct) => { lock (seen) seen.Add(new[] { sys, user }); return Task.FromResult(rev ? Answer(user) : ""); }).Wait();
+            return seen;
+        };
+        var one = Sent(Segs(5), 20, Doc(5), true);
+        Check(one.Count == 1 && !one[0][0].Contains("# DOCUMENT CONTENT") && one[0][1].Contains(ReviewDocument.WholeDocumentLine),
+              "Revise, one request with the whole document: no # DOCUMENT CONTENT, the one line instead");
+        var many = Sent(Segs(120), 50, Doc(120), true);
+        Check(many.Count == 3 && many.All(s => s[0].Contains("# DOCUMENT CONTENT") && !s[1].Contains(ReviewDocument.WholeDocumentLine)),
+              "Revise, 120 segments in requests of 50: every request keeps the document, no whole-document line");
+        var part = Sent(Segs(5), 20, Doc(8), true);
+        Check(part.Count == 1 && part[0][0].Contains("# DOCUMENT CONTENT"), "a request holding part of the document keeps it");
+        var docUntranslated = Doc(5); docUntranslated.Add(new ReviewDocumentSegment("6", null, "Source 6.", ""));
+        var rv = Sent(Segs(5), 20, docUntranslated, true);
+        Check(rv.Count == 1 && !rv[0][0].Contains("# DOCUMENT CONTENT"), "Revise: an untranslated segment outside the scope does not bring it back (Revise lists translated segments)");
+        var pr = Sent(Segs(5), 20, docUntranslated, false);
+        Check(pr.Count == 1 && pr[0][0].Contains("# DOCUMENT CONTENT"), "Proofread: the same untranslated segment keeps it (Proofread lists every segment)");
+        var prWhole = Sent(Segs(5), 20, Doc(5), false);
+        Check(prWhole.Count == 1 && !prWhole[0][0].Contains("# DOCUMENT CONTENT") && prWhole[0][1].Contains(ReviewDocument.WholeDocumentLine),
+              "Proofread, one request with the whole document: no # DOCUMENT CONTENT, the one line instead");
+        var clipRevise = ClipboardRelay.FormatForRevise(Segs(5), "English", "French", "Change vous to tu.", null, Doc(5), true, false);
+        Check(!clipRevise.Contains("# DOCUMENT CONTENT") && clipRevise.Contains(ReviewDocument.WholeDocumentLine), "Clipboard Revise: the document is not repeated");
+        var clipProof = ClipboardRelay.FormatForProofreading(Segs(5), "English", "French", null, null, null, Doc(5));
+        Check(!clipProof.Contains("# DOCUMENT CONTENT") && clipProof.Contains(ReviewDocument.WholeDocumentLine), "Clipboard Proofread: the document is not repeated");
+        var clipPart = ClipboardRelay.FormatForRevise(Segs(5), "English", "French", "Change vous to tu.", null, Doc(8), true, false);
+        Check(clipPart.Contains("# DOCUMENT CONTENT") && !clipPart.Contains(ReviewDocument.WholeDocumentLine), "Clipboard on part of the document keeps it");
+        var docBig = Doc(10000); var segBig = Segs(10000);
+        sw = Stopwatch.StartNew();
+        bool whole10k;
+        typeof(BatchProofreader).GetMethod("DocumentFor", Any).Invoke(null, new object[] { segBig, docBig, 1, true, false, null });
+        whole10k = ReviewDocument.RequestHoldsWholeDocument(segBig, docBig, true);
+        sw.Stop();
+        Check(whole10k && sw.ElapsedMilliseconds < 1000, "10,000 segments: the whole-document check takes " + sw.ElapsedMilliseconds + " ms");
+
+        // Item 2: only project instructions sent -> the rule names them, not a memory bank.
+        var instr = "# PROJECT INSTRUCTIONS\n\n## Instructions for PROJ-001\n\nUse tu.\n";
+        var sysInstr = RevisePrompt.BuildSystemPrompt("English", "French", null, "Change vous to tu.", null, true, instr, false);
+        Check(sysInstr.Contains("The # PROJECT INSTRUCTIONS section holds the instructions written for this project") && sysInstr.IndexOf("memory bank", StringComparison.OrdinalIgnoreCase) < 0,
+              "Revise with instructions only: names the project instructions, never a memory bank");
+        var proofInstr = ProofreadingPrompt.BuildSystemPrompt("English", "French", null, null, null, true, instr, false);
+        var proofInstrTO = ProofreadingPrompt.BuildSystemPrompt("English", "French", null, null, null, true, instr, true);
+        Check(proofInstr.Contains("Where the project instructions say nothing about a point") && proofInstr.IndexOf("memory bank says", StringComparison.OrdinalIgnoreCase) < 0
+              && proofInstrTO.Contains("the project instructions say nothing about a point"), "Proofread (both kinds) with instructions only: 'the project instructions say nothing'");
+        var proofBank = ProofreadingPrompt.BuildSystemPrompt("English", "French", null, null, null, true, "# SUPERMEMORY\n\nUse tu.\n", false);
+        Check(proofBank.Contains("Where the memory bank says nothing about a point"), "with a memory bank: 'the memory bank says nothing'");
+
+        // Item 4: what the end of a Clipboard TM search means.
+        var outcome = Plugin.GetType("Supervertaler.Trados.AiAssistantViewPart").GetMethod("ClipboardTmSearchOutcome", Any);
+        var oa = new object[] { 3, 10, 70, 120L, null, true, null, null };
+        Check(!(bool)outcome.Invoke(null, oa) && (string)oa[6] == "TM search stopped \u2013 nothing was copied." && !(bool)oa[7], "stopped: nothing copied, said plainly, not an error");
+        oa = new object[] { 0, 10, 70, 120L, new InvalidOperationException("locked"), false, null, null };
+        Check((bool)outcome.Invoke(null, oa) && ((string)oa[6]).Contains("locked") && (bool)oa[7], "failed: the copy goes on without matches, logged as an error");
+        oa = new object[] { 4, 10, 70, 120L, new OperationCanceledException(), true, null, null };
+        Check(!(bool)outcome.Invoke(null, oa), "cancelled with an exception: still nothing copied");
+        oa = new object[] { 4, 10, 70, 120L, null, false, null, null };
+        Check((bool)outcome.Invoke(null, oa) && !(bool)oa[7], "finished: the copy goes on (" + oa[6] + ")");
+
         // ── K  the mode switch, in a window placed off-screen
         Console.WriteLine("K  the mode switch");
         var ctlT = Plugin.GetType("Supervertaler.Trados.Controls.BatchTranslateControl");
@@ -329,6 +432,22 @@ public static class ReviseModeTest {
         ((System.Windows.Forms.RadioButton)F("_rbTranslate")).Checked = true; System.Windows.Forms.Application.DoEvents();
         Check(Mode().ToString() == "Translate" && Button().EndsWith("Translate") && !(bool)ctlT.GetProperty("TargetOnly").GetValue(ctl, null),
               "Revise -> Translate: mode, button, and translation-only off");
+        // 214: the Copy button is the Stop button while the Clipboard TM search runs.
+        var copyBtn = (System.Windows.Forms.Button)F("_btnCopyToClipboard");
+        int stops = 0, copies = 0;
+        ctlT.GetEvent("StopRequested").AddEventHandler(ctl, new EventHandler((s, e) => stops++));
+        ctlT.GetEvent("CopyToClipboardRequested").AddEventHandler(ctl, new EventHandler((s, e) => copies++));
+        ctlT.GetMethod("SetRunning").Invoke(ctl, new object[] { true });
+        ctlT.GetMethod("SetClipboardSearching").Invoke(ctl, new object[] { true });
+        Check(copyBtn.Enabled && copyBtn.Text.EndsWith("Stop TM search"), "searching: the Copy button reads 'Stop TM search' and stays clickable while the panel is locked");
+        var click = ctlT.GetMethod("OnCopyClick", Any);   // the button's Click handler (hidden outside Clipboard Mode, so no PerformClick)
+        click.Invoke(ctl, null);
+        Check(stops == 1 && copies == 0, "clicking it asks to stop, not to copy");
+        ctlT.GetMethod("SetClipboardSearching").Invoke(ctl, new object[] { false });
+        ctlT.GetMethod("SetRunning").Invoke(ctl, new object[] { false });
+        Check(copyBtn.Enabled && copyBtn.Text.EndsWith("Copy to Clipboard"), "search over: back to 'Copy to Clipboard'");
+        click.Invoke(ctl, null);
+        Check(stops == 1 && copies == 1, "and it copies again");
         form.Dispose();
     }
 }

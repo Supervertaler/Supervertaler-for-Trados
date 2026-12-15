@@ -57,11 +57,16 @@ namespace Supervertaler.Trados.Core
         /// around it (<see cref="FuzzyFixer.NeighbourLines"/>). Either may be
         /// null.
         /// </summary>
-        public static string Lead(int number, string termbaseBlock, string neighbourLines)
+        public static string Lead(int number, string termbaseBlock, string neighbourLines) =>
+            Lead(number.ToString(System.Globalization.CultureInfo.InvariantCulture), termbaseBlock, neighbourLines);
+
+        /// <summary>As above, with the number as Studio shows it ("331 a"), which
+        /// is how the request's header names the segment (<see cref="ReviewNumber"/>).</summary>
+        public static string Lead(string number, string termbaseBlock, string neighbourLines)
         {
             var sb = new StringBuilder();
             sb.Append("## One segment (this request)\n");
-            sb.Append("This request holds one segment, [SEGMENT ").Append(number.ToString("D4")).Append("], and not the ")
+            sb.Append("This request holds one segment, [SEGMENT ").Append(ReviewNumber.Header(number)).Append("], and not the ")
               .Append("document it comes from. Review that segment as instructed and give one verdict, for it alone. ")
               .Append("There is no # DOCUMENT CONTENT section: do not report an inconsistency with text you have not ")
               .Append("been shown, and cite no segment in an Evidence line that is not in this request.");

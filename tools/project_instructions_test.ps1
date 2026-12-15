@@ -221,7 +221,7 @@ try {
     $status = $dlgT.GetField('_lblStatus', $Any).GetValue($dlg)
     Check ($status.Text -like '*does not exist yet*Create*') "E a missing file says so: $($status.Text)"
     $dlgT.GetMethod('Create', $Any).Invoke($dlg, @()) | Out-Null
-    Check ((Test-Path -LiteralPath $instr) -and ([IO.File]::ReadAllText($instr) -like "# Instructions for $Project*")) 'E Create makes the file with a heading'
+    Check ((Test-Path -LiteralPath $instr) -and ([IO.File]::ReadAllText($instr) -like "## Instructions for $Project*")) 'E Create makes the file with a heading'
     Check ($status.Text -like 'Nothing is sent yet*as Create made it*') "E and says nothing is sent until it is written in: $($status.Text)"
     Check ($with.Invoke($null, @($null, [string]$projectDir, 'Dutch (Belgium)')) -eq $null) 'E an untouched new file sends nothing'
 

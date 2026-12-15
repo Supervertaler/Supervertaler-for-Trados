@@ -39,6 +39,9 @@ namespace Supervertaler.Trados.Core
         {
             [DataMember] public int SegmentIndex;
             [DataMember] public int SegmentNumber;
+            // The number as Studio shows it ("331 a"); absent before 214, when
+            // the report reads SegmentNumber alone, as before.
+            [DataMember] public string Number;
             // The file of a merged document; absent in reports saved before 201,
             // which then read as before (one number, no file).
             [DataMember] public string FileName;
@@ -98,7 +101,7 @@ namespace Supervertaler.Trados.Core
                         .Where(i => i != null)
                         .Select(i => new IssueState
                         {
-                            SegmentIndex = i.SegmentIndex, SegmentNumber = i.SegmentNumber, FileName = i.FileName,
+                            SegmentIndex = i.SegmentIndex, SegmentNumber = i.SegmentNumber, Number = i.Number, FileName = i.FileName,
                             SourceText = i.SourceText, TargetText = i.TargetText, IsOk = i.IsOk,
                             IssueDescription = i.IssueDescription, Suggestion = i.Suggestion, Evidence = i.Evidence,
                             ParagraphUnitId = i.ParagraphUnitId, SegmentId = i.SegmentId, Dismissed = i.Dismissed,
@@ -174,7 +177,7 @@ namespace Supervertaler.Trados.Core
                     if (s == null) continue;
                     report.Issues.Add(new ProofreadingIssue
                     {
-                        SegmentIndex = s.SegmentIndex, SegmentNumber = s.SegmentNumber, FileName = s.FileName,
+                        SegmentIndex = s.SegmentIndex, SegmentNumber = s.SegmentNumber, Number = s.Number, FileName = s.FileName,
                         SourceText = s.SourceText, TargetText = s.TargetText, IsOk = s.IsOk,
                         IssueDescription = s.IssueDescription, Suggestion = s.Suggestion, Evidence = s.Evidence,
                         ParagraphUnitId = s.ParagraphUnitId, SegmentId = s.SegmentId, Dismissed = s.Dismissed,

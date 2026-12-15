@@ -239,14 +239,14 @@ namespace Supervertaler.Trados
                 TargetLang = targetLang,
                 Segment = new BatchSegment
                 {
-                    Index = number - 1,   // BatchProofreader sends and matches Index + 1
-                    Number = StudioNumberOf(pair, 0),
+                    Index = number - 1,
+                    Number = StudioNumberOf(pair, 0),   // BatchProofreader sends and matches it (ReviewNumber)
                     SourceText = sourceText,
                     ExistingTarget = targetText,
                     SegmentPairRef = new[] { puId, segId }
                 },
                 Instructions = customPrompt,
-                Lead = Core.SegmentProofread.Lead(number,
+                Lead = Core.SegmentProofread.Lead(StudioNumberOf(pair, 0),
                     ProofreadingPrompt.TermbaseBlock(terms, ai.IncludeTermMetadata),
                     Core.FuzzyFixer.NeighbourLines(before, after)),
                 Bank = bank

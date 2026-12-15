@@ -7,7 +7,15 @@ namespace Supervertaler.Trados.Models
     public class ProofreadingIssue
     {
         public int SegmentIndex { get; set; }       // 0-based
-        public int SegmentNumber { get; set; }       // 1-based display
+        public int SegmentNumber { get; set; }       // 1-based display; the whole-number part of Number, for sorting
+
+        /// <summary>The number Studio shows for the segment ("12", "331 a" for a
+        /// split one), as the request and # DOCUMENT CONTENT gave it; null in a
+        /// report saved before 214, which has only <see cref="SegmentNumber"/>.</summary>
+        public string Number { get; set; }
+
+        /// <summary>The number as shown: <see cref="Number"/>, or <see cref="SegmentNumber"/> without it.</summary>
+        public string DisplayNumber => string.IsNullOrWhiteSpace(Number) ? SegmentNumber.ToString() : Number.Trim();
 
         /// <summary>The file the segment is in, in a document made of several
         /// files; null otherwise. Studio numbers every file from 1, so "segment 3"
@@ -21,10 +29,10 @@ namespace Supervertaler.Trados.Models
         {
             get
             {
-                if (string.IsNullOrEmpty(FileName)) return SegmentNumber.ToString();
+                if (string.IsNullOrEmpty(FileName)) return DisplayNumber;
                 var name = FileName.EndsWith(".sdlxliff", StringComparison.OrdinalIgnoreCase)
                     ? FileName.Substring(0, FileName.Length - ".sdlxliff".Length) : FileName;
-                return SegmentNumber + " of " + name;
+                return DisplayNumber + " of " + name;
             }
         }
 
@@ -77,7 +85,8 @@ namespace Supervertaler.Trados.Models
             }
             return issues
                 .OrderBy(i => rank.TryGetValue(i.FileName ?? "", out var r) ? r : int.MaxValue)
-                .ThenBy(i => i.SegmentNumber);
+                .ThenBy(i => i.SegmentNumber)
+                .ThenBy(i => i.DisplayNumber, StringComparer.OrdinalIgnoreCase);   // 331 a before 331 b
         }
         public DateTime Timestamp { get; set; } = DateTime.Now;
         public TimeSpan Duration { get; set; }

@@ -70,6 +70,10 @@ namespace Supervertaler.Trados
         private CancellationTokenSource _proofreadCts;
         private ProofreadingReport _currentReport;
 
+        // Clipboard Mode's TM search before a copy or a preview (214): Stop
+        // cancels it. Set and cleared on the UI thread; null when none runs.
+        private CancellationTokenSource _clipboardTmCts;
+
         // Clipboard Mode state
         private List<BatchSegment> _clipboardSegments;
         // The label each copied segment has in the clipboard text (213): Studio's
@@ -12065,6 +12069,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         {
             _batchCts?.Cancel();
             _proofreadCts?.Cancel();
+            try { _clipboardTmCts?.Cancel(); } catch (ObjectDisposedException) { }
             SafeInvoke(() => _control.Value.BatchTranslateControl.AppendLog("Cancellation requested..."));
         }
 
@@ -12403,6 +12408,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         /// <para>The panel is locked for the search as for a run, and Paste from
         /// Clipboard with it: a paste pumps the message queue while it writes, and
         /// a copy finishing in the middle would swap its segment list.</para>
+        ///
+        /// <para>214: the search can be stopped. The Copy button reads "■ Stop TM
+        /// search" while it runs (<see cref="Controls.BatchTranslateControl.SetClipboardSearching"/>)
+        /// and Stop cancels it within one batch of lookups (20 segments, a quarter
+        /// of a second on a large memory); then nothing is copied. At ~12 ms a
+        /// segment, 10,000 segments are two minutes that could not be stopped
+        /// before.</para>
         /// </summary>
         private void WithClipboardTmMatches(
             Controls.BatchTranslateControl batchControl, AiSettings aiSettings,
@@ -12422,9 +12434,13 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             }
 
             var document = _activeDocument;
+            var cts = new CancellationTokenSource();
+            _clipboardTmCts = cts;
+            var ct = cts.Token;
             batchControl.SetRunning(true);
+            batchControl.SetClipboardSearching(true);
             batchControl.EnablePasteButton(false);
-            batchControl.AppendLog("Searching the project's translation memories for matches...");
+            batchControl.AppendLog("Searching the project's translation memories for matches... (Stop TM search to stop)");
 
             Task.Run(() =>
             {
@@ -12433,7 +12449,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 var sw = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
-                    found = ApplyTmMatches(plan, segments, CancellationToken.None,
+                    found = ApplyTmMatches(plan, segments, ct,
                         (done, total) => SafeInvoke(() => batchControl.ReportProgress(done, total, null, false)));
                 }
                 catch (Exception ex) { error = ex; }
@@ -12441,21 +12457,20 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
 
                 SafeInvoke(() =>
                 {
-                    // Whatever happened: a failed search must not leave the panel locked.
+                    // Whatever happened: a failed or stopped search must not leave
+                    // the panel locked, nor its token behind.
+                    if (ReferenceEquals(_clipboardTmCts, cts)) _clipboardTmCts = null;
+                    cts.Dispose();
+                    batchControl.SetClipboardSearching(false);
                     batchControl.SetRunning(false);
                     batchControl.EnablePasteButton(_clipboardSegments != null && _clipboardSegments.Count > 0);
 
-                    if (error != null)
-                    {
+                    var proceed = ClipboardTmSearchOutcome(found, segments.Count, plan.MinScore, sw.ElapsedMilliseconds,
+                        error, ct.IsCancellationRequested, out var line, out var isError);
+                    if (error != null && !ct.IsCancellationRequested)
                         Core.DiagnosticLog.Log("TmFuzzy", "Clipboard lookup failed: " + error.Message);
-                        batchControl.AppendLog("The TM search failed (" + error.Message
-                            + ") – continuing without TM matches.", true);
-                    }
-                    else
-                    {
-                        batchControl.AppendLog(found + " of " + segments.Count + " segment(s) have a TM match at "
-                            + plan.MinScore + "% or better (" + sw.ElapsedMilliseconds + " ms).");
-                    }
+                    batchControl.AppendLog(line, isError);
+                    if (!proceed) return;
 
                     // The segments belong to the document the search started in.
                     if (!ReferenceEquals(document, _activeDocument))
@@ -12468,6 +12483,33 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     then();
                 });
             });
+        }
+
+        /// <summary>
+        /// What the Clipboard TM search's end means (<see cref="WithClipboardTmMatches"/>):
+        /// the log line, and whether the copy goes on. Stopped: nothing is copied
+        /// (Stop means stop, not "copy without matches"), whether the search ended
+        /// by the cancellation or a moment later. Failed: the copy goes on without
+        /// matches, as before. Static, so it is tested without Studio.
+        /// </summary>
+        internal static bool ClipboardTmSearchOutcome(int found, int total, int minScore, long ms,
+            Exception error, bool cancelled, out string line, out bool isError)
+        {
+            if (cancelled)
+            {
+                line = "TM search stopped – nothing was copied.";
+                isError = false;
+                return false;
+            }
+            if (error != null)
+            {
+                line = "The TM search failed (" + error.Message + ") – continuing without TM matches.";
+                isError = true;
+                return true;
+            }
+            line = found + " of " + total + " segment(s) have a TM match at " + minScore + "% or better (" + ms + " ms).";
+            isError = false;
+            return true;
         }
 
         /// <summary>
@@ -14271,17 +14313,20 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     {
                         var kbResult = KbResultNow(KbContextForTranslation(GetProjectName(), sourceLang, targetLang));
                         bankProblem = kbResult?.SelectionProblem;
-                        var system = RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms,
-                            customPromptContent, bilingualDocSegments, includeTermMeta, kbResult?.Block, targetOnly);
                         var batchSize = Core.MemoryGuard.EffectiveBatchSize(aiSettings?.BatchSize ?? 0);
                         var firstBatch = BatchProofreader.Batches(segments, batchSize);
                         var previewCount = firstBatch.Count > 0 ? firstBatch[0].end : 0;
+                        // As the run decides it: one request holding the whole document sends no copy of it.
+                        var previewDoc = BatchProofreader.DocumentFor(segments, bilingualDocSegments, firstBatch.Count,
+                            true, targetOnly, out var wholeDocument);
+                        var system = RevisePrompt.BuildSystemPrompt(sourceLang, targetLang, termbaseTerms,
+                            customPromptContent, previewDoc, includeTermMeta, kbResult?.Block, targetOnly);
                         if (!targetOnly) PreviewTmMatches(aiSettings, segments, previewCount);   // 214
                         promptText = system
                             + Environment.NewLine + Environment.NewLine
                             + "════════ USER MESSAGE ════════"
                             + Environment.NewLine + Environment.NewLine
-                            + BatchProofreader.UserPromptFor(segments, 0, previewCount, targetOnly, revise: true);
+                            + BatchProofreader.UserPromptFor(segments, 0, previewCount, targetOnly, revise: true, wholeDocument: wholeDocument);
                         if (segments.Count > previewCount)
                             promptText += Environment.NewLine + Environment.NewLine
                                 + "(" + segments.Count + " segments are in scope; this is the first request of "
@@ -14320,22 +14365,25 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         var kbContext = kbResult?.Block;
                         bankProblem = kbResult?.SelectionProblem;
 
-                        var proofSystemPrompt = ProofreadingPrompt.BuildSystemPrompt(
-                            sourceLang, targetLang, termbaseTerms, customPromptContent,
-                            bilingualDocSegments, includeTermMeta, kbContext, targetOnly);
-
                         var batchSize = Core.MemoryGuard.EffectiveBatchSize(aiSettings?.BatchSize ?? 0);
                         // The first request as the run makes it: Batches never puts
                         // two files, or one number twice, into a request.
                         var firstBatch = BatchProofreader.Batches(segments, batchSize);
                         var previewCount = firstBatch.Count > 0 ? firstBatch[0].end : 0;
+                        // As the run decides it: one request holding the whole document sends no copy of it.
+                        var previewDoc = BatchProofreader.DocumentFor(segments, bilingualDocSegments, firstBatch.Count,
+                            false, targetOnly, out var wholeDocument);
+
+                        var proofSystemPrompt = ProofreadingPrompt.BuildSystemPrompt(
+                            sourceLang, targetLang, termbaseTerms, customPromptContent,
+                            previewDoc, includeTermMeta, kbContext, targetOnly);
                         if (!targetOnly) PreviewTmMatches(aiSettings, segments, previewCount);   // 214
 
                         promptText = proofSystemPrompt
                             + Environment.NewLine + Environment.NewLine
                             + "════════ USER MESSAGE ════════"
                             + Environment.NewLine + Environment.NewLine
-                            + BatchProofreader.UserPromptFor(segments, 0, previewCount, targetOnly);
+                            + BatchProofreader.UserPromptFor(segments, 0, previewCount, targetOnly, wholeDocument: wholeDocument);
 
                         if (segments.Count > previewCount)
                         {
@@ -14957,7 +15005,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                 // sides to verify cross-document target consistency – source-only
                 // context can't catch "rendered as X here, Y there" claims. A
                 // translation-only check sends the target side of it alone.
-                List<(string source, string target)> docSegments = null;
+                List<ReviewDocumentSegment> docSegments = null;
                 if (aiSettings.IncludeDocumentContext)
                 {
                     docSegments = CollectBilingualDocumentContext();
@@ -15692,6 +15740,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         segments.Add(new BatchSegment
                         {
                             Index = actualSegNum - 1, // 0-based for BatchSegment.Index
+                            // The number Studio shows ("331 a" for a split segment):
+                            // what the request, # DOCUMENT CONTENT, the reply and the
+                            // Reports tab all name it by (ReviewNumber, 214).
+                            Number = StudioNumberOf(pair, index),
                             SourceText = sourceText,
                             ExistingTarget = targetText,
                             File = attributeFiles ? currentFile : null,
@@ -17849,17 +17901,25 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         /// existing target so the proofreader can verify target-side consistency
         /// across the whole document – not just within the current 20-segment batch.
         /// </summary>
-        private List<(string source, string target)> CollectBilingualDocumentContext()
+        private List<ReviewDocumentSegment> CollectBilingualDocumentContext()
         {
-            var segments = new List<(string source, string target)>();
+            var segments = new List<ReviewDocumentSegment>();
 
             if (_activeDocument == null)
                 return segments;
 
             try
             {
+                // Numbered and filed as the batch is (CollectProofreadSegments):
+                // Studio's number, and the file in a document of several, a
+                // paragraph the map lacks keeping the previous segment's file.
+                bool attributeFiles = CanAttributeSegmentsToFiles();
+                string currentFile = null;
+                int index = 0;
                 foreach (var pair in _activeDocument.SegmentPairs)
                 {
+                    if (attributeFiles) currentFile = FileOf(_activeDocument, pair) ?? currentFile;
+                    var number = StudioNumberOf(pair, index++);
                     // #97: the proofreader sees its segments as <tN>; its context must
                     // match - down to the target's tags, numbered as the source's, as
                     // the batch numbers them (CollectProofreadSegments).
@@ -17873,7 +17933,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                         sourceText = SegmentTagHandler.ToModelText(pair.Source);
                         targetText = SegmentTagHandler.ToModelText(pair.Target);
                     }
-                    segments.Add((sourceText, targetText));
+                    segments.Add(new ReviewDocumentSegment(number, attributeFiles ? currentFile : null, sourceText, targetText));
                 }
             }
             catch (Exception)
@@ -18382,8 +18442,10 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             _chatCts?.Cancel();
             _chatCts?.Dispose();
 
-            // Cancel any running batch translation
+            // Cancel any running batch translation, and a Clipboard TM search
             CloseRunProgress();
+            try { _clipboardTmCts?.Cancel(); } catch (ObjectDisposedException) { }
+            _clipboardTmCts = null;
             _batchCts?.Cancel();
             _batchCts?.Dispose();
             _batchCts = null;

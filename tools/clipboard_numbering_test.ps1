@@ -317,7 +317,7 @@ try {
         $s.ExistingTarget = "Target $([array]::IndexOf(@($files.Name), $s.File) + 1)-$($s.Number)."
     }
     $N = $rv.Count
-    $req = $mUser.Invoke($null, @($rv, 0, $N, $false, $true))
+    $req = $mUser.Invoke($null, @($rv, 0, $N, $false, $true, $false))
     Check ($req -match '(?m)^\[SEGMENT 0001, FILE 2\]\r?$' -and $req -match '(?m)^\[SEGMENT 0815, FILE 5\]\r?$') "the request heads each segment with its file: [SEGMENT 0001, FILE 2]"
     Check ($req -match '(?m)^  File 3: 03_Support\.html\r?$') "and lists which file is which"
     # A reply revising every segment, its text saying which segment it was for.
@@ -359,7 +359,7 @@ try {
     Check ($a.Res.Item2 -eq 4075 -and (ReviseAllRight $a.Got)) "case and bold in the header do not matter"
     # A one-file request (every API request) reads as before, and a file named there must be file 1.
     $one = NewSegList; for ($k = 0; $k -lt 815; $k++) { $one.Add($rv[815 + $k]) }
-    $reqOne = $mUser.Invoke($null, @($one, 0, 815, $false, $true))
+    $reqOne = $mUser.Invoke($null, @($one, 0, 815, $false, $true, $false))
     Check ($reqOne -match '(?m)^\[SEGMENT 0001\]\r?$' -and $reqOne -notmatch 'FILE \d' -and $reqOne -match 'All of these segments are in the file "02_Products\.html"') "a request within one file: [SEGMENT 0001], as before"
     $bp1 = [Activator]::CreateInstance($bpType)
     $r1 = $mApply.Invoke($bp1, @("[SEGMENT 0003] UNCHANGED`r`n[SEGMENT 0004, FILE 1] UNCHANGED`r`n[SEGMENT 0005, FILE 2] UNCHANGED", $one, 0, 815))
