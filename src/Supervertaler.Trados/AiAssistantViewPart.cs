@@ -10541,92 +10541,12 @@ namespace Supervertaler.Trados
         }
 
         /// <summary>
-        /// Shows a small modal dialog asking the user to name a new memory
-        /// bank, with a live sanitisation preview underneath the text box so
-        /// they can see what folder name will actually be created.
+        /// Asks for the new bank's name, with the folder name it will get shown
+        /// under the box (<see cref="Controls.NameDialog"/>).
         /// </summary>
         /// <returns>The raw user input, or null if the dialog was cancelled.</returns>
-        private string PromptForNewBankName(IWin32Window parent)
-        {
-            using (var dlg = new Form())
-            {
-                dlg.Text = "Create new memory bank";
-                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dlg.MinimizeBox = false;
-                dlg.MaximizeBox = false;
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.ClientSize = new System.Drawing.Size(420, 170);
-                dlg.ShowInTaskbar = false;
-
-                var lblInstructions = new Label
-                {
-                    Text = "Short name for the new bank (lowercase letters, digits,\nhyphens or underscores). Example: legal, medical, eu-procurement.",
-                    Location = new System.Drawing.Point(12, 12),
-                    Size = new System.Drawing.Size(396, 34),
-                    AutoSize = false
-                };
-
-                var txtName = new TextBox
-                {
-                    Location = new System.Drawing.Point(12, 54),
-                    Size = new System.Drawing.Size(396, 22),
-                };
-
-                var lblPreview = new Label
-                {
-                    Text = "Folder name: –",
-                    Location = new System.Drawing.Point(12, 82),
-                    Size = new System.Drawing.Size(396, 18),
-                    ForeColor = System.Drawing.Color.FromArgb(120, 120, 120)
-                };
-
-                var btnOk = new Button
-                {
-                    Text = "Create",
-                    DialogResult = DialogResult.OK,
-                    Location = new System.Drawing.Point(232, 125),
-                    Size = new System.Drawing.Size(85, 28),
-                    Enabled = false
-                };
-
-                var btnCancel = new Button
-                {
-                    Text = "Cancel",
-                    DialogResult = DialogResult.Cancel,
-                    Location = new System.Drawing.Point(323, 125),
-                    Size = new System.Drawing.Size(85, 28)
-                };
-
-                txtName.TextChanged += (s, e) =>
-                {
-                    var safe = UserDataPath.NewBankFolderName(txtName.Text);
-                    if (string.IsNullOrEmpty(safe))
-                    {
-                        lblPreview.Text = "Folder name: –";
-                        lblPreview.ForeColor = System.Drawing.Color.FromArgb(120, 120, 120);
-                        btnOk.Enabled = false;
-                    }
-                    else
-                    {
-                        lblPreview.Text = "Folder name: " + safe;
-                        lblPreview.ForeColor = System.Drawing.Color.FromArgb(30, 90, 158);
-                        btnOk.Enabled = true;
-                    }
-                };
-
-                dlg.Controls.Add(lblInstructions);
-                dlg.Controls.Add(txtName);
-                dlg.Controls.Add(lblPreview);
-                dlg.Controls.Add(btnOk);
-                dlg.Controls.Add(btnCancel);
-                dlg.AcceptButton = btnOk;
-                dlg.CancelButton = btnCancel;
-
-                var result = parent != null ? dlg.ShowDialog(parent) : dlg.ShowDialog();
-                if (result != DialogResult.OK) return null;
-                return txtName.Text;
-            }
-        }
+        private string PromptForNewBankName(IWin32Window parent) =>
+            Controls.NameDialog.Ask(parent, "Create new memory bank", Controls.NameDialog.NewBankText, "", "Create", true);
 
         private void RefreshSuperMemoryInboxCount()
         {

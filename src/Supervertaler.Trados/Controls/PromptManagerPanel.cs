@@ -231,10 +231,18 @@ namespace Supervertaler.Trados.Controls
                 "Move the selected prompt down within its folder" + Environment.NewLine +
                 "(this order is the order of the Alt+Q QuickLauncher menu)");
 
-            toolbar.Controls.AddRange(new Control[]
+            // Right to left (the toolbar is a RightToLeft flow, TreeDetailPanel);
+            // each left margin is the gap to the button on its left.
+            var gaps = new (Button b, int gap)[]
             {
-                _btnNew, _btnEdit, _btnDelete, _btnRestore, _btnMoveUp, _btnMoveDown, _btnNewFolder, _btnRefresh
-            });
+                (_btnRefresh, 2), (_btnNewFolder, 6), (_btnMoveDown, 1), (_btnMoveUp, 6),
+                (_btnRestore, 2), (_btnDelete, 2), (_btnEdit, 2), (_btnNew, 0)
+            };
+            foreach (var (b, gap) in gaps)
+            {
+                b.Margin = new Padding(gap, 0, 0, 2);
+                toolbar.Controls.Add(b);
+            }
 
             // Step 2 of the Library plan: the shell can now enable and disable
             // buttons per selected node. Every rule here returns true on
@@ -279,20 +287,6 @@ namespace Supervertaler.Trados.Controls
             {
                 _shell.RegisterToolbarButton(b, node => !(node?.Tag is BankNode));
             }
-
-            // Position buttons from right edge
-            toolbar.Resize += (s, e) =>
-            {
-                var pw = toolbar.Width;
-                _btnRefresh.Location = new Point(pw - 4 - _btnRefresh.Width, 6);
-                _btnNewFolder.Location = new Point(_btnRefresh.Left - _btnNewFolder.Width - 2, 6);
-                _btnMoveDown.Location = new Point(_btnNewFolder.Left - _btnMoveDown.Width - 6, 6);
-                _btnMoveUp.Location = new Point(_btnMoveDown.Left - _btnMoveUp.Width - 1, 6);
-                _btnRestore.Location = new Point(_btnMoveUp.Left - _btnRestore.Width - 6, 6);
-                _btnDelete.Location = new Point(_btnRestore.Left - _btnDelete.Width - 2, 6);
-                _btnEdit.Location = new Point(_btnDelete.Left - _btnEdit.Width - 2, 6);
-                _btnNew.Location = new Point(_btnEdit.Left - _btnNew.Width - 2, 6);
-            };
 
             // ─── TreeView ────────────────────────────────────────
             // Created by the shell; only the handlers are ours.
@@ -2686,7 +2680,7 @@ namespace Supervertaler.Trados.Controls
             if (bank == null || IsSharedBank(bank.BankName)) return;
 
             var newName = PromptForBankName("Rename memory bank",
-                "New name for '" + bank.BankName + "':", bank.BankName);
+                "New name for '" + bank.BankName + "'.", bank.BankName);
             if (string.IsNullOrWhiteSpace(newName)) return;
 
             // Our own inbox watcher holds a handle on the ACTIVE bank's
@@ -2815,71 +2809,12 @@ namespace Supervertaler.Trados.Controls
             catch { }
         }
 
-        /// <summary>Small one-line prompt. Bank names are filesystem
-        /// identifiers, so the caller sanitises whatever comes back.</summary>
-        private string PromptForBankName(string title, string label, string initial)
-        {
-            using (var dlg = new Form())
-            {
-                dlg.Icon = Core.IconHelper.AppIcon;
-                dlg.Text = title;
-                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dlg.MinimizeBox = false;
-                dlg.MaximizeBox = false;
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.ClientSize = new Size(420, 132);
-                dlg.BackColor = Color.White;
-
-                dlg.Controls.Add(new Label
-                {
-                    Text = label,
-                    Location = new Point(14, 14),
-                    AutoSize = true,
-                    ForeColor = Color.FromArgb(60, 60, 60)
-                });
-
-                var txt = new TextBox
-                {
-                    Text = initial ?? "",
-                    Location = new Point(14, 40),
-                    Width = dlg.ClientSize.Width - 28,
-                    Font = new Font("Segoe UI", 9.5f)
-                };
-                dlg.Controls.Add(txt);
-
-                var hint = new Label
-                {
-                    Text = "Lowercase letters, digits, hyphens and underscores; spaces become hyphens.",
-                    Location = new Point(14, 68),
-                    AutoSize = false,
-                    Width = dlg.ClientSize.Width - 28,
-                    Height = 16,
-                    Font = new Font("Segoe UI", 7.5f),
-                    ForeColor = Color.FromArgb(140, 140, 140)
-                };
-                dlg.Controls.Add(hint);
-
-                var ok = new Button
-                {
-                    Text = "OK", DialogResult = DialogResult.OK, FlatStyle = FlatStyle.System,
-                    Width = 85, Height = 26,
-                    Location = new Point(dlg.ClientSize.Width - 184, 94)
-                };
-                var cancel = new Button
-                {
-                    Text = "Cancel", DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.System,
-                    Width = 85, Height = 26,
-                    Location = new Point(dlg.ClientSize.Width - 94, 94)
-                };
-                dlg.Controls.Add(ok);
-                dlg.Controls.Add(cancel);
-                dlg.AcceptButton = ok;
-                dlg.CancelButton = cancel;
-
-                txt.SelectAll();
-                return dlg.ShowDialog(this) == DialogResult.OK ? txt.Text : null;
-            }
-        }
+        /// <summary>Small one-line prompt (<see cref="NameDialog"/>). Bank
+        /// names are filesystem identifiers, so the caller sanitises whatever
+        /// comes back.</summary>
+        private string PromptForBankName(string title, string label, string initial) =>
+            NameDialog.Ask(this, title,
+                label + " Lowercase letters, digits, hyphens and underscores; spaces become hyphens.", initial, "OK", true);
 
         // ═══════════════════════════════════════════════════════════
         //  SHORTCUT MANAGEMENT
@@ -2973,61 +2908,10 @@ namespace Supervertaler.Trados.Controls
         //  HELPERS
         // ═══════════════════════════════════════════════════════════
 
-        private static string PromptInputBox(string title, string label)
+        private string PromptInputBox(string title, string label)
         {
-            using (var form = new Form())
-            {
-                form.Text = title;
-                form.FormBorderStyle = FormBorderStyle.FixedDialog;
-                form.MaximizeBox = false;
-                form.MinimizeBox = false;
-                form.StartPosition = FormStartPosition.CenterParent;
-                form.ClientSize = new Size(320, 100);
-                form.BackColor = Color.White;
-
-                var lbl = new Label
-                {
-                    Text = label,
-                    Location = new Point(12, 12),
-                    AutoSize = true,
-                    Font = new Font("Segoe UI", 9f)
-                };
-
-                var txt = new TextBox
-                {
-                    Location = new Point(12, 34),
-                    Width = 292,
-                    Font = new Font("Segoe UI", 9f)
-                };
-
-                var btnOK = new Button
-                {
-                    Text = "OK",
-                    DialogResult = DialogResult.OK,
-                    Location = new Point(148, 66),
-                    Width = 75,
-                    FlatStyle = FlatStyle.System,
-                    Font = new Font("Segoe UI", 8.5f)
-                };
-
-                var btnCancel = new Button
-                {
-                    Text = "Cancel",
-                    DialogResult = DialogResult.Cancel,
-                    Location = new Point(229, 66),
-                    Width = 75,
-                    FlatStyle = FlatStyle.System,
-                    Font = new Font("Segoe UI", 8.5f)
-                };
-
-                form.AcceptButton = btnOK;
-                form.CancelButton = btnCancel;
-                form.Controls.AddRange(new Control[] { lbl, txt, btnOK, btnCancel });
-
-                if (form.ShowDialog() == DialogResult.OK)
-                    return txt.Text.Trim();
-                return null;
-            }
+            var text = NameDialog.Ask(this, title, label, "", "OK", false);
+            return text?.Trim();
         }
     }
 }

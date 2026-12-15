@@ -112,6 +112,25 @@ public static class LibraryHintTest {
         }
         return null;
     }
+    // F  (214) the Library toolbar: every button whole and inside the toolbar, none on top
+    // of another, each as big as its text. Until 214 the buttons were placed by hand from
+    // the right edge in a 46-pixel row: cut off at 250%, pushed off the left edge when narrow.
+    static void ToolbarFits(Control panel, string tag) {
+        var bar = (Panel)F<Control>(panel, "_shell").GetType().GetProperty("Toolbar").GetValue(F<Control>(panel, "_shell"), null);
+        var buttons = bar.Controls.OfType<Button>().Where(b => b.Visible).ToList();
+        bool inside = true, whole = true, apart = true;
+        foreach (var b in buttons) {
+            if (b.Left < 0 || b.Top < 0 || b.Right > bar.ClientSize.Width || b.Bottom > bar.ClientSize.Height) inside = false;
+            var need = b.GetPreferredSize(Size.Empty);
+            if (b.Width + 1 < need.Width || b.Height + 1 < need.Height) whole = false;
+            foreach (var o in buttons) if (o != b && b.Bounds.IntersectsWith(o.Bounds)) apart = false;
+        }
+        Check(buttons.Count == 8, "toolbar " + tag + ": all 8 buttons shown (" + buttons.Count + ")");
+        Check(inside, "toolbar " + tag + ": every button inside the toolbar (" + bar.ClientSize.Width + "x" + bar.ClientSize.Height + ")");
+        Check(whole, "toolbar " + tag + ": every button as big as its text");
+        Check(apart, "toolbar " + tag + ": no button on top of another");
+    }
+
     static Rectangle In(Control c, Control root) { return root.RectangleToClient(c.RectangleToScreen(c.ClientRectangle)); }
 
     static string KindOf(TreeNode n) {
@@ -311,6 +330,11 @@ public static class LibraryHintTest {
                         }
                     }
                     Sweep(panel, tv, s, w, aware, root);
+                    ToolbarFits(panel, "w" + w + " @" + (int)Math.Round(s * 100) + "%" + (aware ? " real" : ""));
+                    // A narrow tree pane: the buttons wrap onto a second row rather than leave it.
+                    var split = F<SplitContainer>(F<Control>(panel, "_shell"), "_splitter");
+                    split.SplitterDistance = (int)(200 * s); Application.DoEvents(); panel.PerformLayout(); Application.DoEvents();
+                    ToolbarFits(panel, "narrow pane w" + w + " @" + (int)Math.Round(s * 100) + "%" + (aware ? " real" : ""));
                     if (s == scales[0] && w == 760) {
                         Console.WriteLine("C    double-click and right-click in the preview");
                         foreach (var p in new[] { mine, shipped }) {
@@ -366,6 +390,23 @@ public static class LibraryHintTest {
                 }
             }
         }
+        // Last: built before the panels, it changed their layout in this test process.
+        Console.WriteLine("G    the name dialogue (Create new memory bank, Rename memory bank, New Folder)");
+        var ndT = typeof(PromptManagerPanel).Assembly.GetType("Supervertaler.Trados.Controls.NameDialog", true);
+        using (var nd = (Form)Activator.CreateInstance(ndT, BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { "Create new memory bank", "Short name.", "", "Create", true }, null)) {
+            var ndTxt = F<TextBox>(nd, "_txtName"); var ndPrev = F<Label>(nd, "_lblPreview"); var ndOk = F<Button>(nd, "_btnOk");
+            Check(!ndOk.Enabled && ndPrev.Text == "Folder name: \u2013", "empty: Create greyed out, no folder name");
+            ndTxt.Text = "Acme Legal 2026";
+            Check(ndOk.Enabled && ndPrev.Text == "Folder name: acme-legal-2026", "typed: the folder name it will get (" + ndPrev.Text + ")");
+            Check(nd.AcceptButton == ndOk && nd.CancelButton != null, "Enter creates, Esc cancels");
+        }
+        using (var nd = (Form)Activator.CreateInstance(ndT, BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { "New Folder", "Folder name:", "", "OK", false }, null)) {
+            var ndTxt = F<TextBox>(nd, "_txtName"); var ndOk = F<Button>(nd, "_btnOk");
+            Check(!ndOk.Enabled, "New Folder: OK greyed out while empty");
+            ndTxt.Text = "Client work";
+            Check(ndOk.Enabled && !F<Label>(nd, "_lblPreview").IsHandleCreated && F<Label>(nd, "_lblPreview").Parent == null, "New Folder: OK once named, no bank folder line");
+        }
+
     }
 }
 "@

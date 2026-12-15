@@ -74,7 +74,21 @@ namespace Supervertaler.Trados.Controls
             var leftPanel = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
             DetailHost = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
 
-            Toolbar = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Color.White };
+            // A row that sizes itself and wraps (214): until then the toolbar was
+            // 46 pixels high with its buttons placed by hand from the right edge,
+            // so at 250% they were cut off at the bottom, and in a narrow pane the
+            // leftmost ones were pushed off the edge. Buttons are added right to
+            // left; their left margin is the gap to the next one.
+            Toolbar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = true,
+                Padding = new Padding(4, 6, 4, 6),
+                BackColor = Color.White
+            };
             Footer = new Panel { Dock = DockStyle.Bottom, Height = 38, BackColor = Color.White };
 
             Tree = new TreeView

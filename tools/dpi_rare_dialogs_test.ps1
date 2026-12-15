@@ -29,7 +29,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $dialogs = @(
     'EverTmEditDialog', 'ExampleProjectDialog', 'ImagesDialog', 'ImagesFolderQuestion', 'ImportTermbaseDialog',
-    'LegacyMemoryBankMigrationDialog', 'MergePromptDialog', 'NoProjectBankDialog', 'NumberPopupForm',
+    'LegacyMemoryBankMigrationDialog', 'MergePromptDialog', 'NameDialog', 'NoProjectBankDialog', 'NumberPopupForm',
     'ProjectTemplateEditDialog', 'SetupDialog', 'SuperMemoryAddSegmentsDialog', 'TermLensPopupForm',
     'UnsegmentedTextAlertForm', 'WorkbenchChoiceDialog'
 )
