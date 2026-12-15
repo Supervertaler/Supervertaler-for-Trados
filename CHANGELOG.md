@@ -26,6 +26,7 @@
 
 ### Fixed
 - **Revise and Proofread now number segments as Studio does, in the request, the reply and the Reports tab.** After a merge or a split, such as "331 a", or in a document of several files, the AI used to be given other numbers, so a finding could point to the wrong segment. The document content uses the same numbers, file by file.
+- **The Supervertaler Assistant's Chat tab shows its Send button and model line whole at every display scaling.** At 250% the Send button was almost entirely hidden and the model name under the message box cut in half. When the pane is short, the chat area and then the message box now give way, never the buttons.
 - **Create new memory bank, Rename memory bank, New Folder and the Library toolbar fit at every display scaling.** At 250% the dialogues cut off their text and buttons ("Crea", "Can") and hid the folder name behind the text box; they now size themselves to their text. The Library's buttons wrap onto a second row in a narrow pane instead of being cut off.
 - **When only project instructions are sent, Revise and Proofread say so.** Their rules spoke of "the memory bank" even when no bank was sent; they now name the project instructions.
 - **open_project says how to recover a file Studio calls "not a bilingual file".** After Generate Target Translations, Studio will not open that file again. The error now points to Revert to SDLXLIFF in Studio's Files view (Home > File Actions), which Supervertaler does not do for you.

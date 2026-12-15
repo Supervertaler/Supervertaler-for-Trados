@@ -102,8 +102,19 @@ namespace Supervertaler.Trados.Controls
         private bool _resizeDragging;
         private int _resizeDragStartY;
         private int _resizeDragStartHeight;
-        private const int InputPanelMinHeight = 90;
         private const int InputPanelMaxHeight = 400;
+
+        // The input panel's rows (214): until then LayoutInputPanel placed the
+        // buttons by hand, 30 unscaled pixels above the panel's bottom edge, so
+        // at 250% the Send button (about 65 pixels tall) showed only its top
+        // edge and the model line was cut in half.
+        private TableLayoutPanel _inputGrid;
+        private TableLayoutPanel _buttonRow;
+        private TabPage _chatPage;
+        private Panel _documentStrip;
+        /// <summary>The height the input panel is asked to have (the default, or
+        /// where the translator dragged it); it gets less when the pane is short.</summary>
+        private int _inputDesiredHeight;
 
         /// <summary>Raised when the user presses Enter or clicks Send.</summary>
         public event EventHandler<ChatSendEventArgs> SendRequested;
@@ -519,9 +530,8 @@ namespace Supervertaler.Trados.Controls
                 if (!_resizeDragging) return;
                 var currentY = _resizeHandle.PointToScreen(e.Location).Y;
                 var delta = _resizeDragStartY - currentY; // positive = dragging up = taller
-                var newHeight = Math.Max(InputPanelMinHeight,
-                    Math.Min(InputPanelMaxHeight, _resizeDragStartHeight + delta));
-                _inputPanel.Height = newHeight;
+                _inputDesiredHeight = Math.Max(InputPanelMinimumHeight(),
+                    Math.Min(UiScale.Pixels(InputPanelMaxHeight), _resizeDragStartHeight + delta));
                 LayoutInputPanel();
             };
             _resizeHandle.MouseUp += (s, e) =>
@@ -550,7 +560,7 @@ namespace Supervertaler.Trados.Controls
                 BackColor = ColorTranslator.FromHtml("#D6EBFF"),
                 ForeColor = Color.FromArgb(30, 30, 30),
                 Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                Anchor = AnchorStyles.Left,
                 TabIndex = 1
             };
             _btnSend.FlatAppearance.BorderColor = Color.FromArgb(180, 200, 220);
@@ -569,7 +579,7 @@ namespace Supervertaler.Trados.Controls
                 BackColor = Color.FromArgb(255, 230, 230),
                 ForeColor = Color.FromArgb(30, 30, 30),
                 Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+                Anchor = AnchorStyles.Left,
                 Visible = false,
                 TabIndex = 2
             };
@@ -589,7 +599,7 @@ namespace Supervertaler.Trados.Controls
                 BackColor = Color.Transparent,
                 ForeColor = Color.FromArgb(120, 120, 120),
                 Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Anchor = AnchorStyles.Left,
                 TabIndex = 3
             };
             _btnClear.FlatAppearance.BorderSize = 0;
@@ -607,7 +617,7 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(100, 100, 100),
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left,
+                Anchor = AnchorStyles.Left,
                 TabIndex = 4,
                 UseCompatibleTextRendering = true,
                 TextAlign = ContentAlignment.MiddleCenter
@@ -625,10 +635,18 @@ namespace Supervertaler.Trados.Controls
                 VisitedLinkColor = Color.FromArgb(140, 140, 140),
                 LinkBehavior = LinkBehavior.HoverUnderline,
                 Text = "",
-                AutoSize = true,
-                Cursor = Cursors.Hand,
-                Anchor = AnchorStyles.Bottom | AnchorStyles.Left
+                // One line across its cell between the buttons, cut with "..."
+                // when the pane is narrow (a Label wraps whenever it is tall
+                // enough for two lines, so its height is one line); the buttons
+                // set the row's height. Height set below, from the font.
+                AutoSize = false,
+                AutoEllipsis = true,
+                Anchor = AnchorStyles.Left | AnchorStyles.Right,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(UiScale.Pixels(6), 0, UiScale.Pixels(4), 0),
+                Cursor = Cursors.Hand
             };
+            _lblStatus.Height = TextRenderer.MeasureText("Ag", _lblStatus.Font).Height + UiScale.Pixels(2);
             _lblStatus.LinkClicked += OnModelSelectorClicked;
             var modelTip = new ToolTip { AutoPopDelay = 5000, InitialDelay = 400 };
             modelTip.SetToolTip(_lblStatus, "Click to change model");
@@ -639,7 +657,8 @@ namespace Supervertaler.Trados.Controls
                 AcceptsReturn = true,   // allow Enter keys as input (we handle send vs newline in KeyDown)
                 ScrollBars = ScrollBars.Vertical,
                 Font = new Font("Segoe UI", UiScale.FontSize(9f)),
-                Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, UiScale.Pixels(2), 0, UiScale.Pixels(2)),
                 AllowDrop = true,
                 TabIndex = 0
             };
@@ -658,9 +677,9 @@ namespace Supervertaler.Trados.Controls
                 WrapContents = false,
                 BackColor = Color.FromArgb(250, 250, 250),
                 Padding = new Padding(0),
-                Margin = new Padding(0),
+                Margin = new Padding(0, 0, 0, UiScale.Pixels(2)),
                 Visible = false,
-                Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+                Anchor = AnchorStyles.Left | AnchorStyles.Top
             };
 
             // ─── Documents still sent (211) ──────────────────────
@@ -672,17 +691,64 @@ namespace Supervertaler.Trados.Controls
                 TextAlign = ContentAlignment.MiddleLeft,
                 Font = new Font("Segoe UI", UiScale.FontSize(7.5f)),
                 ForeColor = Color.FromArgb(90, 90, 90),
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, UiScale.Pixels(2)),
                 Visible = false,
             };
 
-            _inputPanel.Controls.Add(_txtInput);
-            _inputPanel.Controls.Add(_lblStillSent);
-            _inputPanel.Controls.Add(_attachmentStrip);
-            _inputPanel.Controls.Add(_btnSend);
-            _inputPanel.Controls.Add(_btnStop);
-            _inputPanel.Controls.Add(_btnClear);
-            _inputPanel.Controls.Add(_btnAttach);
-            _inputPanel.Controls.Add(_lblStatus);
+            // Rows that size themselves: the documents still sent, the message
+            // box (whatever height is left), the attachments, then Clear, attach,
+            // the model line, Stop and Send. When the pane is short the message
+            // box gives way, never the buttons (LayoutInputPanel).
+            _buttonRow = new TableLayoutPanel
+            {
+                ColumnCount = 5,
+                RowCount = 1,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+                Padding = new Padding(0),
+                BackColor = Color.Transparent
+            };
+            _buttonRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttonRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttonRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _buttonRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttonRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _buttonRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _btnClear.Margin = new Padding(0, 0, UiScale.Pixels(2), 0);
+            _btnAttach.Margin = new Padding(0);
+            _btnStop.Margin = new Padding(0, 0, UiScale.Pixels(4), 0);
+            _btnSend.Margin = new Padding(0);
+            _buttonRow.Controls.Add(_btnClear, 0, 0);
+            _buttonRow.Controls.Add(_btnAttach, 1, 0);
+            _buttonRow.Controls.Add(_lblStatus, 2, 0);
+            _buttonRow.Controls.Add(_btnStop, 3, 0);
+            _buttonRow.Controls.Add(_btnSend, 4, 0);
+
+            _inputGrid = new TableLayoutPanel
+            {
+                ColumnCount = 1,
+                RowCount = 4,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+                Padding = new Padding(0, UiScale.Pixels(2), 0, 0),
+                BackColor = Color.Transparent
+            };
+            _inputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            _inputGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _inputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+            _inputGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _inputGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            _inputGrid.Controls.Add(_lblStillSent, 0, 0);
+            _inputGrid.Controls.Add(_txtInput, 0, 1);
+            _inputGrid.Controls.Add(_attachmentStrip, 0, 2);
+            _inputGrid.Controls.Add(_buttonRow, 0, 3);
+            // Fill first, then the handle: WinForms docks later-added controls nearer the edge.
+            _inputPanel.Controls.Add(_inputGrid);
+            _resizeHandle.BringToFront();
+            _inputDesiredHeight = UiScale.Pixels(90);
 
             // Tooltips for input buttons
             var inputTips = new ToolTip { AutoPopDelay = 5000, InitialDelay = 400 };
@@ -738,7 +804,7 @@ namespace Supervertaler.Trados.Controls
                 "It costs more input tokens. Untick it to spend less.\r\n\r\n" +
                 "Followed by Chat and QuickLauncher. The batch features have a tick box\r\n" +
                 "of their own, on the Batch Operations tab.");
-            var documentStrip = new Panel
+            var documentStrip = _documentStrip = new Panel
             {
                 Dock = DockStyle.Bottom,
                 Height = UiScale.Pixels(22),
@@ -817,11 +883,9 @@ namespace Supervertaler.Trados.Controls
             page.Controls.Add(_inputPanel);
             page.Controls.Add(_contextStrip);
 
-            // Layout input controls
-            _inputPanel.Resize += (s, e) => LayoutInputPanel();
+            // The input panel's height follows the pane (LayoutInputPanel).
+            _chatPage = page;
             _chatPanel.Resize += (s, e) => RelayoutBubbles();
-
-            // Initial layout when tab loads
             page.Layout += (s, e) => LayoutInputPanel();
         }
 
@@ -972,40 +1036,47 @@ namespace Supervertaler.Trados.Controls
             return base.ProcessCmdKey(ref msg, keyData);
         }
 
+        /// <summary>
+        /// Gives the input panel its height: the one asked for (default or
+        /// dragged), but never less than its own rows need - the buttons and the
+        /// model line whole, and a message box of at least one line - and, when
+        /// the pane is short, no more than the pane has left over. The rows inside
+        /// lay themselves out (<see cref="_inputGrid"/>); the message box takes
+        /// what remains.
+        /// </summary>
         private void LayoutInputPanel()
         {
             var p = _inputPanel;
-            if (p == null || p.Width < 50) return;
+            if (p == null || _inputGrid == null) return;
 
-            var y2 = p.Height - 30; // bottom row for buttons
-            var attachHeight = _attachmentStrip.Visible ? _attachmentStrip.Height + 2 : 0;
-            var y1 = 6; // top of text input
+            if (_attachmentStrip.Visible && _inputGrid.ClientSize.Width > 0)
+                _attachmentStrip.MaximumSize = new Size(_inputGrid.ClientSize.Width, StripMaxHeight);
 
-            // The documents the next questions still send, above the box (211)
-            if (_stillSentShown)
+            var min = InputPanelMinimumHeight();
+            var want = Math.Max(min, _inputDesiredHeight);
+            if (_chatPage != null && _chatPage.ClientSize.Height > 0)
             {
-                _lblStillSent.Location = new Point(8, y1);
-                _lblStillSent.Width = p.Width - 16;
-                y1 += StillSentHeight + 2;
+                // What the other strips leave; the chat area above may go to nothing.
+                var left = _chatPage.ClientSize.Height
+                    - (_contextStrip?.Height ?? 0)
+                    - (_documentStrip?.Height ?? 0)
+                    - (_lblThinking != null && _lblThinking.Visible ? _lblThinking.Height : 0);
+                want = Math.Max(min, Math.Min(want, left));
             }
+            if (p.Height != want) p.Height = want;
+        }
 
-            // Text input fills from top to above the attachment strip + button row
-            _txtInput.Location = new Point(8, y1);
-            _txtInput.Size = new Size(p.Width - 16, Math.Max(UiScale.Pixels(20), y2 - y1 - 4 - attachHeight));
-
-            // Attachment strip sits between text input and button row
-            if (_attachmentStrip.Visible)
-            {
-                _attachmentStrip.Location = new Point(8, _txtInput.Bottom + 2);
-                _attachmentStrip.MaximumSize = new Size(p.Width - 16, StripMaxHeight);
-                _attachmentStrip.Width = p.Width - 16;
-            }
-
-            _btnSend.Location = new Point(p.Width - _btnSend.Width - 8, y2);
-            _btnStop.Location = new Point(_btnSend.Left - _btnStop.Width - 4, y2);
-            _btnClear.Location = new Point(8, y2);
-            _btnAttach.Location = new Point(_btnClear.Right + 2, y2);
-            _lblStatus.Location = new Point(_btnAttach.Right + 8, y2 + 5);
+        /// <summary>The least height the input panel's rows need: the handle,
+        /// the documents-still-sent line and the attachments when shown, one line
+        /// of the message box, and the button row as tall as its buttons.</summary>
+        private int InputPanelMinimumHeight()
+        {
+            var h = _inputPanel.Padding.Vertical + _resizeHandle.Height + _inputGrid.Padding.Vertical;
+            if (_stillSentShown) h += _lblStillSent.Height + _lblStillSent.Margin.Vertical;
+            if (_attachmentStrip.Visible) h += _attachmentStrip.Height + _attachmentStrip.Margin.Vertical;
+            h += _txtInput.Font.Height + UiScale.Pixels(8) + _txtInput.Margin.Vertical;
+            h += _buttonRow.GetPreferredSize(Size.Empty).Height + _buttonRow.Margin.Vertical;
+            return h;
         }
 
         private void RelayoutBubbles()
@@ -1301,7 +1372,8 @@ namespace Supervertaler.Trados.Controls
         /// </summary>
         private void UpdateInputPanelHeight()
         {
-            _inputPanel.Height = UiScale.Pixels(HasPendingAttachments ? 140 : 90) + (_stillSentShown ? StillSentHeight + 2 : 0);
+            _inputDesiredHeight = UiScale.Pixels(HasPendingAttachments ? 140 : 90) + (_stillSentShown ? StillSentHeight + 2 : 0);
+            LayoutInputPanel();
         }
 
         // ─── Documents still sent (211) ───────────────────────────
