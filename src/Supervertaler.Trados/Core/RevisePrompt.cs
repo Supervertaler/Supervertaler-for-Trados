@@ -182,7 +182,7 @@ namespace Supervertaler.Trados.Core
             sb.AppendLine("**SEGMENTS TO REVISE (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
-            AppendWholeDocumentLine(sb, wholeDocument);
+            AppendWholeDocumentLine(sb, wholeDocument, translatedOnly: true);
             if (!string.IsNullOrEmpty(file))
             {
                 sb.AppendLine("All of these segments are in the file \"" + file + "\", numbered as in that file. "
@@ -225,7 +225,7 @@ namespace Supervertaler.Trados.Core
             for (int k = 0; k < files.Count; k++)
                 sb.AppendLine("  File " + (k + 1) + ": " + files[k]);
             sb.AppendLine();
-            AppendWholeDocumentLine(sb, wholeDocument);
+            AppendWholeDocumentLine(sb, wholeDocument, translatedOnly: true);
             for (int i = 0; i < segments.Count; i++)
             {
                 var seg = segments[i];
@@ -257,11 +257,14 @@ namespace Supervertaler.Trados.Core
         /// Item 5 of 214: a request that holds every segment # DOCUMENT CONTENT
         /// would list is sent without that block (<see cref="ReviewDocument.RequestHoldsWholeDocument"/>),
         /// and says so here instead, once, above its segments.
+        /// <paramref name="translatedOnly"/>: only translated segments counted
+        /// (Revise, Proofread's Translation only), so the line says "all the
+        /// translated segments", never "the whole document".
         /// </summary>
-        internal static void AppendWholeDocumentLine(StringBuilder sb, bool wholeDocument)
+        internal static void AppendWholeDocumentLine(StringBuilder sb, bool wholeDocument, bool translatedOnly)
         {
             if (!wholeDocument) return;
-            sb.AppendLine(ReviewDocument.WholeDocumentLine);
+            sb.AppendLine(ReviewDocument.WholeLine(translatedOnly));
             sb.AppendLine();
         }
 

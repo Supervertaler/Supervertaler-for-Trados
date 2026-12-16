@@ -569,7 +569,7 @@ namespace Supervertaler.Trados.Core
         /// holds every segment the block would list - Clipboard Mode, or a short
         /// document through the API - since it would only repeat the request.
         /// <paramref name="wholeDocument"/> then says so, for the request's one
-        /// line (<see cref="ReviewDocument.WholeDocumentLine"/>). A run of
+        /// line (<see cref="ReviewDocument.WholeLine"/>). A run of
         /// several requests keeps the block: each request holds a part.
         /// Internal so Preview prompt and Clipboard Mode decide it the same way.
         /// </summary>

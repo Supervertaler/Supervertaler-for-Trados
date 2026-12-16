@@ -354,27 +354,48 @@ public static class ReviseModeTest {
             return seen;
         };
         var one = Sent(Segs(5), 20, Doc(5), true);
-        Check(one.Count == 1 && !one[0][0].Contains("# DOCUMENT CONTENT") && one[0][1].Contains(ReviewDocument.WholeDocumentLine),
-              "Revise, one request with the whole document: no # DOCUMENT CONTENT, the one line instead");
+        Check(one.Count == 1 && !one[0][0].Contains("# DOCUMENT CONTENT") && one[0][1].Contains(ReviewDocument.AllTranslatedLine)
+              && !one[0][1].Contains(ReviewDocument.WholeDocumentLine),
+              "Revise, one request with every translated segment: no # DOCUMENT CONTENT, 'all the translated segments' instead");
         var many = Sent(Segs(120), 50, Doc(120), true);
-        Check(many.Count == 3 && many.All(s => s[0].Contains("# DOCUMENT CONTENT") && !s[1].Contains(ReviewDocument.WholeDocumentLine)),
+        Check(many.Count == 3 && many.All(s => s[0].Contains("# DOCUMENT CONTENT") && !s[1].Contains(ReviewDocument.WholeDocumentLine) && !s[1].Contains(ReviewDocument.AllTranslatedLine)),
               "Revise, 120 segments in requests of 50: every request keeps the document, no whole-document line");
         var part = Sent(Segs(5), 20, Doc(8), true);
         Check(part.Count == 1 && part[0][0].Contains("# DOCUMENT CONTENT"), "a request holding part of the document keeps it");
         var docUntranslated = Doc(5); docUntranslated.Add(new ReviewDocumentSegment("6", null, "Source 6.", ""));
         var rv = Sent(Segs(5), 20, docUntranslated, true);
         Check(rv.Count == 1 && !rv[0][0].Contains("# DOCUMENT CONTENT"), "Revise: an untranslated segment outside the scope does not bring it back (Revise lists translated segments)");
+        Check(rv[0][1].Contains(ReviewDocument.AllTranslatedLine) && !rv[0][1].Contains("whole document"),
+              "and the request says 'all the translated segments', never 'the whole document' (an empty segment is not in it)");
+        // As seen live (16 Dec): 79 segments, 69 of them empty, Revise on the 10 translated ones.
+        var live = Doc(79); for (int i = 10; i < 79; i++) live[i] = new ReviewDocumentSegment((i + 1).ToString(), null, "Source " + (i + 1) + ".", "");
+        var liveRun = Sent(Segs(10), 50, live, true);
+        Check(liveRun.Count == 1 && !liveRun[0][0].Contains("# DOCUMENT CONTENT") && liveRun[0][1].Contains(ReviewDocument.AllTranslatedLine)
+              && !liveRun[0][1].Contains("whole document"), "79 segments, 69 empty, Revise on the 10 translated: 'all the translated segments', not 'the whole document'");
+        // Proofread, Translation only: counts translated segments too, so the same wording.
+        Func<List<BatchSegment>, IList<ReviewDocumentSegment>, List<string[]>> SentTargetOnly = (sg, doc) => {
+            var seen = new List<string[]>();
+            new BatchProofreader().ProofreadAsync(sg, "English", "French", new AiSettings(), null, 20, CancellationToken.None, null, doc, null, true, null, false,
+                (sys, user, ct) => { lock (seen) seen.Add(new[] { sys, user }); return Task.FromResult(""); }).Wait();
+            return seen;
+        };
+        var prTO = SentTargetOnly(Segs(5), docUntranslated);
+        Check(prTO.Count == 1 && !prTO[0][0].Contains("# DOCUMENT CONTENT") && prTO[0][1].Contains(ReviewDocument.AllTranslatedLine)
+              && !prTO[0][1].Contains("whole document"), "Proofread, Translation only, an empty segment left out: 'all the translated segments'");
+        var clipTO = ClipboardRelay.FormatForProofreading(Segs(5), "English", "French", null, null, null, docUntranslated, true, true);
+        Check(!clipTO.Contains("# DOCUMENT CONTENT") && clipTO.Contains(ReviewDocument.AllTranslatedLine) && !clipTO.Contains("whole document"),
+              "Clipboard Proofread, Translation only: 'all the translated segments'");
         var pr = Sent(Segs(5), 20, docUntranslated, false);
         Check(pr.Count == 1 && pr[0][0].Contains("# DOCUMENT CONTENT"), "Proofread: the same untranslated segment keeps it (Proofread lists every segment)");
         var prWhole = Sent(Segs(5), 20, Doc(5), false);
         Check(prWhole.Count == 1 && !prWhole[0][0].Contains("# DOCUMENT CONTENT") && prWhole[0][1].Contains(ReviewDocument.WholeDocumentLine),
-              "Proofread, one request with the whole document: no # DOCUMENT CONTENT, the one line instead");
+              "Proofread, one request with the whole document: no # DOCUMENT CONTENT, 'the whole document' (every segment counted)");
         var clipRevise = ClipboardRelay.FormatForRevise(Segs(5), "English", "French", "Change vous to tu.", null, Doc(5), true, false);
-        Check(!clipRevise.Contains("# DOCUMENT CONTENT") && clipRevise.Contains(ReviewDocument.WholeDocumentLine), "Clipboard Revise: the document is not repeated");
+        Check(!clipRevise.Contains("# DOCUMENT CONTENT") && clipRevise.Contains(ReviewDocument.AllTranslatedLine) && !clipRevise.Contains("whole document"), "Clipboard Revise: the document is not repeated; 'all the translated segments'");
         var clipProof = ClipboardRelay.FormatForProofreading(Segs(5), "English", "French", null, null, null, Doc(5));
         Check(!clipProof.Contains("# DOCUMENT CONTENT") && clipProof.Contains(ReviewDocument.WholeDocumentLine), "Clipboard Proofread: the document is not repeated");
         var clipPart = ClipboardRelay.FormatForRevise(Segs(5), "English", "French", "Change vous to tu.", null, Doc(8), true, false);
-        Check(clipPart.Contains("# DOCUMENT CONTENT") && !clipPart.Contains(ReviewDocument.WholeDocumentLine), "Clipboard on part of the document keeps it");
+        Check(clipPart.Contains("# DOCUMENT CONTENT") && !clipPart.Contains(ReviewDocument.AllTranslatedLine), "Clipboard on part of the document keeps it");
         var docBig = Doc(10000); var segBig = Segs(10000);
         sw = Stopwatch.StartNew();
         bool whole10k;

@@ -174,8 +174,17 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>What a request says in place of # DOCUMENT CONTENT when it
-        /// holds the whole document.</summary>
+        /// holds the whole document: every segment counted (Proofread).</summary>
         public const string WholeDocumentLine = "The segments below are the whole document, in reading order.";
+
+        /// <summary>The same when only translated segments counted (Revise, and
+        /// Proofread's Translation only): segments not yet translated are not in
+        /// the request, so it must not call itself the whole document.</summary>
+        public const string AllTranslatedLine = "These are all the translated segments of the document, in reading order.";
+
+        /// <summary>The line for a request that holds the whole document, as
+        /// <see cref="RequestHoldsWholeDocument"/> decided it.</summary>
+        public static string WholeLine(bool translatedOnly) => translatedOnly ? AllTranslatedLine : WholeDocumentLine;
 
         private static string KeyOf(string file, string number) =>
             (file ?? "").ToLowerInvariant() + "|" + ReviewNumber.Key(number);

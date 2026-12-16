@@ -225,7 +225,7 @@ namespace Supervertaler.Trados.Core
             sb.AppendLine("**SEGMENTS TO REVIEW (" + segments.Count + " segments" +
                 (targetOnly ? ", translation only" : "") + "):**");
             sb.AppendLine();
-            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument);
+            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument, translatedOnly: targetOnly);
 
             foreach (var seg in segments)
                 RevisePrompt.AppendSegment(sb, "[SEGMENT " + ReviewNumber.Header(ReviewNumber.Of(seg)) + "]", seg.Origin,

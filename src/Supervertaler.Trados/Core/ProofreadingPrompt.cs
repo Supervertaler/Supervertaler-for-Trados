@@ -410,7 +410,7 @@ namespace Supervertaler.Trados.Core
                     + "Answer for each with its number as given here.");
                 sb.AppendLine();
             }
-            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument);
+            RevisePrompt.AppendWholeDocumentLine(sb, wholeDocument, translatedOnly: targetOnly);
 
             for (int i = 0; i < segments.Count; i++)
             {
