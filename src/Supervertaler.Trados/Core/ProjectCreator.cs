@@ -398,6 +398,42 @@ namespace Supervertaler.Trados.Core
             return withStop ? s + "." : s;
         }
 
+        internal const string TranslationCountAdvice =
+            "Run Batch Tasks > Translation Count in Studio to get progress bars.";
+
+        /// <summary>
+        /// Runs Studio's Translation Count through <paramref name="runTask"/>,
+        /// which returns the task's status. Without it a new project has no
+        /// confirmation baseline: Studio's Files view shows an empty Progress
+        /// (Segments) column, and once segments are confirmed the Not Translated
+        /// count goes negative (Studio 2026, 16 Dec 2026). The project is usable
+        /// either way, so a failure is a warning, never an error: null when the
+        /// count ran, otherwise the sentence to pass on to the user.
+        /// </summary>
+        internal static string TranslationCountWarning(Func<string> runTask)
+        {
+            string why;
+            try
+            {
+                var status = runTask() ?? "";
+                if (!IsFailedStatus(status)) return null;
+                why = "task status " + status;
+            }
+            catch (Exception ex)
+            {
+                var e = ex is System.Reflection.TargetInvocationException && ex.InnerException != null ? ex.InnerException : ex;
+                why = Sentence(e.Message, false);
+            }
+            return $"Studio's Translation Count did not run on the new project ({why}). " + TranslationCountAdvice;
+        }
+
+        /// <summary>A Studio task status that means the task did not do its work.</summary>
+        internal static bool IsFailedStatus(string status) =>
+            status.IndexOf("Fail", StringComparison.OrdinalIgnoreCase) >= 0
+            || status.IndexOf("Cancel", StringComparison.OrdinalIgnoreCase) >= 0
+            || status.IndexOf("Reject", StringComparison.OrdinalIgnoreCase) >= 0
+            || status.IndexOf("Invalid", StringComparison.OrdinalIgnoreCase) >= 0;
+
         private static string Article(string ext) =>
             "aeiou".IndexOf(char.ToLowerInvariant(ext.TrimStart('.').FirstOrDefault())) >= 0 ? "an" : "a";
 

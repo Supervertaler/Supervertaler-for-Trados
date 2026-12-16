@@ -308,6 +308,19 @@ try {
 
     Check (Test-Path (Join-Path $loc 'Acme PROJ-004\keep.txt')) 'the non-empty folder that was refused is untouched'
 
+    # ---- Translation Count: a failure is a warning, never an error -------------------
+    $mCount = $PC.GetMethod('TranslationCountWarning', $Static)
+    $advice = 'Run Batch Tasks > Translation Count in Studio to get progress bars.'
+    function CountWarning([scriptblock]$body) { return $mCount.Invoke($null, [object[]]@([Func[string]]$body)) }
+    Check ($null -eq (CountWarning { 'Completed' })) 'translation count: completed - no warning'
+    Check ($null -eq (CountWarning { $null })) 'translation count: no task returned - no warning'
+    $w = CountWarning { 'Failed' }
+    Check ($w -like "*task status Failed*" -and $w.EndsWith($advice)) "translation count: failed status - warning with the advice ($w)"
+    $w = CountWarning { 'Cancelled' }
+    Check ($w -like "*Cancelled*" -and $w.EndsWith($advice)) "translation count: cancelled - warning ($w)"
+    $w = CountWarning { throw [InvalidOperationException]::new('no target files found') }
+    Check ($w -like "*no target files found*" -and $w.EndsWith($advice)) "translation count: task throws - caught, warning with the advice ($w)"
+
     # ---- scale -----------------------------------------------------------------------
     $big = Join-Path $work 'big'
     $files = [System.Collections.Generic.List[string]]::new()

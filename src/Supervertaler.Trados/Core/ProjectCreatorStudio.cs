@@ -129,10 +129,7 @@ namespace Supervertaler.Trados.Core
                             unconverted.Add(StripSdlxliff(DisplayName(f)));
 
                 var status = task?.Status.ToString() ?? "";
-                bool statusBad = status.IndexOf("Fail", StringComparison.OrdinalIgnoreCase) >= 0
-                              || status.IndexOf("Cancel", StringComparison.OrdinalIgnoreCase) >= 0
-                              || status.IndexOf("Reject", StringComparison.OrdinalIgnoreCase) >= 0
-                              || status.IndexOf("Invalid", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool statusBad = ProjectCreator.IsFailedStatus(status);
                 if (unconverted.Count > 0 || statusBad)
                 {
                     string detail;
@@ -143,6 +140,34 @@ namespace Supervertaler.Trados.Core
                           "Leave them out and ask again." + detail
                         : $"Studio could not prepare the files (task status {status})." + detail);
                 }
+
+                // ---- Translation Count: the confirmation baseline -------------
+                // Studio's Prepare leaves confirmation statistics behind; the
+                // three tasks above do not. Without them the Files view's
+                // Progress (Segments) column stays empty and Not Translated goes
+                // negative as segments are confirmed. Word Count does not fix
+                // that, Translation Count does. Optional: a warning on failure.
+                step = "counting the translations";
+                progress?.Invoke(step);
+                var targetIds = langs
+                    .SelectMany(l => project.GetTargetLanguageFiles(new Language(l)))
+                    .Where(f => f.Role == FileRole.Translatable)
+                    .Select(f => f.Id).ToArray();
+                EventHandler<TaskStatusEventArgs> onCountStatus = (s, e) =>
+                {
+                    try { progress?.Invoke($"counting the translations: {e.PercentComplete}%"); } catch { }
+                };
+                EventHandler<TaskMessageEventArgs> onCountMsg = (s, e) =>
+                {
+                    try { var text = MessageText(e?.Message); if (text != null) message?.Invoke(e.Message.Level + ": " + text); } catch { }
+                };
+                var countWarning = ProjectCreator.TranslationCountWarning(() =>
+                {
+                    if (targetIds.Length == 0) throw new InvalidOperationException("no target files found");
+                    return project.RunAutomaticTask(targetIds, AutomaticTaskTemplateIds.TranslationCount,
+                        onCountStatus, onCountMsg)?.Status.ToString();
+                });
+                if (countWarning != null) result.Warnings.Add(countWarning);
 
                 // The caller's own additions (the example project's TM). It
                 // returns a warning instead of throwing: what it adds is optional.

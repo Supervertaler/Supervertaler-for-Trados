@@ -11,6 +11,9 @@
 
 ## [18.20.215 / 19.20.215] – Unreleased
 
+### Fixed
+- **A project made with the MCP server's create_project now shows its progress in Studio's Files view.** The Progress (Segments) column stayed empty, and Confirmation Statistics showed a negative Not Translated count once segments were confirmed. create_project now runs Translation Count on the new files; if that fails, it says so. For a project made before, select its files and run Batch Tasks > Translation Count.
+
 ## [18.20.214 / 19.20.214] – 2026-12-16
 
 ### Added
