@@ -109,6 +109,8 @@ try {
     Check ([Math]::Abs($src.Left - $url.Left) -le 1 -and [Math]::Abs($tgt.Right - $url.Right) -le 2) "@${pct}%: the columns line up with the full-width fields (src $($src.Left)/url $($url.Left), tgt $($tgt.Right)/url $($url.Right))"
     $gap = $tgt.Left - $src.Right
     Check ($gap -ge (Px 10) -and $gap -le (Px 22)) "@${pct}%: gutter between the columns is scaled ($gap px)"
+    $rev = @($panel.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Text -eq [string][char]0x21C4 }) | Select-Object -First 1
+    Check ($rev -ne $null -and -not $rev.Bounds.IntersectsWith($src.Bounds) -and -not $rev.Bounds.IntersectsWith($tgt.Bounds) -and $rev.Left -ge $src.Right -and $rev.Right -le $tgt.Left) "@${pct}%: the swap button sits in the gutter, on neither head term (button $($rev.Left)-$($rev.Right), fields end $($src.Right) / start $($tgt.Left))"
     $btns = @($panel.Controls | Where-Object { $_ -is [Windows.Forms.Button] -and $_.Top -ge $srcList.Top -and $_.Top -lt $srcList.Bottom })
     $outside = @($btns | Where-Object { $_.Right -gt $panel.ClientSize.Width })
     $onList = @($btns | Where-Object { $_.Bounds.IntersectsWith($srcList.Bounds) -or $_.Bounds.IntersectsWith($tgtList.Bounds) })
@@ -145,6 +147,7 @@ try {
     Check ($forbidden.Bottom - $panel.AutoScrollPosition.Y -le $reach) "@${pct}%: half height, the last check box can be scrolled to"
     Check ($client.Contains($abs)) "@${pct}%: half height, Add stays on the dialog"
     Check ([Math]::Abs($src.Width - $tgt.Width) -le 1 -and $tgt.Right -le $panel.ClientSize.Width) "@${pct}%: half height, columns still fit beside the scroll bar"
+    Check ($rev -ne $null -and -not $rev.Bounds.IntersectsWith($src.Bounds) -and -not $rev.Bounds.IntersectsWith($tgt.Bounds)) "@${pct}%: half height, the swap button is still on neither head term (button $($rev.Left)-$($rev.Right), fields end $($src.Right) / start $($tgt.Left))"
 
     $dlg.Close(); $dlg.Dispose()
 }

@@ -50,6 +50,10 @@ namespace Supervertaler.Trados.Controls
         // Main fields
         private TextBox _txtSource;
         private TextBox _txtTarget;
+        // The ⇄ button in the gutter between the head-term fields. It is
+        // wider than the gap a column leaves at its edge, so the column pass
+        // would skip it; LayoutColumns centres it in the gutter instead.
+        private Button _btnReverse;
         private TextBox _txtSourceAbbr;
         private TextBox _txtTargetAbbr;
         private TextBox _txtDefinition;
@@ -480,6 +484,7 @@ namespace Supervertaler.Trados.Controls
                 _txtTarget.Text = tmp;
             };
             _contentPanel.Controls.Add(btnReverse);
+            _btnReverse = btnReverse;
 
             _txtTarget = new TextBox
             {
@@ -928,6 +933,15 @@ namespace Supervertaler.Trados.Controls
                 {
                     b.Ctl.Left = colX + inset;
                 }
+            }
+
+            // The swap button sits in the gutter, which belongs to neither
+            // column: centre it there, never wider than the gutter, so at any
+            // scaling it covers neither head-term field.
+            if (_btnReverse != null)
+            {
+                if (_btnReverse.Width > gutter) _btnReverse.Width = gutter;
+                _btnReverse.Left = leftX + colWidth + (gutter - _btnReverse.Width) / 2;
             }
         }
 
