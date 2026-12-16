@@ -9,7 +9,7 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.214 / 19.20.214] – Unreleased
+## [18.20.214 / 19.20.214] – 2026-12-16
 
 ### Added
 - ★ **Project instructions: a file in the Studio project folder that every AI task in the project follows, above the memory bank.** Write the client's instructions or a brief in `supervertaler-instructions.md` (or `.nl-BE.md` for one language) beside the project file; Batch Translate, Proofread, Revise, Clipboard Mode, the AI Assistant, AutoPrompt and the MCP tools send it, and Preview prompt and the bank's **Report** show it. Open it, or create it, with **Instructions** on the SuperMemory toolbar.
