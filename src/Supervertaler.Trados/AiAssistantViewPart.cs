@@ -781,6 +781,11 @@ namespace Supervertaler.Trados
             // Load SuperMemory KB context (if vault exists): the whole bank
             // within the budget, the same on every message.
             var kbPromptSection = LoadKbContextForPrompt(projectName, sourceLang, targetLang);
+            // A chosen bank with no folder sends nothing: say so once, as the
+            // Batch log and the prompt preview do.
+            var missingBank = TranslationBankContext.MissingBankChatNotice(
+                _settings?.AiSettings, _settings?.AiSettings?.ActiveMemoryBankName);
+            if (missingBank != null) AddNoticeMessage(missingBank);
 
             var chatCtx = new ChatContext
             {
