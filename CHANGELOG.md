@@ -11,6 +11,10 @@
 
 ## [18.20.215 / 19.20.215] – Unreleased
 
+### Changed
+
+- **The About dialogue lists the EverTM shortcut.** Alt+Shift+1…9, which inserts match 1 to 9 from the EverTM Matches panel, now appears under Keyboard shortcuts.
+
 ### Fixed
 
 - **Edit term entry: the ⇄ swap button no longer covers the target term.** When the dialogue was narrow enough to scroll, most visibly at 250% scaling, the button between the two head terms stayed where it was while the columns moved, and hid the first letter of the target term. It now stays centred between the two fields at any size and scaling.

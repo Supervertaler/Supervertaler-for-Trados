@@ -246,6 +246,7 @@ namespace Supervertaler.Trados.Controls
                 // Alt+0 is registered too ("insert term digit 0"), so the range
                 // is 0-9, not the 1-9 this said until 20.184.
                 ("Alt+0\u20269",  "Insert term from TermLens panel"),
+                ("Alt+Shift+1\u20269", "Insert match from EverTM Matches panel"),
                 ("F1",            "Context-sensitive help"),
             };
 
