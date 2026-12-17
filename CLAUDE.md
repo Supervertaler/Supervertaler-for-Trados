@@ -320,6 +320,14 @@ Memory banks are stored as interlinked Markdown files under `<Root>/memory-banks
 - **Deleted banks are moved to `memory-banks/.trash/<name>-<timestamp>`**, not deleted. `ListMemoryBanks` skips dot-prefixed folders, so a bank vanishes from every list while staying restorable by renaming the folder back. `_shared` can be neither renamed nor deleted: the reader loads it by that exact name.
 - **Write bank files through core's `BankFileStore`, never `File.Write*`.** The banks disagree on line endings – most files are CRLF, many are LF-only – so writing back whatever WinForms or `File.WriteAllLines` produced rewrites every line and turns a one-word edit into a whole-file diff in Obsidian and git (Quick Add did exactly that until 199). `BankFileStore` keeps each file's endings, final newline and BOM, checks a content-hash version so an Obsidian, colleague or memoQ edit is never clobbered, keeps one `.bak` per file in `<data folder>\backups\memory-banks\` (never in the bank or team folder), and writes through `AtomicFile`. The MCP write tools (`read_supermemory_file`, `write_supermemory_file`, `update_supermemory_section`, `append_terminology_row`), Quick Add and `BankFileEditorDialog` all use it; `ForAgent()` also refuses writes while the team folder is unreachable. `reference/` notes (Quick Add's raw note, `get_tracked_changes(save=true)`) are new files and still written directly.
 
+### Team usage log (216)
+
+Usage is personal by default: each request is a line in the person's own `trados\usage\usage-YYYY-MM.jsonl`. Only for a person who ticked **Settings > General > Team folder > Also write my AI usage and costs to the team folder** are their lines also copied to `<team folder>\usage-logs\` as CSV, one file per person, per computer, per month (`Core\TeamUsageLog.cs`, `tools\team_usage_log_test.ps1`).
+
+- **The own log is the master; the team file only catches up.** No queue: the id on the team file's last line is looked up in the own log. The copy runs on a background thread and must never be awaited by a translation.
+- **The team file never carries** error text, or project, file and client names. `CsvLine` deliberately has no access to them; add a column at the END of `Headers` only.
+- **One writer per file.** The computer name is in the file name because a synced data folder holds several computers' lines, and each copies only its own.
+
 ### Context composition (open design question)
 
 Memory banks are **one of several context sources** the assistant consults, alongside termbases, TM matches, document content, and segment metadata. The docs framing ("replaces traditional TM/TB") was a marketing simplification that got rewritten in Step 6 – memory banks complement the other sources, they do not replace them. Whether stacking all sources at once is additive or noisy is an open question that needs empirical testing with real projects. See `notes/multi-bank-context-composition.md` for the memo.
