@@ -21,7 +21,7 @@ namespace Supervertaler.Trados.Core
             "project", "project_key", "file", "client", "src_lang", "tgt_lang",
             "input_regular", "input_cache_read", "input_cache_write", "input_cache_write_1h", "output",
             "input_total", "total_tokens", "source", "cost_usd", "cost_known",
-            "duration_s", "ok", "error"
+            "duration_s", "ok", "error", "user", "computer", "memory_bank"
         };
 
         private static string[] FieldsOf(UsageRecord r)
@@ -45,7 +45,7 @@ namespace Supervertaler.Trados.Core
                 r.CostKnown ? "true" : "false",
                 r.DurationS.ToString("0.###", CultureInfo.InvariantCulture),
                 r.Ok ? "true" : "false",
-                r.Error ?? ""
+                r.Error ?? "", r.User ?? "", r.Computer ?? "", r.MemoryBank ?? ""
             };
         }
 

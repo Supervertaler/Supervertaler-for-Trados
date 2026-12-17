@@ -44,6 +44,20 @@ namespace Supervertaler.Trados.Core
             }
         }
 
+        /// <summary>
+        /// The memory bank as the ledger names it: null when none is chosen.
+        /// The setting reads "default" when nothing was chosen, so that name is
+        /// left out; no folder is looked at, because this runs as a request
+        /// completes and the banks may be on a network share.
+        /// </summary>
+        internal static string ChosenBank(string activeSetting)
+        {
+            var name = (activeSetting ?? "").Trim();
+            if (name.Length == 0 || string.Equals(name, UserDataPath.DefaultMemoryBankName, StringComparison.OrdinalIgnoreCase))
+                return null;
+            return name;
+        }
+
         public static void Record(PromptLogEntry entry, TermLensSettings settings)
         {
             try
@@ -75,6 +89,9 @@ namespace Supervertaler.Trados.Core
                     DurationS = entry.Duration.TotalSeconds,
                     Ok = !entry.IsError,
                     Error = entry.IsError ? entry.ErrorMessage : null,
+                    User = Environment.UserName,
+                    Computer = Environment.MachineName,
+                    MemoryBank = ChosenBank(settings?.AiSettings?.ActiveMemoryBankName),
                 };
 
                 if (entry.Characters.HasValue)

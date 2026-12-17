@@ -55,5 +55,16 @@ namespace Supervertaler.Trados.Core
         /// before 208 and whenever nothing was written for an hour.
         /// </summary>
         [DataMember(Name = "in_cache_write_1h", Order = 24, EmitDefaultValue = false)] public int InputCacheWrite1h { get; set; }
+        /// <summary>
+        /// Who made the request and on which computer (the Windows user and
+        /// computer names), from 216. The ledger is one person's, but a data
+        /// folder synced between two computers holds both computers' lines, and
+        /// the copy to the team folder (<see cref="TeamUsageMirror"/>) must take
+        /// only this computer's. Absent in older lines.
+        /// </summary>
+        [DataMember(Name = "user", Order = 25, EmitDefaultValue = false)] public string User { get; set; }
+        [DataMember(Name = "computer", Order = 26, EmitDefaultValue = false)] public string Computer { get; set; }
+        /// <summary>The project's memory bank chosen at the time, from 216; absent when none was.</summary>
+        [DataMember(Name = "memory_bank", Order = 27, EmitDefaultValue = false)] public string MemoryBank { get; set; }
     }
 }

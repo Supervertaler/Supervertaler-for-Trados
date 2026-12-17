@@ -574,6 +574,22 @@ namespace Supervertaler.Trados.Settings
         public bool IsUsageLogEnabled => PersistUsageLog ?? true;
 
         /// <summary>
+        /// Off by default. When the person ticks it (Settings > General > Team
+        /// folder), their usage lines are also written to the team folder's
+        /// usage-logs folder, where colleagues can read them
+        /// (<see cref="Core.TeamUsageLog"/>). Each person decides for themselves.
+        /// </summary>
+        [DataMember(Name = "teamUsageLog")]
+        public bool TeamUsageLog { get; set; }
+
+        /// <summary>
+        /// From when lines are shared, UTC: the first day of the month in which
+        /// the box was ticked. Nothing older is ever copied to the team folder.
+        /// </summary>
+        [DataMember(Name = "teamUsageLogSince", EmitDefaultValue = false)]
+        public string TeamUsageLogSince { get; set; }
+
+        /// <summary>
         /// Optional soft monthly spend budget in USD (0 = no budget). When set,
         /// starting a batch translation after this month's logged spend has reached
         /// the budget shows a warn-and-continue prompt. Advisory only — never blocks.

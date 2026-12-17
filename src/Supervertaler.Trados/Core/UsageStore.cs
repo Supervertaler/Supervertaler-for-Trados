@@ -32,6 +32,9 @@ namespace Supervertaler.Trados.Core
                 {
                     File.AppendAllText(path, line + "\n", new UTF8Encoding(false));
                 }
+                // The copy to the team folder, when the person switched it on.
+                // Returns at once: the copying is done on a thread of its own.
+                TeamUsageLog.Signal();
             }
             catch { /* never let logging disrupt translation */ }
         }

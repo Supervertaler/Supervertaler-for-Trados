@@ -67,6 +67,7 @@ namespace Supervertaler.Trados.Settings
         private TextBox _txtTeamFolder;
         private string _teamFolderPending;   // what OK will save; null = none
         private bool _copyToTeamFolder;      // copy this computer's banks and prompts there on OK
+        private CheckBox _chkTeamUsageLog;   // also write my usage lines to the team folder
         private Label _lblDataFolderMove;
         private string _dataFolderMoveTarget; // where OK will copy the data folder; null = no move
         private bool _dataFolderSwitchOnly;   // the target already holds a data folder: switch, copy nothing
@@ -570,6 +571,7 @@ namespace Supervertaler.Trados.Settings
                 _teamFolderPending = null;
                 _copyToTeamFolder = false;
                 _txtTeamFolder.Text = "";
+                UpdateTeamUsageLogBox();
             };
             RowG(root, ref row, "Team folder:", FlowG(_txtTeamFolder, btnTeamBrowse, btnTeamClear));
             SpanG(root, ref row, NoteG("(restart required)"));
@@ -589,6 +591,28 @@ namespace Supervertaler.Trados.Settings
                 var ok = NoteG("In use: memory banks and prompts come from the team folder.");
                 ok.MaximumSize = new Size(UiScale.Pixels(520), 0);
                 SpanG(root, ref row, ok);
+            }
+
+            // Usage lines to the team folder: each person's own choice, off by default.
+            _chkTeamUsageLog = CheckG("Also write my AI usage and costs to the team folder");
+            SpanG(root, ref row, _chkTeamUsageLog);
+            var usageNote = NoteG(
+                "Off unless you tick it. Everyone who can open the team folder can then see, for each of your AI " +
+                "requests: your Windows user name and computer name, the date and time, the mode, the provider and " +
+                "model, the memory bank, the tokens and the estimated cost. Never written there: prompts, source or " +
+                "target text, chat, API keys, or the names of projects, files and clients. Your requests of this " +
+                "month so far are included; earlier months are not. The files go to the usage-logs folder in the " +
+                "team folder, one CSV file per person per month. Needs the token-usage log in AI Settings, which is " +
+                "on unless you switched it off.");
+            usageNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
+            SpanG(root, ref row, usageNote);
+            var usageStatus = Core.TeamUsageLog.StatusLine();
+            if (usageStatus != null && _settings.AiSettings != null && _settings.AiSettings.TeamUsageLog)
+            {
+                var st = NoteG(usageStatus);
+                st.MaximumSize = new Size(UiScale.Pixels(520), 0);
+                if (Core.TeamUsageLog.Problem != null) st.ForeColor = Color.FromArgb(176, 80, 0);
+                SpanG(root, ref row, st);
             }
 
             // ─── Diagnostics ───
@@ -1482,6 +1506,8 @@ namespace Supervertaler.Trados.Settings
             _chkCaseSensitive.Checked = _settings.CaseSensitiveMatching;
             _chkAdaptCasing.Checked = _settings.AdaptTermCasing;
             _chkUsageStats.Checked = _settings.UsageStatisticsEnabled;
+            _chkTeamUsageLog.Checked = _settings.AiSettings != null && _settings.AiSettings.TeamUsageLog;
+            UpdateTeamUsageLogBox();
             _chkSuperSearchInTab.Checked = _settings.SuperSearchInAssistantTab;
             _chkStampProject.Checked = _settings.StampStudioTmProject;
             _chkStampClient.Checked = _settings.StampStudioTmClient;
@@ -2216,6 +2242,7 @@ namespace Supervertaler.Trados.Settings
                 _teamFolderPending = chosen;
                 _txtTeamFolder.Text = chosen;
                 _copyToTeamFolder = false;
+                UpdateTeamUsageLogBox();
 
                 bool teamIsEmpty = !System.IO.Directory.Exists(System.IO.Path.Combine(chosen, "memory-banks"))
                                    && !System.IO.Directory.Exists(System.IO.Path.Combine(chosen, "prompt_library"));
@@ -2410,6 +2437,15 @@ namespace Supervertaler.Trados.Settings
                 caption, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
+        /// <summary>The usage box can only be ticked while a team folder is set.</summary>
+        private void UpdateTeamUsageLogBox()
+        {
+            if (_chkTeamUsageLog == null) return;
+            bool hasTeam = !string.IsNullOrWhiteSpace(_teamFolderPending);
+            _chkTeamUsageLog.Enabled = hasTeam;
+            if (!hasTeam) _chkTeamUsageLog.Checked = false;
+        }
+
         /// <summary>Saves the team folder when it changed. False when it could
         /// not be saved, after telling the user.</summary>
         private bool SaveTeamFolderIfChanged()
@@ -2472,6 +2508,15 @@ namespace Supervertaler.Trados.Settings
             _settings.CaseSensitiveMatching = _chkCaseSensitive.Checked;
             _settings.AdaptTermCasing = _chkAdaptCasing.Checked;
             _settings.UsageStatisticsEnabled = _chkUsageStats.Checked;
+            if (_settings.AiSettings != null)
+            {
+                // Ticking it shares from the first day of this month; a tick
+                // that was already there keeps its date.
+                bool share = _chkTeamUsageLog.Checked;
+                if (share && !_settings.AiSettings.TeamUsageLog)
+                    _settings.AiSettings.TeamUsageLogSince = Core.TeamUsageLog.StartOfThisMonth();
+                _settings.AiSettings.TeamUsageLog = share;
+            }
             _settings.SuperSearchInAssistantTab = _chkSuperSearchInTab.Checked;
             _settings.StampStudioTmProject = _chkStampProject.Checked;
             _settings.StampStudioTmClient = _chkStampClient.Checked;

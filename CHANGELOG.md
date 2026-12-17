@@ -11,6 +11,10 @@
 
 ## [18.20.216 / 19.20.216] – Unreleased
 
+### Added
+
+- **A team can collect its AI usage and costs in the team folder.** Tick **Also write my AI usage and costs to the team folder** under Settings > General > Team folder, and your usage lines are also written to its `usage-logs` folder as CSV, one file per person per month. Colleagues with access can see who, when, which model, the memory bank, tokens and estimated cost – never prompts, text, or project and client names. Off unless you tick it. The usage log and its export now also record the memory bank.
+
 ### Changed
 
 - **A memory bank's name can start or end with an underscore.** **+ New memory bank…** and **Rename** in the Library tab used to remove an underscore at the start or end of the name you typed, so a bank such as `_draft-acme`, which sorts to the end of the list, had to be made in File Explorer. The underscore is now kept. `_shared` stays reserved for the shared bank.
