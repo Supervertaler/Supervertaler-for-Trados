@@ -16,7 +16,7 @@
 #   2  The sanitised name is still the fallback, and nothing reaches outside the
 #      banks folder (..\, a separator, a wildcard, .trash).
 #   3  A chosen bank with no folder says so: in the run's log and the preview's
-#      warning, with _shared still sent beside it.
+#      warning, with _shared still sent beside it; in the chat as a notice, once.
 #      None for the default bank or with SuperMemory off.
 #   4  Rename works for such a folder, and a case-only rename still works.
 #   5  Scale: 1,000 banks, 10,000 lookups.
@@ -240,10 +240,21 @@ try {
     $n2 = @($t2.Result.Log | Where-Object { $_ -match 'was not found' }).Count
     Check ($n2 -eq 1) "asked twice for one document, the warning is there once ($n2)"
 
+    # The chat pane: the same line as a notice, once, not under every message.
+    $chat = Method $tbc 'MissingBankChatNotice' 2
+    $m1 = $chat.Invoke($null, @($ai, 'gone-bank'))
+    $m2 = $chat.Invoke($null, @($ai, 'gone-bank'))
+    Check ($m1 -match "^SuperMemory: the memory bank 'gone-bank' was not found" -and $null -eq $m2) `
+        'the chat shows the warning on the first message, and not again on the next'
+    Check ($null -eq $chat.Invoke($null, @($aiOff, 'gone-bank')) -and $null -eq $chat.Invoke($null, @($ai, 'normal-bank'))) `
+        '  none with SuperMemory off or for a bank that is there'
+    Check ($null -ne $chat.Invoke($null, @($ai, 'gone-bank'))) '  and after a bank that is there, a missing one is shown again'
+
     # Once the folder is back, the warning goes.
     MakeBank $banks 'gone-bank' 'Back again.' | Out-Null
     $t3 = (Method $tbc 'ForDocument' 9).Invoke($null, $argv); $t3.Wait()
     Check ($t3.Result.Block -match 'Back again' -and $null -eq $t3.Result.SelectionProblem) 'when the folder is made, the same document gets the bank and no warning'
+    Check ($null -eq $chat.Invoke($null, @($ai, 'gone-bank'))) '  and the chat shows nothing for it'
 
     # ---- 4. rename -------------------------------------------------------------
     $rename = Method $udp 'TryRenameMemoryBank' 4

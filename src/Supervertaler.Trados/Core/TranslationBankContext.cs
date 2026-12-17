@@ -263,6 +263,27 @@ namespace Supervertaler.Trados.Core
             }
         }
 
+        // The missing-bank line the chat last showed; null once the bank is found.
+        private static string _chatNoticeShown;
+
+        /// <summary>
+        /// The <see cref="MissingBankLine"/> for the chat pane, which shows it as
+        /// a notice: returned the first time a message goes out without the chosen
+        /// bank, then null until the bank changes or its folder comes back, so the
+        /// chat says it once rather than under every message.
+        /// </summary>
+        internal static string MissingBankChatNotice(AiSettings ai, string bankName)
+        {
+            var line = MissingBankLine(ai, bankName);
+            lock (_missingLock)
+            {
+                if (line == null) { _chatNoticeShown = null; return null; }
+                if (string.Equals(_chatNoticeShown, line, StringComparison.Ordinal)) return null;
+                _chatNoticeShown = line;
+                return line;
+            }
+        }
+
         /// <summary>
         /// A copy of <paramref name="bank"/> (null: nothing from the bank) with
         /// <paramref name="line"/> first in its log and in
