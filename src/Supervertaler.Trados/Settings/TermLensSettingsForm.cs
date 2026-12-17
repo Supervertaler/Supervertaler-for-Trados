@@ -776,7 +776,9 @@ namespace Supervertaler.Trados.Settings
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
                 Anchor = AnchorStyles.Right,
-                Margin = Padding.Empty
+                // Down a little, so the buttons' text is level with the label
+                // and the filter box's text (it sat 2 px higher at 100%).
+                Margin = new Padding(0, UiScale.Pixels(4), 0, 0)
             };
             tbButtonFlow.Controls.AddRange(new Control[]
             {
@@ -859,55 +861,53 @@ namespace Supervertaler.Trados.Settings
                 SelectionForeColor = Color.FromArgb(40, 40, 40)
             };
             // Columns
-            // DataGridView column widths are fixed pixels and do NOT participate
-            // in AutoScaleMode.Dpi scaling (the grid scales row heights and
-            // fonts but not explicit column widths). At 150% Windows display
-            // scaling the bold "Write" / "Read" / "Terms" headers in their
-            // 54/60-px columns clipped to "Wr..." / "Ter..." – widths bumped
-            // here to give comfortable headroom at any DPI.
+            // The tick-box columns and Terms get their width from their header
+            // text, measured by the grid in the header's own font
+            // (FitNarrowColumns) - so they are right at any display scaling.
+            // They used to have fixed widths in pixels (80, 80, 90, 56, 56, 80),
+            // which nothing scales: at 250% the headers read "Re...", "W...",
+            // "Pro..." and "Te...". Never give these a pixel Width again.
+            // MinimumWidth keeps a short header ("CS", "AI") easy to click.
+            // Not AutoSizeMode.ColumnHeader: with that the grid measures the
+            // headers again for every row added, 0.4 s at 1,000 termbases.
             var colRead = new DataGridViewCheckBoxColumn
             {
                 Name = "colRead",
                 HeaderText = "Read",
-                Width = 80,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Click header to select/deselect all"
             };
             var colWrite = new DataGridViewCheckBoxColumn
             {
                 Name = "colWrite",
                 HeaderText = "Write",
-                Width = 80,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Click header to select/deselect all"
             };
             var colProject = new DataGridViewCheckBoxColumn
             {
                 Name = "colProject",
                 HeaderText = "Project",
-                Width = 90,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Mark as project termbase (shown in pink). Click header to clear."
             };
             var colCS = new DataGridViewCheckBoxColumn
             {
                 Name = "colCS",
                 HeaderText = "CS",
-                Width = 56,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Case-sensitive matching for this termbase."
             };
             var colAi = new DataGridViewCheckBoxColumn
             {
                 Name = "colAi",
                 HeaderText = "AI",
-                Width = 56,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Send this termbase's terms to the AI (Chat, AutoPrompt, batch operations). Click header to select/deselect all."
             };
             var colName = new DataGridViewTextBoxColumn
@@ -922,9 +922,7 @@ namespace Supervertaler.Trados.Settings
                 Name = "colTermCount",
                 HeaderText = "Terms",
                 ReadOnly = true,
-                Width = 80,
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
                     Alignment = DataGridViewContentAlignment.MiddleRight
@@ -941,6 +939,9 @@ namespace Supervertaler.Trados.Settings
             {
                 colRead, colWrite, colProject, colCS, colAi, colName, colTermCount, colLanguages
             });
+            // If the list's fonts change later, fit again.
+            _dgvTermbases.FontChanged += (s, ev) => FitNarrowColumns();
+            _dgvTermbases.ColumnHeadersDefaultCellStyleChanged += (s, ev) => FitNarrowColumns();
 
             // Enforce radio-button behaviour on the Project column (only one can be project)
             _dgvTermbases.CellContentClick += OnGridCellContentClick;
@@ -1738,8 +1739,45 @@ namespace Supervertaler.Trados.Settings
                 }
             }
 
+            FitNarrowColumns();
+
             // A filter typed before an import, add or remove still applies to the new list.
             ApplyTermbaseFilter();
+        }
+
+        /// <summary>
+        /// Sets the width of the tick-box columns and of Terms from their text,
+        /// in the fonts they are drawn in, so nothing is cut off to "Re..." or
+        /// "13,..." at any display scaling. Each tick-box column is as wide as its
+        /// header; Terms is as wide as its header or its widest count, whichever
+        /// is wider, and never narrower than a seven-digit count (1,234,567).
+        /// Termbase and Languages share what is left. Measured once per fill,
+        /// however long the list is: the digits of the font are equally wide, so
+        /// the longest count is the widest.
+        /// </summary>
+        private void FitNarrowColumns()
+        {
+            if (_dgvTermbases == null || _dgvTermbases.Columns["colTermCount"] == null) return;
+
+            var terms = _dgvTermbases.Columns["colTermCount"];
+            var widest = 1234567.ToString("N0");
+            foreach (DataGridViewRow row in _dgvTermbases.Rows)
+            {
+                var text = row.Cells[terms.Index].Value as string;
+                if (text != null && text.Length > widest.Length) widest = text;
+            }
+            var style = terms.InheritedStyle;
+            terms.MinimumWidth = TextRenderer.MeasureText(widest, style.Font ?? _dgvTermbases.Font,
+                Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width
+                + style.Padding.Horizontal + UiScale.Pixels(6);
+
+            // Not AutoResizeColumn: it does nothing until the list has a window
+            // handle, and the list is first filled before the dialogue is shown.
+            foreach (var name in new[] { "colRead", "colWrite", "colProject", "colCS", "colAi", "colTermCount" })
+            {
+                var col = _dgvTermbases.Columns[name];
+                col.Width = Math.Max(col.MinimumWidth, col.HeaderCell.PreferredSize.Width);
+            }
         }
 
         /// <summary>
