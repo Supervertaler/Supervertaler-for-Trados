@@ -151,8 +151,8 @@ try {
     Check ((Pending $qa).Count -eq 1 -and $qa.OpenRouterModel -eq 'qwen/qwen3.8-27b') "the pending notice and the paid model are read back as they were"
     $texts = $qa.PendingModelNoticeTexts()
     $text = if ($texts.Count -eq 1) { $texts[0].Value } else { '' }
-    Check ($text.Contains('OpenRouter has withdrawn the free Qwen 3.8') -and $text.Contains('earlier version') -and $text.Contains('$0.45') -and $text.Contains('$3.00') -and $text.Contains('charged by OpenRouter') -and $text.Contains('AI Settings')) "the notice names the withdrawal, the earlier move, today's prices, who charges, and where to change it"
-    Check (-not $text.Contains('$0.06') -and -not $text.Contains('$1.96')) "and not the old prices"
+    Check ($text.Contains('OpenRouter has withdrawn the free Qwen 3.8') -and $text.Contains('earlier version') -and $text.Contains('whichever provider') -and $text.Contains('$0.99') -and $text.Contains('$3.20') -and $text.Contains('AI Settings')) "the notice names the withdrawal, the earlier move, that the price depends on the provider, its range, and where to change it"
+    Check (-not $text.Contains('$0.06') -and -not $text.Contains('$1.96') -and -not $text.Contains('$0.45')) "and not one provider's price"
     Check (-not $text.Contains([string][char]0x2014)) "the notice has no em dash"
 
     # The user never opens the pane, and something else saves: the notice is

@@ -121,15 +121,19 @@ namespace Supervertaler.Trados.Settings
         /// <para>The free Qwen entry is for 213 and 214 only, which moved it to
         /// the paid route: from 215 a saved free Qwen is left as it is and its
         /// requests fail saying why (core LlmModels.WithdrawnModels), so no new
-        /// notice is recorded, but one still pending is shown, at today's price.</para>
+        /// notice is recorded, but one still pending is shown. Its price depends
+        /// on the provider OpenRouter routes to, so the text gives the range
+        /// (openrouter.ai/api/v1/models/qwen/qwen3.8-27b/endpoints, 17 Dec 2026),
+        /// not one provider's price as 213 did.</para>
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> ModelMoveNotices =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["qwen/qwen3.8-27b:free"] =
                     "OpenRouter has withdrawn the free Qwen 3.8 27B model, and an earlier version of Supervertaler " +
-                    "moved you to the same model at its paid price, now $0.45 per million input tokens and $3.00 per " +
-                    "million output tokens, charged by OpenRouter. To use a different model, choose one in " +
+                    "moved you to the same model at its paid price. OpenRouter charges it at the rate of whichever " +
+                    "provider serves the request: on 17 December 2026 from $0.04 to $0.99 per million input tokens " +
+                    "and from $1.05 to $3.20 per million output tokens. To use a different model, choose one in " +
                     "Settings \u2192 AI Settings.",
             };
 
