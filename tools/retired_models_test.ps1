@@ -96,7 +96,7 @@ try {
     # 216: Google routes 3.5 Flash to 3.6 Flash, but moving the setting lost
     # the "minimal" thinking level 3.5 is sent, so it stays.
     $g35 = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"gemini","geminiModel":"gemini-3.5-flash"}}'))
-    Check ($g35.AiSettings.GeminiModel -eq 'gemini-3.5-flash' -and (Pending $g35.AiSettings).Count -eq 0) "Gemini 3.5 Flash is kept, with no notice: $($g35.AiSettings.GeminiModel)"
+    Check ($g35.AiSettings.GeminiModel -eq 'gemini-3.5-flash' -and -not $g35.AiSettings.MoveOffRetiredModels()) "Gemini 3.5 Flash is kept, and nothing is left to move: $($g35.AiSettings.GeminiModel)"
     foreach ($old in @('gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini')) {
         $o = $parse.Invoke($null, @([string]('{"aiSettings":{"openaiModel":"' + $old + '"}}')))
         Check ($o.AiSettings.OpenAiModel -eq 'gpt-6-luna') "$old as the main model goes to GPT-6 Luna, not GPT-5.4 Mini as before 215: $($o.AiSettings.OpenAiModel)"
