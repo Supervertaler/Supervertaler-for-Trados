@@ -233,7 +233,9 @@ try {
     Move-Item "$banks\_shared" $aside
     try {
         $task = Send $on 'no-such-bank' $nl 'Text.'
-        Check ($task.IsCompleted -and $null -eq (ResultOf $task)) "a bank that is not on disk, and no shared bank: no block, and no error"
+        # From 215 a chosen bank that is not there says so, in the log and the preview.
+        $gone = ResultOf $task
+        Check ($task.IsCompleted -and $null -ne $gone -and $null -eq $gone.Block -and @($gone.Log)[0] -like "SuperMemory: the memory bank 'no-such-bank' was not found*") "a bank that is not on disk, and no shared bank: no block, no error, and the log says it was not found"
         $task = Send $on '' $nl 'Text.'
         Check ($task.IsCompleted -and $null -eq (ResultOf $task)) "no bank of its own, no default bank, no shared bank: no block"
         New-Item -ItemType Directory -Force -Path "$banks\empty-bank" | Out-Null
@@ -244,7 +246,8 @@ try {
         Check ($null -eq (ResultOf $task)) "nor with an empty shared folder beside it"
         Remove-Item "$banks\_shared"
         $task = Send $on '..\..\outside' $nl 'Text.'
-        Check ($null -eq (ResultOf $task)) "a bank name that is not a folder name reads nothing outside the banks folder"
+        $odd = ResultOf $task
+        Check (($null -eq $odd -or $null -eq $odd.Block) -and ($null -eq $odd -or @($odd.Log)[0] -like ("*(no folder " + $banks + "\*"))) "a bank name that is not a folder name reads nothing outside the banks folder"
     } finally { Move-Item $aside "$banks\_shared" }
     $block = Block (Send $on 'no-such-bank' $nl 'Text.')
     Check ($block -match 'thin space') "with the shared bank back, a bank that is not on disk sends the shared one"

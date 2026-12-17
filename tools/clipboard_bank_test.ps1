@@ -233,8 +233,10 @@ try {
     $f0 = Formats $null
     Check (($f0.T + $f0.P + $f0.R) -notlike '*SUPERMEMORY*' -and ($f0.T + $f0.P + $f0.R) -notlike '*PROJECT INSTRUCTIONS*') 'B nothing at all: no section and no rule about one'
     $ai.IncludeSuperMemoryContext = $true
-    # A bank that does not exist and no _shared: nothing.
-    Check ($null -eq (Clip 'nosuchbank' 'doc-B2')) 'B a bank with nothing to read: no block'
+    # A bank that does not exist and no _shared: no block, and (from 215) the log says
+    # the chosen bank was not found, instead of leaving it out without a word.
+    $gone = Clip 'nosuchbank' 'doc-B2'
+    Check ($null -ne $gone -and $null -eq $gone.Block -and @($gone.Log)[0] -like "SuperMemory: the memory bank 'nosuchbank' was not found*") 'B a chosen bank with no folder: no block, and a log line saying it was not found'
 
     # ---- C. A large bank, nothing remembered -----------------------------------------
     $lastBefore = $lastF.GetValue($null); $keyBefore = $lastKeyF.GetValue($null)

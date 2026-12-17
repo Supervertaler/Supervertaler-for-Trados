@@ -349,10 +349,59 @@ namespace Supervertaler.Trados.Settings
             if (IsSharedBankName(bankName))
                 return Path.Combine(MemoryBanksRoot, MemoryBankReader.SharedBankName);
 
+            // A bank whose folder is there is read under the folder's own name.
+            // The list of banks shows folder names as they are on disk, and a
+            // folder made outside the plugin (File Explorer, Obsidian, a copied
+            // bank) need not be a name SanitizeBankName would make: run through
+            // it, "_draft_Test" became "draft_test", a folder that does not
+            // exist, and the bank shown as active sent nothing in any mode, with
+            // nothing in the log. Sanitising is for names typed by a user.
+            var onDisk = ExistingBankFolderName(bankName);
+            if (onDisk != null)
+                return Path.Combine(MemoryBanksRoot, onDisk);
+
             var safe = SanitizeBankName(bankName);
             if (string.IsNullOrEmpty(safe))
                 safe = DefaultMemoryBankName;
             return Path.Combine(MemoryBanksRoot, safe);
+        }
+
+        /// <summary>
+        /// The folder name, as it is on disk, of the bank called
+        /// <paramref name="bankName"/> under <see cref="MemoryBanksRoot"/>; null
+        /// when there is no such folder, or when the name could reach outside
+        /// that folder or is one <see cref="ListMemoryBanks"/> never shows (a
+        /// path separator, a wildcard or any other character a file name cannot
+        /// hold, a leading dot such as <c>..</c> or <c>.trash</c>). The name on
+        /// disk, not the one given: Windows matches folder names in any case,
+        /// and the reader takes the bank's name from its folder.
+        /// </summary>
+        internal static string ExistingBankFolderName(string bankName)
+        {
+            if (string.IsNullOrWhiteSpace(bankName)) return null;
+            if (bankName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
+            if (bankName.StartsWith(".", StringComparison.Ordinal)) return null;
+            if (bankName != bankName.Trim()) return null;
+
+            try
+            {
+                var root = MemoryBanksRoot;
+                if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) return null;
+
+                // Matched by name, not by listing every bank: a few microseconds,
+                // and the same however many banks there are.
+                foreach (var dir in new DirectoryInfo(root).GetDirectories(bankName, SearchOption.TopDirectoryOnly))
+                {
+                    // GetDirectories also matches 8.3 short names; only the real one counts.
+                    if (string.Equals(dir.Name, bankName, StringComparison.OrdinalIgnoreCase))
+                        return dir.Name;
+                }
+            }
+            catch
+            {
+                // A banks folder that cannot be looked at: fall back to the sanitised name.
+            }
+            return null;
         }
 
         /// <summary>
@@ -727,7 +776,10 @@ namespace Supervertaler.Trados.Settings
             }
 
             var source = GetMemoryBankDir(oldName);
-            var target = GetMemoryBankDir(safeName);
+            // The new name as typed and sanitised, never looked up on disk: for a
+            // case-only rename (Acme -> acme) the lookup would find the old folder
+            // itself, and the move would have nowhere to go.
+            var target = Path.Combine(MemoryBanksRoot, safeName);
 
             if (!Directory.Exists(source))
             {
@@ -736,7 +788,7 @@ namespace Supervertaler.Trados.Settings
             }
 
             // Case-only renames would fail the Exists check on Windows, so let
-            // those through: Directory.Move handles them.
+            // those through: the move below takes them in two steps.
             if (Directory.Exists(target) &&
                 !string.Equals(safeName, oldName, StringComparison.OrdinalIgnoreCase))
             {
@@ -746,7 +798,26 @@ namespace Supervertaler.Trados.Settings
 
             try
             {
-                Directory.Move(source, target);
+                if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Case only (Acme -> acme). .NET Framework refuses a move whose
+                    // paths differ only in case ("Source and destination path must
+                    // be different"), so it goes through a temporary name, and back
+                    // to the old one if the second step fails.
+                    // A dot name, which no list of banks shows, for the moment it exists.
+                    var step = Path.Combine(MemoryBanksRoot, ".renaming-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                    Directory.Move(source, step);
+                    try { Directory.Move(step, target); }
+                    catch
+                    {
+                        try { Directory.Move(step, source); } catch { /* the error below names the bank */ }
+                        throw;
+                    }
+                }
+                else
+                {
+                    Directory.Move(source, target);
+                }
                 sanitisedName = safeName;
                 return true;
             }

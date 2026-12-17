@@ -100,8 +100,9 @@ namespace Supervertaler.Trados.Core
 
             /// <summary>
             /// Why the model could not be asked which parts of the bank the document
-            /// needs, so that all of them went in; null when it was asked, or when
-            /// the bank is small enough not to need asking. For the prompt preview.
+            /// needs, so that all of them went in, or that the bank chosen was not
+            /// found (<see cref="MissingBankLine"/>); null when neither happened.
+            /// For the prompt preview, which shows it in amber.
             /// </summary>
             public string SelectionProblem;
 
@@ -190,6 +191,101 @@ namespace Supervertaler.Trados.Core
         /// <param name="createClient">A client for the model the translation uses, or
         /// null when there is none: then every article is kept.</param>
         internal static Task<Result> ForDocument(
+            AiSettings ai,
+            string bankName,
+            string projectName,
+            string sourceLang,
+            string targetLang,
+            string documentKey,
+            string fileName,
+            Func<string> documentText,
+            Func<LlmClient> createClient)
+        {
+            var task = ForDocumentCore(ai, bankName, projectName, sourceLang, targetLang,
+                documentKey, fileName, documentText, createClient);
+            var missing = MissingBankLine(ai, bankName);
+            if (missing == null) return task;
+
+            // A copy per caller: the remembered task is shared, and the line must
+            // not end up in it twice, nor stay there once the folder is back.
+            return task.ContinueWith(t => WithMissingBank(t.Status == TaskStatus.RanToCompletion ? t.Result : null, missing),
+                CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        // The folder last reported missing to the diagnostic log, so Alt+T on every
+        // segment writes it once, not once a segment.
+        private static readonly object _missingLock = new object();
+        private static string _missingReported;
+
+        /// <summary>
+        /// The line a translation's log and its prompt preview get when the bank
+        /// chosen for it has no folder, so nothing from it can be sent; null when
+        /// the bank is there, when none was chosen (the default bank, which most
+        /// data folders do not have) or when SuperMemory is switched off.
+        ///
+        /// <para>Until 215 this was silent: a bank the list showed as active sent
+        /// nothing in any mode, and neither the run's log nor the preview said so.
+        /// The <c>_shared</c> bank, when there is one, is still sent, and the line
+        /// says that too.</para>
+        /// </summary>
+        internal static string MissingBankLine(AiSettings ai, string bankName)
+        {
+            try
+            {
+                if (ai?.IncludeSuperMemoryContext == false) return null;
+                if (string.IsNullOrWhiteSpace(bankName)) return null;
+                if (string.Equals(bankName.Trim(), UserDataPath.DefaultMemoryBankName, StringComparison.OrdinalIgnoreCase)) return null;
+                if (UserDataPath.IsSharedBankName(bankName)) return null;
+
+                var bankDir = UserDataPath.GetMemoryBankDir(bankName);
+                if (Directory.Exists(bankDir)) return null;
+
+                var sharedSent = UserDataPath.HasBankToRead(bankDir);
+                var line = "SuperMemory: the memory bank '" + bankName + "' was not found (no folder "
+                    + bankDir + "), so nothing from it is sent"
+                    + (sharedSent ? ", only the " + MemoryBankReader.SharedBankName + " bank" : "")
+                    + ". Choose a bank in the SuperMemory list, or check that its folder is still there.";
+
+                bool report;
+                lock (_missingLock)
+                {
+                    report = !string.Equals(_missingReported, bankDir, StringComparison.OrdinalIgnoreCase);
+                    if (report) _missingReported = bankDir;
+                }
+                // Always written: a translation that goes out without the chosen bank
+                // must leave a trace whatever the logging setting.
+                if (report) DiagnosticLog.WriteAlways("SuperMemory", line);
+                return line;
+            }
+            catch
+            {
+                return null;   // a check that cannot be made must not stop a translation
+            }
+        }
+
+        /// <summary>
+        /// A copy of <paramref name="bank"/> (null: nothing from the bank) with
+        /// <paramref name="line"/> first in its log and in
+        /// <see cref="Result.SelectionProblem"/>, which the prompt preview shows.
+        /// </summary>
+        internal static Result WithMissingBank(Result bank, string line)
+        {
+            var result = new Result
+            {
+                Block = bank?.Block,
+                Context = bank?.Context,
+                Instructions = bank?.Instructions,
+                AskAgain = bank?.AskAgain ?? false,
+                SelectionProblem = string.IsNullOrEmpty(bank?.SelectionProblem)
+                    ? line
+                    : line + " " + bank.SelectionProblem,
+            };
+            result.Log.Add(line);
+            if (bank != null) result.Log.AddRange(bank.Log);
+            return result;
+        }
+
+        private static Task<Result> ForDocumentCore(
             AiSettings ai,
             string bankName,
             string projectName,
@@ -318,6 +414,22 @@ namespace Supervertaler.Trados.Core
         /// Never throws.</para>
         /// </summary>
         internal static Result ForClipboard(
+            AiSettings ai,
+            string bankName,
+            string projectName,
+            string sourceLang,
+            string targetLang,
+            string documentKey,
+            string fileName,
+            Func<string> documentText)
+        {
+            var result = ForClipboardCore(ai, bankName, projectName, sourceLang, targetLang,
+                documentKey, fileName, documentText);
+            var missing = MissingBankLine(ai, bankName);
+            return missing == null ? result : WithMissingBank(result, missing);
+        }
+
+        private static Result ForClipboardCore(
             AiSettings ai,
             string bankName,
             string projectName,
