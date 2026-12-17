@@ -11,6 +11,10 @@
 
 ## [18.20.215 / 19.20.215] – Unreleased
 
+### Changed
+
+- **The About dialogue lists the EverTM shortcut.** Alt+Shift+1…9, which inserts match 1 to 9 from the EverTM Matches panel, now appears under Keyboard shortcuts.
+
 ## [18.20.214 / 19.20.214] – 2026-12-16
 
 ### Added
