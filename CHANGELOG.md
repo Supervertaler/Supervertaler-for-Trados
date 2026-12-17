@@ -14,6 +14,7 @@
 ### Fixed
 
 - **Edit term entry: the ⇄ swap button no longer covers the target term.** When the dialogue was narrow enough to scroll, most visibly at 250% scaling, the button between the two head terms stayed where it was while the columns moved, and hid the first letter of the target term. It now stays centred between the two fields at any size and scaling.
+- **A project made with the MCP server's create_project now shows its progress in Studio's Files view.** The Progress (Segments) column stayed empty, and Confirmation Statistics showed a negative Not Translated count once segments were confirmed. create_project now runs Translation Count on the new files; if that fails, it says so. For a project made before, select its files and run Batch Tasks > Translation Count.
 
 ## [18.20.214 / 19.20.214] – 2026-12-16
 

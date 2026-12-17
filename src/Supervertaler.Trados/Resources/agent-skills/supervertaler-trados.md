@@ -222,7 +222,9 @@ before proposing a change.
   user the plan (name, languages, template, location, files) and get their yes
   first. It runs in the BACKGROUND like `pretranslate`: poll `get_task_status`.
   A refusal or a failed job leaves nothing behind. It does not open the new
-  project: offer `open_project` with the `projectFile` it returned.
+  project: offer `open_project` with the `projectFile` it returned. If the
+  Progress (Segments) column is empty, select the files and run Batch Tasks >
+  Translation Count.
 - **`open_project`** opens a project from Studio's Projects list (by name or
   `.sdlproj`) and, with `allFiles: true` or `files: [...]`, its target files in
   the Editor - as ONE document, or each in its own tab with `merged: false`; at
