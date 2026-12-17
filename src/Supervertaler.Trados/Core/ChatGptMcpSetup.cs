@@ -362,66 +362,33 @@ namespace Supervertaler.Trados.Core
                 File.Copy(ConfigPath, backup, overwrite: true);
             }
 
-            var updated = RemoveOurBlock(existing);
-            if (updated.Length > 0 && !updated.EndsWith("\n")) updated += "\n";
-
-            var block = new StringBuilder();
-            block.Append("\n# Supervertaler for Trados – live connection to the open Studio session.\n");
-            block.Append("# Local stdio server; it reaches Trados on this machine only.\n");
-            block.Append("[").Append(BlockName).Append("]\n");
-            block.Append("type = \"stdio\"\n");
-            // Single quotes make this a TOML literal string, so Windows
-            // backslashes are taken exactly as written and need no escaping.
-            block.Append("command = '").Append(ServerExePath).Append("'\n");
-            block.Append("args = []\n");
-            block.Append("enabled = true\n");
-            block.Append("startup_timeout_sec = 60\n");
-
-            File.WriteAllText(ConfigPath, updated + block, new UTF8Encoding(false));
+            // The text edit itself is core's, shared with memoQ: it rebuilds our
+            // block but keeps a disabled_tools / enabled_tools line the user
+            // added, and no longer writes the `type = "stdio"` Codex ignores.
+            File.WriteAllText(ConfigPath, RewriteConfig(existing), new UTF8Encoding(false));
             DiagnosticLog.Log(LogCategory, $"Registered {ServerExePath} in {ConfigPath}");
             return backup;
         }
 
         /// <summary>
-        /// Strips a previous copy of our block — from its header to the next
-        /// top-level table header — so re-running replaces rather than
-        /// duplicates. Any comment lines immediately above it go too, since
-        /// those are ours.
+        /// Trados's settings for core's config writer. Only the fields the
+        /// text edit reads are filled; the download and install above stay
+        /// Trados's own.
         /// </summary>
-        private static string RemoveOurBlock(string text)
-        {
-            if (string.IsNullOrEmpty(text)) return "";
-
-            var lines = text.Replace("\r\n", "\n").Split('\n');
-            var kept = new System.Collections.Generic.List<string>();
-            bool skipping = false;
-
-            for (int i = 0; i < lines.Length; i++)
+        internal static global::Supervertaler.Core.ChatGptMcpSetup.Options ConfigOptions()
+            => new global::Supervertaler.Core.ChatGptMcpSetup.Options
             {
-                var trimmed = lines[i].TrimStart();
+                ProductName = "Trados",
+                BlockName = BlockName,
+                ServerDir = ServerDir,
+                Environment = null,
+                BlockComment =
+                    "# Supervertaler for Trados – live connection to the open Studio session.\n" +
+                    "# Local stdio server; it reaches Trados on this machine only."
+            };
 
-                if (skipping)
-                {
-                    // A new table header ends our block.
-                    if (trimmed.StartsWith("[")) skipping = false;
-                    else continue;
-                }
-
-                if (trimmed.StartsWith("[" + BlockName + "]"))
-                {
-                    skipping = true;
-                    // Drop the comment lines we wrote directly above it.
-                    while (kept.Count > 0 && kept[kept.Count - 1].TrimStart().StartsWith("#"))
-                        kept.RemoveAt(kept.Count - 1);
-                    while (kept.Count > 0 && kept[kept.Count - 1].Trim().Length == 0)
-                        kept.RemoveAt(kept.Count - 1);
-                    continue;
-                }
-
-                kept.Add(lines[i]);
-            }
-
-            return string.Join("\n", kept.ToArray());
-        }
+        /// <summary>The whole config file after adding or replacing our block, without I/O.</summary>
+        internal static string RewriteConfig(string existing)
+            => global::Supervertaler.Core.ChatGptMcpSetup.RewriteConfig(existing, ConfigOptions());
     }
 }
