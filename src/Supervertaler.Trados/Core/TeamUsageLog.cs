@@ -537,7 +537,7 @@ namespace Supervertaler.Trados.Core
         {
             if (Problem != null)
                 return "Not written since " + (ProblemSinceUtc ?? DateTime.UtcNow).ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture)
-                     + ": " + Problem + " Your lines are kept in your own log and are added when the folder can be written to again.";
+                     + ": " + Problem.TrimEnd().TrimEnd('.') + ". Your lines are kept in your own log and are added when the folder can be written to again.";
             if (LastOkUtc.HasValue)
                 return "Up to date at " + LastOkUtc.Value.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture) + ".";
             return null;
