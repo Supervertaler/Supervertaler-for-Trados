@@ -342,6 +342,34 @@ namespace Supervertaler.Trados.Settings
             return f;
         }
 
+        /// <summary>
+        /// A row of one field and the buttons after it, in which the field takes
+        /// the width the buttons leave. Use it instead of FlowG for a path box
+        /// with buttons: a box of fixed width pushed its last button past the
+        /// edge of the tab, where it was cut off ("Clear" showed as "C").
+        /// </summary>
+        private TableLayoutPanel StretchRowG(Control field, params Control[] buttons)
+        {
+            var t = new TableLayoutPanel
+            {
+                ColumnCount = 1 + buttons.Length,
+                RowCount = 1,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty
+            };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            field.Dock = DockStyle.Fill;
+            t.Controls.Add(field, 0, 0);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                t.Controls.Add(buttons[i], i + 1, 0);
+            }
+            return t;
+        }
+
         private void SpanG(TableLayoutPanel t, ref int r, Control c)
         {
             t.Controls.Add(c, 0, r);
@@ -522,7 +550,7 @@ namespace Supervertaler.Trados.Settings
             };
             var btnMoveDataFolder = mkSmallButton("Move…");
             btnMoveDataFolder.Click += (s, e) => ChooseDataFolderMove();
-            RowG(root, ref row, "Data folder:", FlowG(txtDataFolder, btnOpenDataFolder, btnMoveDataFolder));
+            RowG(root, ref row, "Data folder:", StretchRowG(txtDataFolder, btnOpenDataFolder, btnMoveDataFolder));
             var dataNote = NoteG(
                 "Your licence, settings, API keys and termbases are kept here, and so are your memory banks " +
                 "and prompts unless a team folder is set.");
@@ -573,7 +601,7 @@ namespace Supervertaler.Trados.Settings
                 _txtTeamFolder.Text = "";
                 UpdateTeamUsageLogBox();
             };
-            RowG(root, ref row, "Team folder:", FlowG(_txtTeamFolder, btnTeamBrowse, btnTeamClear));
+            RowG(root, ref row, "Team folder:", StretchRowG(_txtTeamFolder, btnTeamBrowse, btnTeamClear));
             SpanG(root, ref row, NoteG("(restart required)"));
 
             var teamProblem = Supervertaler.Core.SupervertalerPaths.TeamFolderProblem;

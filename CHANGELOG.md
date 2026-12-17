@@ -24,6 +24,7 @@
 - **The notice about the withdrawn free Qwen model gives the paid model's real price range.** The paid Qwen 3.8 on OpenRouter costs between $0.04 and $0.99 per million input tokens, depending on which provider serves the request; the notice said $0.45. Gemini 3.5 Flash-Lite through OpenRouter now shows its cost.
 - **A saved Gemini 3.5 Flash is no longer switched to Gemini 3.6 Flash.** In 215 the switch made it think at Google's default level, which cost more; it now keeps its minimal thinking level. Its cost is shown at Google's current rate.
 - **Settings > Termbases: the list's column headers and term counts are no longer cut off at high display scaling.** At 250% the headers read “Re...”, “W...”, “Pro...” and “Te...”, and a large count “13,...”. The tick-box columns and Terms now take their width from their text at any scaling, which also leaves more room for termbase names. The buttons above the list are level with the filter box.
+- **Settings > General: the Clear button of the team folder and the Move… button of the data folder are no longer cut off.** With the dialogue at its default width, the last button of each row ran past the edge of the tab, so Clear showed as “C”. The folder box now takes the width the buttons leave, at any dialogue size and display scaling.
 
 ## [18.20.215 / 19.20.215] – 2026-12-17
 
