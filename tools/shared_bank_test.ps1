@@ -228,7 +228,20 @@ try {
     Check ((-not $r.Ok) -and $r.Error -match 'shared memory bank' -and $r.Error -match 'no need') `
         "asking again says it already exists and needs no switching: $($r.Error -replace '\s+', ' ')"
 
-    Check ((FolderName '_beta') -eq 'beta') "any other leading underscore is still stripped: '$(FolderName '_beta')'"
+    # From 216 an underscore the user typed at either end is kept: a folder is
+    # read under its own name since 215, and "_draft" sorts a bank to the end.
+    Check ((FolderName '_beta') -eq '_beta') "a leading underscore the user typed is kept: '$(FolderName '_beta')'"
+    Check ((FolderName ' _Draft Acme_ ') -eq '_draft-acme_') "with the rest of the cleaning unchanged: '$(FolderName ' _Draft Acme_ ')'"
+    Check ((FolderName '-beta-') -eq 'beta') "hyphens at the ends still go: '$(FolderName '-beta-')'"
+    Check ((FolderName '.hidden') -eq 'hidden') "a leading dot still goes, so no bank hides from the list: '$(FolderName '.hidden')'"
+    Check ((FolderName '__') -eq '' -and (FolderName '_-_') -eq '') 'a name of separators only is still no name'
+    $r = Make '_draft acme'
+    Check ($r.Ok -and $r.Name -eq '_draft-acme' -and (Test-Path (Join-Path $banks4 '_draft-acme\brief.md'))) `
+        "New memory bank makes the underscore folder, with its files: '$($r.Name)' $($r.Error)"
+    $listed = (Method $udp 'ListMemoryBanks' 0).Invoke($null, @())
+    Check ($listed -contains '_draft-acme') 'and the bank list shows it'
+    $sanitize = Method $udp 'SanitizeBankName' 1
+    Check ($sanitize.Invoke($null, @([string]'_Project X_')) -eq 'project-x') 'a name made from a PROJECT name is cleaned as before, so existing project banks are still found'
 
     # ---- 8. client banks are as they were ------------------------------------
     $r = Make 'Acme Patents'

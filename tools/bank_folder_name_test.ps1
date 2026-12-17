@@ -271,6 +271,26 @@ try {
     $leaf = (Get-Item -LiteralPath (Join-Path $banks 'acme')).Name
     Check ($ok -and $leaf -ceq 'acme') "a case-only rename still works: '$leaf' $($argv[3])"
 
+    # Rename keeps an underscore the user typed (216), and never makes a second
+    # shared bank.
+    $argv = New-Object object[] 4
+    $argv[0] = 'draft-test'; $argv[1] = '_Draft Test'; $argv[2] = $null; $argv[3] = $null
+    $ok = $rename.Invoke($null, $argv)
+    Check ($ok -and $argv[2] -eq '_draft-test' -and (Test-Path (Join-Path $banks '_draft-test\brief.md')) -and -not (Test-Path (Join-Path $banks 'draft-test'))) `
+        "Rename to a name with a leading underscore keeps it: '$($argv[2])' $($argv[3])"
+
+    $argv = New-Object object[] 4
+    $argv[0] = '_draft-test'; $argv[1] = ' _Shared '; $argv[2] = $null; $argv[3] = $null
+    $ok = $rename.Invoke($null, $argv)
+    Check ((-not $ok) -and $argv[3] -match 'shared memory bank' -and (Test-Path (Join-Path $banks '_draft-test\brief.md'))) `
+        "Rename to _shared is refused and the bank stays where it was: $($argv[3])"
+
+    $argv = New-Object object[] 4
+    $argv[0] = '_draft-test'; $argv[1] = '__'; $argv[2] = $null; $argv[3] = $null
+    $ok = $rename.Invoke($null, $argv)
+    Check ((-not $ok) -and $argv[3] -match 'letter or digit' -and (Test-Path (Join-Path $banks '_draft-test'))) `
+        "Rename to underscores only is refused: $($argv[3])"
+
     # ---- 5. scale ----------------------------------------------------------------
     for ($k = 0; $k -lt 1000; $k++) { New-Item -ItemType Directory -Path (Join-Path $banks ("Bank_{0:D4}" -f $k)) | Out-Null }
     $m = Method $udp 'GetMemoryBankDir' 1

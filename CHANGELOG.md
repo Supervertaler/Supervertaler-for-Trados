@@ -11,6 +11,10 @@
 
 ## [18.20.216 / 19.20.216] – Unreleased
 
+### Changed
+
+- **A memory bank's name can start or end with an underscore.** **+ New memory bank…** and **Rename** in the Library tab used to remove an underscore at the start or end of the name you typed, so a bank such as `_draft-acme`, which sorts to the end of the list, had to be made in File Explorer. The underscore is now kept. `_shared` stays reserved for the shared bank.
+
 ### Fixed
 
 - **The notice about the withdrawn free Qwen model gives the paid model's real price range.** The paid Qwen 3.8 on OpenRouter costs between $0.04 and $0.99 per million input tokens, depending on which provider serves the request; the notice said $0.45. Gemini 3.5 Flash-Lite through OpenRouter now shows its cost.

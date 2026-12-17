@@ -360,7 +360,10 @@ namespace Supervertaler.Trados.Settings
             if (onDisk != null)
                 return Path.Combine(MemoryBanksRoot, onDisk);
 
-            var safe = SanitizeBankName(bankName);
+            // No such folder: the path it would have. TypedBankName, not
+            // SanitizeBankName, so a missing "_draft" is never answered with
+            // the folder of a different bank called "draft".
+            var safe = TypedBankName(bankName);
             if (string.IsNullOrEmpty(safe))
                 safe = DefaultMemoryBankName;
             return Path.Combine(MemoryBanksRoot, safe);
@@ -492,6 +495,26 @@ namespace Supervertaler.Trados.Settings
         /// </summary>
         public static string SanitizeBankName(string raw)
         {
+            return CleanBankName(raw, keepEdgeUnderscores: false);
+        }
+
+        /// <summary>
+        /// The folder name for a bank name the USER typed (New memory bank,
+        /// Rename): <see cref="SanitizeBankName"/>, except that underscores at
+        /// the start and end are kept. A leading underscore is a naming habit
+        /// (it sorts a bank to the end of the list), and since 215 a folder is
+        /// read under whatever name it has, so there is nothing to protect by
+        /// removing it. Names derived from a project name keep using
+        /// <see cref="SanitizeBankName"/>: existing banks are named that way.
+        /// A name with no letter or digit gives an empty string.
+        /// </summary>
+        public static string TypedBankName(string raw)
+        {
+            return CleanBankName(raw, keepEdgeUnderscores: true);
+        }
+
+        private static string CleanBankName(string raw, bool keepEdgeUnderscores)
+        {
             if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
 
             var sb = new StringBuilder(raw.Length);
@@ -506,9 +529,14 @@ namespace Supervertaler.Trados.Settings
                 // Everything else (punctuation, non-ASCII letters, …) is dropped.
             }
 
-            // Collapse runs of hyphens/underscores and trim them from the ends.
-            var cleaned = sb.ToString().Trim('-', '_');
-            return cleaned;
+            // Trim separators from the ends. Hyphens always go (they are mostly
+            // what a stray space became); underscores stay when the user typed them.
+            if (!keepEdgeUnderscores) return sb.ToString().Trim('-', '_');
+
+            var cleaned = sb.ToString().Trim('-');
+            foreach (var ch in cleaned)
+                if (char.IsLetterOrDigit(ch)) return cleaned;
+            return string.Empty;   // only separators: not a name
         }
 
         /// <summary>
@@ -520,7 +548,7 @@ namespace Supervertaler.Trados.Settings
         /// </summary>
         public static string NewBankFolderName(string rawName)
         {
-            return IsSharedBankName(rawName) ? MemoryBankReader.SharedBankName : SanitizeBankName(rawName);
+            return IsSharedBankName(rawName) ? MemoryBankReader.SharedBankName : TypedBankName(rawName);
         }
 
         /// <summary>
@@ -684,11 +712,13 @@ namespace Supervertaler.Trados.Settings
             var safeName = NewBankFolderName(rawName);
             if (string.IsNullOrEmpty(safeName))
             {
-                error = "The name must contain at least one lowercase letter, digit, hyphen or underscore.";
+                error = "The name must contain at least one letter or digit.";
                 return false;
             }
 
-            var target = GetMemoryBankDir(safeName);
+            // The name as cleaned, never looked up: safeName holds only
+            // a-z, 0-9, hyphens and underscores, so it cannot leave the root.
+            var target = Path.Combine(MemoryBanksRoot, safeName);
             if (Directory.Exists(target))
             {
                 error = IsSharedBankName(safeName)
@@ -761,10 +791,19 @@ namespace Supervertaler.Trados.Settings
                 return false;
             }
 
-            var safeName = SanitizeBankName(rawNewName);
+            var safeName = TypedBankName(rawNewName);
             if (string.IsNullOrEmpty(safeName))
             {
-                error = "The name must contain at least one lowercase letter, digit, hyphen or underscore.";
+                error = "The name must contain at least one letter or digit.";
+                return false;
+            }
+
+            // TypedBankName keeps a leading underscore, so "_shared" can now be
+            // typed here. That name is the shared bank's and nothing else's.
+            if (IsSharedBankName(safeName))
+            {
+                error = "'" + MemoryBankReader.SharedBankName + "' is the name of the shared memory bank, "
+                      + "which is sent with every request. Choose another name.";
                 return false;
             }
 
