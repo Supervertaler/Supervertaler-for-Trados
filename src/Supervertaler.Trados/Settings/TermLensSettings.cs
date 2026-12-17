@@ -829,18 +829,11 @@ namespace Supervertaler.Trados.Settings
                 if (string.IsNullOrWhiteSpace(s.AiSettings.ActiveMemoryBankName))
                     s.AiSettings.ActiveMemoryBankName = UserDataPath.DefaultMemoryBankName;
 
-                // Migrate: retired OpenAI models → GPT-5.4 Mini
-                var openAiModel = s.AiSettings.OpenAiModel;
-                if (openAiModel == "gpt-4.1" || openAiModel == "gpt-4.1-mini" ||
-                    openAiModel == "o4-mini" || openAiModel == "gpt-4o" ||
-                    openAiModel == "gpt-4o-mini")
-                {
-                    s.AiSettings.OpenAiModel = "gpt-5.4-mini";
-                }
-
-                // Migrate: models the providers have shut down since (Gemini 2.5,
-                // Gemini 4 Argon, GPT-5, DeepSeek V4 Flash, OpenRouter's free Qwen)
-                // to the provider's own replacement - LlmModels.RetiredModels.
+                // Migrate: models the providers have shut down (GPT-4.1 and 4o,
+                // o4-mini, GPT-5, Gemini 2.5, Gemini 4 Argon, Claude 4.5, DeepSeek
+                // V4 Flash and more) to the provider's own replacement -
+                // LlmModels.RetiredModels. Until 215 GPT-4.1, 4o and o4-mini went
+                // to GPT-5.4 Mini here, as the main model only.
                 s.AiSettings.MoveOffRetiredModels();
 
                 // Migrate: UI scale factor missing or invalid from older settings

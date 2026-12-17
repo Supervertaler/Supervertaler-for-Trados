@@ -118,14 +118,19 @@ namespace Supervertaler.Trados.Settings
         /// The moves worth telling the user about, by the retired id: only where
         /// the move changes what they pay. Other moves (Gemini 4 Argon to Carbon,
         /// at the same price; ids the provider itself already routes) are silent.
+        /// <para>The free Qwen entry is for 213 and 214 only, which moved it to
+        /// the paid route: from 215 a saved free Qwen is left as it is and its
+        /// requests fail saying why (core LlmModels.WithdrawnModels), so no new
+        /// notice is recorded, but one still pending is shown, at today's price.</para>
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> ModelMoveNotices =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["qwen/qwen3.8-27b:free"] =
-                    "OpenRouter has withdrawn the free Qwen 3.8 27B model. Supervertaler now uses the same model " +
-                    "at its paid price: $0.06 per million input tokens and $1.96 per million output tokens, " +
-                    "charged by OpenRouter. To use a different model, choose one in Settings \u2192 AI Settings.",
+                    "OpenRouter has withdrawn the free Qwen 3.8 27B model, and an earlier version of Supervertaler " +
+                    "moved you to the same model at its paid price, now $0.45 per million input tokens and $3.00 per " +
+                    "million output tokens, charged by OpenRouter. To use a different model, choose one in " +
+                    "Settings \u2192 AI Settings.",
             };
 
         /// <summary>
@@ -715,10 +720,12 @@ namespace Supervertaler.Trados.Settings
                 foreach (var e in TaskModels)
                     if (e != null) e.Model = Move(e.Provider, e.Model);
             // A list fetched before the provider withdrew a model would offer it
-            // again (SuperBench, Show all models); drop it, as the provider has.
+            // again (SuperBench, Show all models); drop it, as the provider has -
+            // a retired one and a withdrawn one alike.
             if (FetchedModels != null
                 && FetchedModels.RemoveAll(f => f != null
-                    && !string.Equals(LlmModels.CurrentModelId(f.Provider, f.Id), f.Id, StringComparison.Ordinal)) > 0)
+                    && (!string.Equals(LlmModels.CurrentModelId(f.Provider, f.Id), f.Id, StringComparison.Ordinal)
+                        || LlmModels.WithdrawnModelNotice(f.Provider, f.Id) != null)) > 0)
                 changed = true;
             return changed;
         }

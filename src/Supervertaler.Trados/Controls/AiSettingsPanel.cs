@@ -1178,7 +1178,7 @@ namespace Supervertaler.Trados.Controls
                     settings.GrokModel = modelId ?? "grok-4.3";
                     break;
                 case LlmModels.ProviderMistral:
-                    settings.MistralModel = modelId ?? "mistral-large-latest";
+                    settings.MistralModel = modelId ?? LlmModels.DefaultModelId(LlmModels.ProviderMistral);
                     break;
                 case LlmModels.ProviderDeepSeek:
                     settings.DeepSeekModel = modelId ?? "deepseek-v4-pro";

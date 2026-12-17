@@ -68,15 +68,19 @@ try {
     # since retired, per-task choices on retired ones, and a custom endpoint whose
     # own model happens to share a retired OpenAI name.
     $json = @'
-{"aiSettings":{"selectedProvider":"gemini","openaiModel":"gpt-5","claudeModel":"claude-sonnet-5","geminiModel":"gemini-4-argon","deepSeekModel":"deepseek-v4-flash","openRouterModel":"qwen/qwen3.8-27b:free","ollamaModel":"gemini-2.5-flash",
- "taskModels":[{"provider":"gemini","task":"light","model":"gemini-2.5-flash"},{"provider":"gemini","task":"autoprompt","model":"gemini-2.5-pro"},{"provider":"openai","task":"light","model":"gpt-5-mini"},{"provider":"custom_openai","task":"light","model":"gpt-5"}]}}
+{"aiSettings":{"selectedProvider":"gemini","openaiModel":"gpt-5","claudeModel":"claude-sonnet-5","geminiModel":"gemini-4-argon","deepSeekModel":"deepseek-v4-flash","openRouterModel":"qwen/qwen3.8-27b:free","ollamaModel":"gemini-2.5-flash","mistralModel":"mistral-large-latest",
+ "taskModels":[{"provider":"gemini","task":"light","model":"gemini-2.5-flash"},{"provider":"gemini","task":"autoprompt","model":"gemini-2.5-pro"},{"provider":"openai","task":"light","model":"gpt-5-mini"},{"provider":"custom_openai","task":"light","model":"gpt-5"},
+  {"provider":"openai","task":"autoprompt","model":"gpt-4o"},{"provider":"claude","task":"light","model":"claude-sonnet-4-5"}]}}
 '@
     $s = $parse.Invoke($null, @([string]$json))
     $ai = $s.AiSettings
     Check ($ai.GeminiModel -eq 'gemini-4-carbon') "Gemini 4 Argon reads back as Carbon: $($ai.GeminiModel)"
     Check ($ai.OpenAiModel -eq 'gpt-6.2-sol') "GPT-5 reads back as GPT-6.2 Sol: $($ai.OpenAiModel)"
     Check ($ai.DeepSeekModel -eq 'deepseek-flash') "DeepSeek V4 Flash reads back as deepseek-flash: $($ai.DeepSeekModel)"
-    Check ($ai.OpenRouterModel -eq 'qwen/qwen3.8-27b') "OpenRouter's withdrawn free Qwen reads back as the same model, paid: $($ai.OpenRouterModel)"
+    Check ($ai.OpenRouterModel -eq 'qwen/qwen3.8-27b:free') "OpenRouter's withdrawn free Qwen is NOT moved to the paid one (215): $($ai.OpenRouterModel)"
+    Check ($ai.MistralModel -eq 'mistral-large') "mistral-large-latest reads back as mistral-large: $($ai.MistralModel)"
+    Check ($ai.GetTaskModelChoice('openai', $Prompt) -eq 'gpt-6-luna') "OpenAI AutoPrompt: GPT-4o moved to GPT-6 Luna"
+    Check ($ai.GetTaskModelChoice('claude', $Light) -eq 'claude-sonnet-5-5') "Claude Light: Sonnet 4.5 (retired) moved to Sonnet 5.5"
     Check ($ai.ClaudeModel -eq 'claude-sonnet-5') "a superseded model that still answers is kept: $($ai.ClaudeModel)"
     Check ($ai.OllamaModel -eq 'gemini-2.5-flash') "a local model is never renamed: $($ai.OllamaModel)"
     Check ($ai.GetSelectedModel() -eq 'gemini-4-carbon') "the Translation model is Carbon"
@@ -89,6 +93,12 @@ try {
     # Nothing retired: nothing changes, and the call says so.
     $clean = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"openai","openaiModel":"gpt-6.1-sol","geminiModel":"gemini-3.8-flash"}}'))
     Check ($clean.AiSettings.OpenAiModel -eq 'gpt-6.1-sol') "GPT-6.1 Sol, superseded but served, is kept"
+    foreach ($old in @('gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini')) {
+        $o = $parse.Invoke($null, @([string]('{"aiSettings":{"openaiModel":"' + $old + '"}}')))
+        Check ($o.AiSettings.OpenAiModel -eq 'gpt-6-luna') "$old as the main model goes to GPT-6 Luna, not GPT-5.4 Mini as before 215: $($o.AiSettings.OpenAiModel)"
+    }
+    $o4 = $parse.Invoke($null, @([string]'{"aiSettings":{"openaiModel":"o4-mini"}}'))
+    Check ($o4.AiSettings.OpenAiModel -eq 'gpt-5.6-terra') "o4-mini goes to OpenAI's named replacement, GPT-5.6 Terra: $($o4.AiSettings.OpenAiModel)"
     Check (-not $clean.AiSettings.MoveOffRetiredModels()) "a second pass finds nothing to move"
     Check (-not $ai.MoveOffRetiredModels()) "and nor does one over settings already moved"
 
@@ -103,8 +113,15 @@ try {
     $model = $clientType.GetProperty('Model', [Reflection.BindingFlags]"Instance,NonPublic").GetValue($client, $null)
     Check ($model -eq 'gemini-3.8-flash') "a request for 2.5 Pro goes out as 3.8 Flash: $model"
     $client.Dispose()
+    # ...but a request for the withdrawn free Qwen keeps its id, and fails saying why.
+    $client = [Activator]::CreateInstance($clientType, @('openrouter', 'qwen/qwen3.8-27b:free', 'test-key', $null, 16384, 0))
+    $model = $clientType.GetProperty('Model', [Reflection.BindingFlags]"Instance,NonPublic").GetValue($client, $null)
+    Check ($model -eq 'qwen/qwen3.8-27b:free') "a request for the free Qwen keeps its id: $model"
+    $err = $clientType.GetMethod('EnrichErrorMessage', [Reflection.BindingFlags]"Instance,NonPublic").Invoke($client, @('OpenRouter', 400, 'not a valid model ID', $model))
+    Check ($err.StartsWith('OpenRouter has withdrawn the free Qwen') -and $err.Contains('choose another model')) "and its error says so first: $($err.Split([char]10)[0])"
+    $client.Dispose()
 
-    # ── The one-time notice for the free Qwen (213) ─────────────────────────
+    # ── The free Qwen (215): no longer moved, so no new notice ───────────────
     $qwen = 'qwen/qwen3.8-27b:free'
     function SaveAndRead($settings) {
         # What any save writes, read back the way the next start reads it.
@@ -117,21 +134,29 @@ try {
     # The comma keeps a one-item list a list: PowerShell would unroll it to its string.
     function Pending($a) { if ($a.PendingModelNotices) { return ,([string[]]$a.PendingModelNotices.ToArray()) } else { return ,([string[]]@()) } }
 
-    # Two places held it (main model and a per-task choice): one notice.
+    # Two places held it (main model and a per-task choice): neither moves, no
+    # notice is recorded, and a fetched list stops offering it.
     $q = $parse.Invoke($null, @([string]('{"aiSettings":{"selectedProvider":"openrouter","openRouterModel":"' + $qwen + '","taskModels":[{"provider":"openrouter","task":"light","model":"' + $qwen + '"}],' +
         '"FetchedModels":[{"Provider":"openrouter","Id":"' + $qwen + '"},{"Provider":"openrouter","Id":"qwen/qwen3.8-27b"}]}}')))
     $qa = $q.AiSettings
-    Check ((Pending $qa).Count -eq 1 -and (Pending $qa)[0] -eq $qwen) "two moves at once leave one pending notice: $((Pending $qa) -join ', ')"
-    Check ($qa.OpenRouterModel -eq 'qwen/qwen3.8-27b' -and $qa.GetTaskModelChoice('openrouter', $Light) -eq 'qwen/qwen3.8-27b') "both moved to the paid model"
+    Check ((Pending $qa).Count -eq 0) "a saved free Qwen records no notice: $((Pending $qa) -join ', ')"
+    Check ($qa.OpenRouterModel -eq $qwen -and $qa.GetTaskModelChoice('openrouter', $Light) -eq $qwen) "both places keep the free Qwen (its requests explain themselves)"
     Check (@($qa.FetchedModels | Where-Object { $_.Id -eq $qwen }).Count -eq 0 -and @($qa.FetchedModels | Where-Object { $_.Id -eq 'qwen/qwen3.8-27b' }).Count -eq 1) "a fetched list no longer offers the withdrawn model, and keeps the rest"
 
+    # ── A notice 213 or 214 left pending is still shown, at today's price ────
+    # 214 moved the user to the paid Qwen and recorded the notice; the pane was
+    # never opened before the update.
+    $q = $parse.Invoke($null, @([string]('{"aiSettings":{"selectedProvider":"openrouter","openRouterModel":"qwen/qwen3.8-27b","pendingModelNotices":["' + $qwen + '"]}}')))
+    $qa = $q.AiSettings
+    Check ((Pending $qa).Count -eq 1 -and $qa.OpenRouterModel -eq 'qwen/qwen3.8-27b') "the pending notice and the paid model are read back as they were"
     $texts = $qa.PendingModelNoticeTexts()
     $text = if ($texts.Count -eq 1) { $texts[0].Value } else { '' }
-    Check ($text.Contains('OpenRouter has withdrawn the free Qwen 3.8') -and $text.Contains('$0.06') -and $text.Contains('$1.96') -and $text.Contains('charged by OpenRouter') -and $text.Contains('AI Settings')) "the notice names the withdrawal, both prices, who charges, and where to change it"
+    Check ($text.Contains('OpenRouter has withdrawn the free Qwen 3.8') -and $text.Contains('earlier version') -and $text.Contains('$0.45') -and $text.Contains('$3.00') -and $text.Contains('charged by OpenRouter') -and $text.Contains('AI Settings')) "the notice names the withdrawal, the earlier move, today's prices, who charges, and where to change it"
+    Check (-not $text.Contains('$0.06') -and -not $text.Contains('$1.96')) "and not the old prices"
     Check (-not $text.Contains([string][char]0x2014)) "the notice has no em dash"
 
     # The user never opens the pane, and something else saves: the notice is
-    # still pending next time, while the model stays moved.
+    # still pending next time.
     $r1 = SaveAndRead $q
     Check ($r1.Json.Contains('"pendingModelNotices":["' + $qwen.Replace('/', '\/') + '"]') -or $r1.Json.Contains('"pendingModelNotices":["' + $qwen + '"]')) "a save before it was shown writes it as pending"
     Check ((Pending $r1.Settings.AiSettings).Count -eq 1 -and $r1.Settings.AiSettings.OpenRouterModel -eq 'qwen/qwen3.8-27b') "the next start still has it pending, once, with the paid model"
@@ -152,7 +177,7 @@ try {
     $others = $parse.Invoke($null, @([string]('{"aiSettings":{"openaiModel":"gpt-5","geminiModel":"gemini-4-argon","deepSeekModel":"deepseek-v4-flash","openRouterModel":"google/gemini-4-argon",' +
         '"taskModels":[{"provider":"gemini","task":"light","model":"gemini-2.5-flash"},{"provider":"openai","task":"light","model":"gpt-5-mini"}]}}')))
     Check ($others.AiSettings.GeminiModel -eq 'gemini-4-carbon' -and (Pending $others.AiSettings).Count -eq 0) "Argon, GPT-5, DeepSeek V4 Flash and Gemini 2.5 moves happen silently"
-    Check ((Pending $ai).Count -eq 1) "the first file, which held the free Qwen as well, has its one notice"
+    Check ((Pending $ai).Count -eq 0) "the first file, which held the free Qwen as well, has no notice (215)"
     $plain = SaveAndRead $clean
     Check ((Pending $plain.Settings.AiSettings).Count -eq 0 -and -not $plain.Json.Contains('pendingModelNotices')) "settings with nothing retired carry no notice and write none"
     $paid = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"openrouter","openRouterModel":"qwen/qwen3.8-27b"}}'))

@@ -13,6 +13,7 @@
 
 ### Changed
 
+- **Retired AI models now move to the provider's replacement, and the free Qwen is no longer switched to a paid model.** This covers GPT-4o and GPT-4.1 (switched off on 14 January), o4-mini, Claude Sonnet 4.5 and Opus 4.5, and older Gemini Flash models. OpenRouter has withdrawn the free Qwen 3.8: requests for it now say to choose another model. Mistral Large uses Mistral's current name, and Mistral and some OpenRouter costs are corrected.
 - **The About dialogue lists the EverTM shortcut.** Alt+Shift+1…9, which inserts match 1 to 9 from the EverTM Matches panel, now appears under Keyboard shortcuts.
 
 ### Fixed
