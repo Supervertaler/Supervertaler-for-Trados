@@ -93,6 +93,10 @@ try {
     # Nothing retired: nothing changes, and the call says so.
     $clean = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"openai","openaiModel":"gpt-6.1-sol","geminiModel":"gemini-3.8-flash"}}'))
     Check ($clean.AiSettings.OpenAiModel -eq 'gpt-6.1-sol') "GPT-6.1 Sol, superseded but served, is kept"
+    # 216: Google routes 3.5 Flash to 3.6 Flash, but moving the setting lost
+    # the "minimal" thinking level 3.5 is sent, so it stays.
+    $g35 = $parse.Invoke($null, @([string]'{"aiSettings":{"selectedProvider":"gemini","geminiModel":"gemini-3.5-flash"}}'))
+    Check ($g35.AiSettings.GeminiModel -eq 'gemini-3.5-flash' -and (Pending $g35.AiSettings).Count -eq 0) "Gemini 3.5 Flash is kept, with no notice: $($g35.AiSettings.GeminiModel)"
     foreach ($old in @('gpt-4.1', 'gpt-4.1-mini', 'gpt-4o', 'gpt-4o-mini')) {
         $o = $parse.Invoke($null, @([string]('{"aiSettings":{"openaiModel":"' + $old + '"}}')))
         Check ($o.AiSettings.OpenAiModel -eq 'gpt-6-luna') "$old as the main model goes to GPT-6 Luna, not GPT-5.4 Mini as before 215: $($o.AiSettings.OpenAiModel)"
@@ -112,6 +116,11 @@ try {
     $client = [Activator]::CreateInstance($clientType, @('gemini', 'gemini-2.5-pro', 'test-key', $null, 16384, 0))
     $model = $clientType.GetProperty('Model', [Reflection.BindingFlags]"Instance,NonPublic").GetValue($client, $null)
     Check ($model -eq 'gemini-3.8-flash') "a request for 2.5 Pro goes out as 3.8 Flash: $model"
+    $client.Dispose()
+    $client = [Activator]::CreateInstance($clientType, @('gemini', 'gemini-3.5-flash', 'test-key', $null, 16384, 0))
+    $model = $clientType.GetProperty('Model', [Reflection.BindingFlags]"Instance,NonPublic").GetValue($client, $null)
+    $level = $clientType.GetMethod('GeminiThinkingLevelFor', [Reflection.BindingFlags]"Static,NonPublic").Invoke($null, @([string]$model))
+    Check ($model -eq 'gemini-3.5-flash' -and $level -eq 'minimal') "a request for 3.5 Flash goes out as 3.5 Flash, thinking level minimal: $model, $level"
     $client.Dispose()
     # ...but a request for the withdrawn free Qwen keeps its id, and fails saying why.
     $client = [Activator]::CreateInstance($clientType, @('openrouter', 'qwen/qwen3.8-27b:free', 'test-key', $null, 16384, 0))
