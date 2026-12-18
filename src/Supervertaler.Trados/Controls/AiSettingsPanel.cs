@@ -107,6 +107,9 @@ namespace Supervertaler.Trados.Controls
         private NumericUpDown _nudMaxSegments;
         private Label _lblPromptContext;
         private NumericUpDown _nudPromptContext;
+        // File search for the MCP server's find_files (stored in its own file: see FileSearchSettings)
+        private CheckBox _chkFileSearch;
+        private ListBox _lstFileSearchFolders;
         private CheckBox _chkIncludeTermMetadata;
         private CheckBox _chkIncludeSuperMemory;
         private CheckBox _chkIncludeSuperMemoryAutoPrompt;
@@ -983,6 +986,77 @@ namespace Supervertaler.Trados.Controls
                 "projects where you want the AI to see everything). A positive number caps it.");
             Pair(root, ref row, _lblPromptContext, _nudPromptContext);
 
+            // File search (find_files). Off unless ticked; only the folders listed.
+            _chkFileSearch = Check("Allow file search – the AI app may look up file and folder names in the folders below");
+            Span(root, ref row, _chkFileSearch);
+
+            var lblFileSearch = new Label
+            {
+                Text = "With this ticked, an AI app connected through the MCP server can ask for the names of " +
+                       "files and folders in the folders listed here. Those names, with their full paths, sizes " +
+                       "and dates, are sent to the AI provider you are using. What is in the files is not sent. " +
+                       "Nothing can be opened, changed or deleted through this tool. It needs the program " +
+                       "Everything (voidtools.com) with its command line tool es.exe, and Everything must be running.",
+                AutoSize = true,
+                MaximumSize = new Size(UiScale.Pixels(520), 0),
+                ForeColor = labelColor,
+                Font = HintFont(),
+                Margin = new Padding(UiScale.Pixels(20), 0, 0, UiScale.Pixels(4))
+            };
+            Span(root, ref row, lblFileSearch);
+
+            _lstFileSearchFolders = new ListBox
+            {
+                IntegralHeight = false,
+                HorizontalScrollbar = true,
+                SelectionMode = SelectionMode.MultiExtended,
+                MinimumSize = new Size(UiScale.Pixels(360), UiScale.Pixels(84)),
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, UiScale.Pixels(6), 0)
+            };
+            var btnAddFolder = TextButton("Add folder…");
+            var btnRemoveFolder = TextButton("Remove");
+            btnAddFolder.Click += (s, e) =>
+            {
+                var chosen = FolderPicker.Show(FindForm(), "Folder the AI may search");
+                if (string.IsNullOrWhiteSpace(chosen)) return;
+                var cleaned = FileSearchSettings.Clean(new[] { chosen });
+                if (cleaned.Count == 0) return;
+                foreach (var existing in _lstFileSearchFolders.Items)
+                    if (string.Equals((string)existing, cleaned[0], StringComparison.OrdinalIgnoreCase)) return;
+                _lstFileSearchFolders.Items.Add(cleaned[0]);
+            };
+            btnRemoveFolder.Click += (s, e) =>
+            {
+                foreach (var item in _lstFileSearchFolders.SelectedItems.Cast<object>().ToList())
+                    _lstFileSearchFolders.Items.Remove(item);
+            };
+            var fileSearchButtons = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Margin = Padding.Empty
+            };
+            fileSearchButtons.Controls.Add(btnAddFolder);
+            fileSearchButtons.Controls.Add(btnRemoveFolder);
+            var fileSearchRow = new TableLayoutPanel
+            {
+                ColumnCount = 2,
+                RowCount = 1,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MaximumSize = new Size(UiScale.Pixels(520), 0),
+                Margin = new Padding(UiScale.Pixels(20), 0, 0, UiScale.Pixels(4))
+            };
+            fileSearchRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            fileSearchRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            fileSearchRow.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            fileSearchRow.Controls.Add(_lstFileSearchFolders, 0, 0);
+            fileSearchRow.Controls.Add(fileSearchButtons, 1, 0);
+            Span(root, ref row, fileSearchRow);
+
             // ===== Info =====
             _lblInfo = new Label
             {
@@ -1113,6 +1187,13 @@ namespace Supervertaler.Trados.Controls
                 Math.Min(_nudMaxSegments.Maximum, settings.DocumentContextMaxSegments));
             _nudPromptContext.Value = Math.Max(_nudPromptContext.Minimum,
                 Math.Min(_nudPromptContext.Maximum, settings.PromptContextMaxSegments));
+
+            // File search has a file of its own, which the MCP server reads without Trados.
+            var fileSearch = FileSearchSettings.Load();
+            _chkFileSearch.Checked = fileSearch.Enabled;
+            _lstFileSearchFolders.Items.Clear();
+            foreach (var folder in FileSearchSettings.Clean(fileSearch.Folders))
+                _lstFileSearchFolders.Items.Add(folder);
             _nudSurroundingSegments.Value = Math.Max(_nudSurroundingSegments.Minimum,
                 Math.Min(_nudSurroundingSegments.Maximum, settings.QuickLauncherSurroundingSegments));
             _chkIncludeTermMetadata.Checked = settings.IncludeTermMetadata;
@@ -1242,6 +1323,16 @@ namespace Supervertaler.Trados.Controls
             settings.DemoMode = _chkDemoMode.Checked;
             settings.DocumentContextMaxSegments = (int)_nudMaxSegments.Value;
             settings.PromptContextMaxSegments = (int)_nudPromptContext.Value;
+
+            var fileSearch = new FileSearchSettings
+            {
+                Enabled = _chkFileSearch.Checked,
+                Folders = _lstFileSearchFolders.Items.Cast<string>().ToList()
+            };
+            if (!fileSearch.Save(out var fileSearchProblem))
+                MessageBox.Show(FindForm(),
+                    "The file search settings could not be saved, so file search stays as it was.\r\n\r\n" + fileSearchProblem,
+                    "Supervertaler", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             settings.QuickLauncherSurroundingSegments = (int)_nudSurroundingSegments.Value;
             settings.IncludeTermMetadata = _chkIncludeTermMetadata.Checked;
             settings.IncludeSuperMemoryContext = _chkIncludeSuperMemory.Checked;

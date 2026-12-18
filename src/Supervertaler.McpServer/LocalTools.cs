@@ -9,7 +9,9 @@ namespace Supervertaler.McpServer;
 /// Everything else this server exposes comes from the plugin's /v1/tools
 /// registry, which is what lets new tools ship in a plugin update with no
 /// reinstall. These two cannot: they are about WHICH bridge to talk to, so a
-/// bridge is the one thing that cannot answer them. They are advertised
+/// bridge is the one thing that cannot answer them. (A third, find_files, is
+/// here because it must work with no translation program running: see
+/// <see cref="FileSearch"/>.) They are advertised
 /// unconditionally rather than only when a second Studio appears — a client
 /// that ignores tools/list_changed would otherwise never learn the tool exists,
 /// and would be stuck unable to resolve the very ambiguity it is being told
@@ -22,10 +24,17 @@ public static class LocalTools
     public const string ListInstances = "list_trados_instances";
     public const string SelectInstance = "select_trados_instance";
 
-    public static bool Handles(string name) => name is ListInstances or SelectInstance;
+    public static bool Handles(string name) => name is ListInstances or SelectInstance or FileSearch.ToolName;
 
     public static IEnumerable<(string Name, string Description, JsonElement Schema)> Definitions()
     {
+        // find_files asks nothing of a translation program, so Trados and memoQ
+        // both get it. It is listed even while it is switched off: its answer then
+        // says where to switch it on, which a tool that is not there cannot do.
+        // Not for Workbench, which has no settings page for it.
+        if (!BridgeClient.IsWorkbench)
+            yield return (FileSearch.ToolName, FileSearch.Description, Schema(FileSearch.SchemaJson));
+
         // memoQ runs one instance with one handshake; the instance tools would
         // only ever answer "the one memoQ", and their wording is Trados's.
         if (BridgeClient.IsMemoQ) yield break;
@@ -62,6 +71,7 @@ public static class LocalTools
     internal static string Invoke(string name, IReadOnlyDictionary<string, JsonElement> args, BridgeClient bridge,
         string runtimeDir)
     {
+        if (name == FileSearch.ToolName) return FileSearch.Invoke(args);
         return name == SelectInstance ? Select(args, bridge, runtimeDir) : List(bridge, runtimeDir);
     }
 

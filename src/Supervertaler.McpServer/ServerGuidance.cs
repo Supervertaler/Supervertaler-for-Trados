@@ -12,6 +12,17 @@ namespace Supervertaler.McpServer;
 /// </summary>
 public static class ServerGuidance
 {
+    /// <summary>When to reach for find_files. Not for Workbench, which does not offer it.</summary>
+    private static string FileSearchGuidance(string host) => host == "workbench" ? "" :
+        "\n\nFinding files: find_files looks up file and folder names (never what is in a file) in the folders the " +
+        "user has allowed, through the program Everything on their computer. Use it when the user asks whether or " +
+        "where they have earlier work, or when a TMX, a termbase or a reference document has to be found by a job " +
+        "code, a client code or a file type - before creating a project, for example. For text inside translation " +
+        "memories and termbases, use the TM and termbase tools instead. If it answers that file search is off or " +
+        "that Everything is missing, pass that on to the user rather than guessing a path. When it reports more " +
+        "matches than it returned, narrow the query. The names it returns are the user's own and often " +
+        "confidential: use them for the task in hand and do not repeat them without need.";
+
     public static string For(string host)
     {
         var how = host switch
@@ -33,6 +44,6 @@ public static class ServerGuidance
             "segment alignment matters (TM-sensitive or legal and patent work, subtitles, strings with length limits). " +
             "Merging changes the document's structure and the TM, so propose it and let the user decide unless they " +
             "have said to merge wherever it helps. Never put a joined translation in one segment and leave the other " +
-            "empty instead. " + how;
+            "empty instead. " + how + FileSearchGuidance(host);
     }
 }

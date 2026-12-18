@@ -9,6 +9,14 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
+## [Held – for the release after 216] – not in 18.20.216 / 19.20.216
+
+> **Held.** What is under this heading is finished but is NOT part of 216. When the release after 216 is opened, move it under that release's heading and delete this one.
+
+### Added
+
+- **An AI app connected through the MCP server can find your files and folders by name.** Tick **Allow file search** under Settings > AI Settings > External AI assistants (MCP) and list the folders it may search; it is off until you do. It needs the program Everything (voidtools) with its command line tool `es.exe`. File and folder names in those folders are sent to the AI provider you use; what is in the files is not, and nothing can be opened, changed or deleted.
+
 ## [18.20.216 / 19.20.216] – Unreleased
 
 ### Added

@@ -21,6 +21,8 @@
        of its own, through the test seams (the runtime-directory overloads). -->
   <ItemGroup>
     <InternalsVisibleTo Include="McpServerCheck" />
+    <!-- tools/FileSearchCheck runs find_files against a stand-in for es.exe. -->
+    <InternalsVisibleTo Include="FileSearchCheck" />
   </ItemGroup>
 
   <!-- Bundled fallback tool registry: the SAME file the plugin embeds and

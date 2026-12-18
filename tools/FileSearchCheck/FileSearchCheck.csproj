@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Offline check of the MCP server's find_files (src\Supervertaler.McpServer\FileSearch.cs).
+    This program is also the stand-in for es.exe: FileSearch is pointed at it, and it
+    answers as the test's scenario file says, so every failure can be produced on demand.
+    One part runs against the real Everything, in a temporary folder it makes itself;
+    it is skipped where Everything or es.exe is absent.
+
+    Run it with tools\file_search_test.ps1, which builds it first.
+
+    Nothing in the user's data folder is read or written, and no folder of the user's
+    is searched.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>FileSearchCheck</AssemblyName>
+    <RootNamespace>FileSearchCheck</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Supervertaler.McpServer\Supervertaler.McpServer.csproj" />
+  </ItemGroup>
+
+</Project>
