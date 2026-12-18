@@ -13,7 +13,11 @@
 
 ### Added
 
-- ★ **TermLens, EverTM Matches and the segment’s comments can share one tab in the Supervertaler Assistant pane.** Tick **Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant pane** under Settings > General > Panels and restart Trados Studio. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. Off by default.
+- ★ **TermLens, EverTM Matches and the segment’s comments can share one tab in the Supervertaler Assistant pane.** Tick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart Trados Studio. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. Off by default.
+
+### Changed
+
+- **The setting that shows SuperSearch as a tab of the Supervertaler Assistant has moved.** It is now the tick box **SuperSearch, as a tab** under Settings > General > Supervertaler Assistant pane (the section was headed Panels). Your choice is kept.
 
 ## [18.20.216 / 19.20.216] – 2026-12-18
 

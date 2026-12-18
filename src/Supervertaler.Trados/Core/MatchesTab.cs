@@ -11,7 +11,7 @@ namespace Supervertaler.Trados.Core
 {
     /// <summary>
     /// "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant" (Settings > General >
-    /// Panels; 217; off by default). Michael, 18 Dec 2026: TermLens stacked above EverTM Matches split the right
+    /// Supervertaler Assistant pane; 217; off by default). Michael, 18 Dec 2026: TermLens stacked above EverTM Matches split the right
     /// side of Studio for good, so the Assistant and Studio's own panes there only ever had half the height.
     ///
     /// <para><b>Move, not copy.</b> There is one TermLens panel and one EverTM Matches control. With the setting on
@@ -123,7 +123,7 @@ namespace Supervertaler.Trados.Core
                     Padding = new Padding(UiScale.Pixels(8)),
                     Text = paneName + " is now on the Matches tab of the Supervertaler Assistant pane. " +
                            "To have it in this pane again, turn off \u201C" + SettingLabel + "\u201D " +
-                           "in Settings \u2192 General and restart Trados Studio.",
+                           "under " + SettingPlace + " and restart Trados Studio.",
                 };
                 Controls.Add(_label);
             }
@@ -144,7 +144,16 @@ namespace Supervertaler.Trados.Core
             }
         }
 
-        /// <summary>The setting's label in Settings > General > Panels (also quoted in the panes' note).</summary>
-        public const string SettingLabel = "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant pane";
+        /// <summary>
+        /// The setting's tick box under Settings > General > Supervertaler Assistant pane, below the lead line
+        /// "Show in the Supervertaler Assistant pane (restart required):" (also quoted in the panes' note).
+        /// </summary>
+        public const string SettingLabel = "TermLens and EverTM Matches, on a Matches tab";
+
+        /// <summary>The SuperSearch tick box in the same group (quoted in SuperSearch's old pane).</summary>
+        public const string SuperSearchSettingLabel = "SuperSearch, as a tab";
+
+        /// <summary>Where both tick boxes are, as a note tells the user.</summary>
+        public const string SettingPlace = "Settings \u2192 General \u2192 Supervertaler Assistant pane";
     }
 }

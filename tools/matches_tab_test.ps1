@@ -1,7 +1,7 @@
 # The Matches tab of the Supervertaler Assistant (217).
 #
-# "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant pane"
-# (Settings > General > Panels, off by default) moves the one TermLens panel and the one
+# "TermLens and EverTM Matches, on a Matches tab"
+# (Settings > General > Supervertaler Assistant pane, off by default) moves the one TermLens panel and the one
 # EverTM Matches control into a first tab of the Assistant, with the segment's comments in
 # a third box below them. This test builds the real controls from the BUILT plugin, in
 # windows placed far off-screen (never on screen, no taskbar entry), on a temporary data
@@ -350,7 +350,7 @@ try {
         $noteA = Pane-Content $PanelT 'TermLens' $parts.Panel
         $noteB = Pane-Content $EverTmT 'EverTM Matches' $parts.EverTm
         $textA = (Field $noteA '_label').Text; $textB = (Field $noteB '_label').Text
-        Check ($noteA.GetType().Name -eq 'PaneNote' -and $textA -like 'TermLens is now on the Matches tab of the Supervertaler Assistant pane. To have it in this pane again, turn off*' -and $textA.Contains([string]$MatchesT.GetField('SettingLabel', $Any).GetValue($null))) "C2 the TermLens pane shows a note that says where TermLens went and names the setting"
+        Check ($noteA.GetType().Name -eq 'PaneNote' -and $textA -like 'TermLens is now on the Matches tab of the Supervertaler Assistant pane. To have it in this pane again, turn off*' -and $textA.Contains([string][char]0x201C + 'TermLens and EverTM Matches, on a Matches tab' + [string][char]0x201D + ' under Settings ' + [string][char]0x2192 + ' General ' + [string][char]0x2192 + ' Supervertaler Assistant pane and restart Trados Studio.')) "C2 the TermLens pane shows a note that says where TermLens went and names the setting"
         Check ($noteB.GetType().Name -eq 'PaneNote' -and $textB -like 'EverTM Matches is now on the Matches tab of the Supervertaler Assistant pane. *') "C3 so does the EverTM Matches pane"
         Check (-not ($textA + $textB).Contains([string][char]0x2014)) "C4 the notes have no em dash"
 

@@ -450,24 +450,24 @@ namespace Supervertaler.Trados.Settings
                 "No personal data, translation content, or termbase info is ever collected.");
             SpanG(root, ref row, _chkUsageStats);
 
-            // ─── Panels ───
+            // ─── Supervertaler Assistant pane ─── (headed "Panels" until 217: two tick boxes, each with the
+            // whole sentence and its own restart note; now one lead line and two short boxes under it)
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Panels"), SettingsHelpLinks.Panels));
-            _chkSuperSearchInTab = CheckG("Show SuperSearch as a tab in the Supervertaler Assistant panel");
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Supervertaler Assistant pane"), SettingsHelpLinks.AssistantPane));
+            SpanG(root, ref row, FieldLabelG("Show in the Supervertaler Assistant pane (restart required):"));
+            _chkSuperSearchInTab = CheckG(Core.MatchesTab.SuperSearchSettingLabel, 1);
             tips.SetToolTip(_chkSuperSearchInTab,
                 "When on, SuperSearch is hosted as a 4th tab inside the Supervertaler Assistant\n" +
                 "panel instead of its own dockable panel. Requires a Trados restart, and an\n" +
                 "Assistant licence (without one, SuperSearch stays in its own panel).");
             SpanG(root, ref row, _chkSuperSearchInTab);
-            SpanG(root, ref row, NoteG("(restart required)"));
-            _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel);
+            _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel, 1);
             tips.SetToolTip(_chkMatchesTab,
                 "When on, TermLens and EverTM Matches are shown one above the other on a Matches tab,\n" +
                 "the first tab of the Supervertaler Assistant, with the segment's comments below them,\n" +
                 "instead of in panes of their own. Requires a Trados restart, and a licence\n" +
                 "(without one, both stay in their own panes).");
             SpanG(root, ref row, _chkMatchesTab);
-            SpanG(root, ref row, NoteG("(restart required)"));
 
             Func<string, Button> mkSmallButton = (txt) => new Button
             {

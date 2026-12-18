@@ -44,7 +44,7 @@ namespace Supervertaler.Trados.Settings
         // ── General ──
         public static readonly SettingsHelpSection Appearance = Add("General", "Appearance", HelpSystem.Topics.SettingsGeneral + "#appearance");
         public static readonly SettingsHelpSection Privacy = Add("General", "Privacy", HelpSystem.Topics.SettingsGeneral + "#privacy");
-        public static readonly SettingsHelpSection Panels = Add("General", "Panels", HelpSystem.Topics.SettingsGeneral + "#panels");
+        public static readonly SettingsHelpSection AssistantPane = Add("General", "Supervertaler Assistant pane", HelpSystem.Topics.SettingsGeneral + "#supervertaler-assistant-pane");
         public static readonly SettingsHelpSection StudioTms = Add("General", "Studio translation memories", HelpSystem.Topics.SettingsGeneral + "#studio-translation-memories");
         public static readonly SettingsHelpSection ProjectTemplates = Add("General", "Project templates", HelpSystem.Topics.ProjectTemplates + "#what-a-template-holds");
         public static readonly SettingsHelpSection DataFolder = Add("General", "Data folder", "trados/data-folder/#where-your-data-folder-is");
