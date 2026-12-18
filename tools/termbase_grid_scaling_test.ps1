@@ -36,7 +36,12 @@ $repo = Split-Path -Parent $PSScriptRoot
 $Root = [IO.Path]::GetFullPath($Root)
 
 if (-not $Child) {
-    if (-not $Dll) { $Dll = Join-Path $repo 'src\Supervertaler.Trados\bin\Studio19\Debug\Supervertaler.Trados.dll' }
+    if (-not $Dll) {
+        # The newest Studio 2026 build there is: build.sh makes Release, Visual Studio Debug.
+        $built = @('Release', 'Debug') | ForEach-Object { Join-Path $repo "src\Supervertaler.Trados\bin\Studio19\$_\Supervertaler.Trados.dll" } | Where-Object { Test-Path -LiteralPath $_ }
+        $Dll = $built | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending | Select-Object -First 1
+        if (-not $Dll) { throw "Build first (bash build.sh): no Supervertaler.Trados.dll under $repo\src\Supervertaler.Trados\bin\Studio19\Release or \Debug" }
+    }
     if (-not (Test-Path -LiteralPath $Dll)) { throw "Build first: $Dll" }
     $ps = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
     if ($Dll -notlike '*Studio19*') { $ps = Join-Path $env:WINDIR 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe' }

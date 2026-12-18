@@ -196,12 +196,12 @@ namespace Supervertaler.Trados.Settings
             // --- General tab ---
             var generalPage = new TabPage("General") { BackColor = Color.White };
             BuildGeneralTab(generalPage);
-            _tabControl.TabPages.Add(generalPage);
+            AddTab(generalPage, HelpSystem.Topics.SettingsGeneral, "General Settings Help");
 
             // --- Termbases tab ---
             var termLensPage = new TabPage("Termbases") { BackColor = Color.White };
             BuildTermLensTab(termLensPage);
-            _tabControl.TabPages.Add(termLensPage);
+            AddTab(termLensPage, HelpSystem.Topics.SettingsTermLens, "TermLens Settings Help");
 
             // --- AI Settings tab ---
             var aiPage = new TabPage("AI Settings") { BackColor = Color.White };
@@ -211,13 +211,13 @@ namespace Supervertaler.Trados.Settings
             };
             _aiSettingsPanel.ExampleProjectRequested += OnExampleProjectRequested;
             aiPage.Controls.Add(_aiSettingsPanel);
-            _tabControl.TabPages.Add(aiPage);
+            AddTab(aiPage, HelpSystem.Topics.SettingsAi, "AI Settings Help");
 
             // --- GroupShare tab ---
             var groupSharePage = new TabPage("GroupShare") { BackColor = Color.White };
             _groupShareSettingsPanel = new GroupShareSettingsPanel { Dock = DockStyle.Fill };
             groupSharePage.Controls.Add(_groupShareSettingsPanel);
-            _tabControl.TabPages.Add(groupSharePage);
+            AddTab(groupSharePage, SettingsHelpLinks.GroupShareServer.Topic, "GroupShare Help");
 
             // --- Prompts tab ---
             var promptsPage = new TabPage("Library") { BackColor = Color.White };
@@ -228,18 +228,18 @@ namespace Supervertaler.Trados.Settings
             _promptManagerPanel.ActivePromptChanged += (s, newPath) =>
                 ActivePromptChanged?.Invoke(this, newPath);
             promptsPage.Controls.Add(_promptManagerPanel);
-            _tabControl.TabPages.Add(promptsPage);
+            AddTab(promptsPage, HelpSystem.Topics.SettingsPrompts, "Library Help");
 
             // --- Licence tab ---
             var licensePage = new TabPage("Licence") { BackColor = Color.White };
             var licensePanel = new LicensePanel { Dock = DockStyle.Fill };
             licensePage.Controls.Add(licensePanel);
-            _tabControl.TabPages.Add(licensePage);
+            AddTab(licensePage, HelpSystem.Topics.Licensing, "Licensing Help");
 
             // --- Backup tab ---
             var backupPage = new TabPage("Backup") { BackColor = Color.White };
             BuildBackupTab(backupPage);
-            _tabControl.TabPages.Add(backupPage);
+            AddTab(backupPage, HelpSystem.Topics.SettingsBackup, "Backup Help");
 
             Controls.AddRange(new Control[] { _tabControl, _btnOK, _btnCancel });
         }
@@ -2838,38 +2838,34 @@ namespace Supervertaler.Trados.Settings
             base.OnFormClosing(e);
         }
 
-        private string GetCurrentHelpTopic()
+        // Each tab's Help page and the name of its item in the title bar's ? menu,
+        // kept with the tab page itself. They used to be looked up by the tab's
+        // position, and a tab added in the middle (GroupShare) left every later
+        // tab opening its neighbour's page.
+        private readonly Dictionary<TabPage, KeyValuePair<string, string>> _tabHelp =
+            new Dictionary<TabPage, KeyValuePair<string, string>>();
+
+        private void AddTab(TabPage page, string helpTopic, string helpLabel)
         {
-            switch (_tabControl?.SelectedIndex)
-            {
-                case 0:  return HelpSystem.Topics.SettingsGeneral;
-                case 1:  return HelpSystem.Topics.SettingsTermLens;
-                case 2:  return HelpSystem.Topics.SettingsAi;
-                case 3:  return HelpSystem.Topics.SettingsPrompts;
-                case 4:  return HelpSystem.Topics.Licensing;
-                case 5:  return HelpSystem.Topics.SettingsBackup;
-                default: return HelpSystem.Topics.SettingsGeneral;
-            }
+            _tabHelp[page] = new KeyValuePair<string, string>(helpTopic, helpLabel);
+            _tabControl.TabPages.Add(page);
         }
 
-        private string GetCurrentHelpLabel()
+        private KeyValuePair<string, string> CurrentTabHelp()
         {
-            switch (_tabControl?.SelectedIndex)
-            {
-                case 0:  return "General Settings Help";
-                case 1:  return "TermLens Settings Help";
-                case 2:  return "AI Settings Help";
-                case 3:  return "Prompts Help";
-                case 4:  return "Licensing Help";
-                case 5:  return "Backup Help";
-                default: return "Settings Help";
-            }
+            KeyValuePair<string, string> help;
+            var page = _tabControl?.SelectedTab;
+            if (page != null && _tabHelp.TryGetValue(page, out help)) return help;
+            return new KeyValuePair<string, string>(HelpSystem.Topics.SettingsGeneral, "Settings Help");
         }
 
-        private void OnHelpButtonClicked(object sender, System.ComponentModel.CancelEventArgs e)
-        {
-            e.Cancel = true; // prevent the "What's This?" cursor
+        private string GetCurrentHelpTopic() => CurrentTabHelp().Key;
 
+        private string GetCurrentHelpLabel() => CurrentTabHelp().Value;
+
+        /// <summary>The title bar's ? menu for the tab that is showing: its Help page first, then About.</summary>
+        private ContextMenuStrip BuildHelpMenu()
+        {
             var topic = GetCurrentHelpTopic();
             var label = GetCurrentHelpLabel();
 
@@ -2882,6 +2878,14 @@ namespace Supervertaler.Trados.Settings
                 using (var dlg = new AboutDialog())
                     dlg.ShowDialog(this);
             });
+            return menu;
+        }
+
+        private void OnHelpButtonClicked(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            e.Cancel = true; // prevent the "What's This?" cursor
+
+            var menu = BuildHelpMenu();
 
             // Show near the title bar help button (top-right area)
             var btnLocation = new Point(ClientSize.Width - 60, 0);

@@ -9,6 +9,8 @@
 #     its own heading, on its own tab;
 #   - a link is cut off, overlaps its heading or is narrower than its text, at
 #     the dialogue's default size and at its narrowest, at each scaling;
+#   - F1 or the title bar's ? menu opens, on any tab, a page other than that
+#     tab's own (they went by tab number until 216, and were one tab out);
 #   - Tab does not reach a link, or Enter or Space on it does not open its page;
 #   - a browser that will not start makes anything throw.
 # Nothing is opened in a browser: the plugin's test hook takes the URL instead.
@@ -39,7 +41,12 @@ $repo = Split-Path -Parent $PSScriptRoot
 $Root = [IO.Path]::GetFullPath($Root)
 
 if (-not $Child) {
-    if (-not $Dll) { $Dll = Join-Path $repo 'src\Supervertaler.Trados\bin\Studio19\Debug\Supervertaler.Trados.dll' }
+    if (-not $Dll) {
+        # The newest Studio 2026 build there is: build.sh makes Release, Visual Studio Debug.
+        $built = @('Release', 'Debug') | ForEach-Object { Join-Path $repo "src\Supervertaler.Trados\bin\Studio19\$_\Supervertaler.Trados.dll" } | Where-Object { Test-Path -LiteralPath $_ }
+        $Dll = $built | Sort-Object { (Get-Item -LiteralPath $_).LastWriteTimeUtc } -Descending | Select-Object -First 1
+        if (-not $Dll) { throw "Build first (bash build.sh): no Supervertaler.Trados.dll under $repo\src\Supervertaler.Trados\bin\Studio19\Release or \Debug" }
+    }
     if (-not (Test-Path -LiteralPath $Dll)) { throw "Build first: $Dll" }
     if (-not $HelpRepo) { $HelpRepo = Join-Path (Split-Path -Parent $repo) 'Supervertaler-Help' }
     if (-not (Test-Path -LiteralPath (Join-Path $HelpRepo 'trados'))) { throw "No Help repo at $HelpRepo (pass -HelpRepo)" }
@@ -294,6 +301,8 @@ try {
 
     # Enter and Space, as the dialogue hands a key to the control with the focus.
     function Press($link, [int]$vk) {
+        # WinForms reads Shift, Ctrl and Alt from the real keyboard: wait out a key the person at it is holding.
+        for ($w = 0; $w -lt 100 -and [Windows.Forms.Control]::ModifierKeys -ne [Windows.Forms.Keys]::None; $w++) { Start-Sleep -Milliseconds 100 }
         $m = [Windows.Forms.Message]::Create($link.Handle, 0x100, [IntPtr]$vk, [IntPtr]::Zero)
         if (-not $link.PreProcessMessage([ref]$m)) { [void][Native.Msg]::SendMessage($link.Handle, 0x100, [IntPtr]$vk, [IntPtr]::Zero) }
         [Windows.Forms.Application]::DoEvents()
@@ -311,6 +320,43 @@ try {
     Check ($enterOk -eq $found.Count) "Enter on a link opens its page ($enterOk of $($found.Count))"
     Check ($spaceOk -eq $found.Count) "Space on a link opens its page ($spaceOk of $($found.Count))"
     Check ($form.Visible -and $form.DialogResult -eq [Windows.Forms.DialogResult]::None) "Enter on a link does not press OK"
+
+    # The title bar's ? menu and F1: each tab opens its own page, whatever its
+    # position. (GroupShare, Library, Licence and Backup opened their neighbour's
+    # until 216: the pages were looked up by tab number.)
+    $tabTopics = [ordered]@{
+        'General' = 'trados/settings/general/'; 'Termbases' = 'trados/settings/termlens/'; 'AI Settings' = 'trados/settings/ai-settings/'
+        'GroupShare' = 'trados/supersearch/#searching-groupshare-translation-memories'; 'Library' = 'trados/settings/prompts/'
+        'Licence' = 'trados/licensing/'; 'Backup' = 'trados/settings/backup/'
+    }
+    Check ($tabs.TabPages.Count -eq $tabTopics.Count) "the test knows every tab ($($tabs.TabPages.Count))"
+    $cmdKey = $form.GetType().GetMethod('ProcessCmdKey', $Any); $buildMenu = $form.GetType().GetMethod('BuildHelpMenu', $Any)
+    $f1Ok = 0; $menuOk = 0; $labels = @{}
+    foreach ($page in $tabs.TabPages) {
+        $tabs.SelectedTab = $page; Settle
+        $want = 'https://docs.supervertaler.com/' + $tabTopics[$page.Text]
+        $script:opened.Clear()
+        $keyArgs = @([Windows.Forms.Message]::Create($form.Handle, 0x100, [IntPtr]0x70, [IntPtr]::Zero), [Windows.Forms.Keys]::F1)
+        $handled = $cmdKey.Invoke($form, $keyArgs)
+        if ($handled -and $script:opened.Count -eq 1 -and $script:opened[0] -eq $want) { $f1Ok++ } else { Write-Host "     F1 on $($page.Text): opened '$($script:opened -join "', '")', expected $want" }
+        $script:opened.Clear()
+        if (-not $buildMenu) { continue }
+        $menu = $buildMenu.Invoke($form, @())
+        $labels[$menu.Items[0].Text] = $true
+        $menu.Items[0].PerformClick()
+        if ($script:opened.Count -eq 1 -and $script:opened[0] -eq $want) { $menuOk++ } else { Write-Host "     ? menu on $($page.Text) ('$($menu.Items[0].Text)'): opened '$($script:opened -join "', '")', expected $want" }
+        $menu.Dispose()
+    }
+    Check ($f1Ok -eq $tabs.TabPages.Count) "F1 opens each tab's own page ($f1Ok of $($tabs.TabPages.Count))"
+    Check ($menuOk -eq $tabs.TabPages.Count) "the ? menu's first item opens each tab's own page ($menuOk of $($tabs.TabPages.Count))"
+    Check ($labels.Count -eq $tabs.TabPages.Count) "and is named for its tab ($($labels.Count) different names)"
+    if ($Targets) {
+        foreach ($t in $tabTopics.GetEnumerator()) {
+            $page, $anchor = "$($t.Value)" -split '#', 2
+            $file = Get-HelpFile $page
+            Check ($file -and (-not $anchor -or (Get-Anchors $file).ContainsKey($anchor))) "$($t.Key) tab -> $($t.Value) is in the Help repo"
+        }
+    }
 
     # A browser that will not start: nothing throws, the dialogue stays as it was.
     $script:tried = 0
