@@ -132,10 +132,19 @@ namespace Supervertaler.Trados.Core
             OpenUrl(DocsBaseUrl);
         }
 
+        /// <summary>
+        /// Tests only: takes the URL instead of the browser, so a test can see
+        /// which page a link opens without opening one on screen, and can throw
+        /// to stand in for a browser that will not start. Null in the product.
+        /// </summary>
+        internal static System.Action<string> OpenUrlForTests;
+
         private static void OpenUrl(string url)
         {
             try
             {
+                var forTests = OpenUrlForTests;
+                if (forTests != null) { forTests(url); return; }
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             }
             catch

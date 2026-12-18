@@ -397,7 +397,7 @@ namespace Supervertaler.Trados.Settings
             var tips = new ToolTip();
 
             // ─── Appearance ───
-            SpanG(root, ref row, HeaderG("Appearance", first: true));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Appearance", first: true), SettingsHelpLinks.Appearance));
 
             _cboUiScale = new ComboBox
             {
@@ -442,7 +442,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Privacy ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Privacy"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Privacy"), SettingsHelpLinks.Privacy));
             _chkUsageStats = CheckG("Share anonymous usage statistics (no personal data)");
             tips.SetToolTip(_chkUsageStats,
                 "Sends a single anonymous ping on startup (plugin version, OS, Trados version, locale).\n" +
@@ -451,7 +451,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Panels ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Panels"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Panels"), SettingsHelpLinks.Panels));
             _chkSuperSearchInTab = CheckG("Show SuperSearch as a tab in the Supervertaler Assistant panel");
             tips.SetToolTip(_chkSuperSearchInTab,
                 "When on, SuperSearch is hosted as a 4th tab inside the Supervertaler Assistant\n" +
@@ -472,7 +472,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Studio translation memories: stamp project and client (Michael, 11 Nov) ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Studio translation memories"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Studio translation memories"), SettingsHelpLinks.StudioTms));
             _chkStampProject = CheckG("Stamp the project's name on every unit Studio adds to the project's TMs");
             _chkStampClient = CheckG("Stamp the project's client (its Customer) too");
             tips.SetToolTip(_chkStampProject,
@@ -482,9 +482,9 @@ namespace Supervertaler.Trados.Settings
             SpanG(root, ref row, _chkStampProject);
             SpanG(root, ref row, _chkStampClient);
             var stampNote = NoteG(
-                "Studio stores a field only in a TM that has it: see which of this project's TMs do, and add it, with " +
-                "This project's TMs. A value you typed yourself is never changed. Projects that came in a package (or from " +
-                "GroupShare) are left alone unless you switch it on for that project there. EverTM's own choice is in its window.");
+                "Studio stores a field only in a TM that has it: This project's TMs shows which of this project's TMs do, " +
+                "and can add it. A value you typed yourself is never changed, and a project from a package or GroupShare " +
+                "is left alone.");
             stampNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, stampNote);
             var btnProjectTms = mkSmallButton("This project's TMs...");
@@ -497,11 +497,11 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Job profiles (step 2): apply a Studio project template to the open project; Studio's customer list ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Project templates"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Project templates"), SettingsHelpLinks.ProjectTemplates));
             var jobNote = NoteG(
-                "A Studio project template holds Studio's TMs, termbases and customer, and Supervertaler " +
-                "saves its project settings inside it (memory bank, prompts, termbases, client). Applying one to the open project sets " +
-                "Supervertaler's project settings and the project's customer, and adds the template's Studio TMs and termbases to the project's own. The Project templates window shows what each one holds, and what applying it would change before anything changes.");
+                "A Studio project template can hold Supervertaler's project settings too: the memory bank, prompts, " +
+                "client and termbase choices. The Project templates window shows what each template holds, and what " +
+                "applying it would change before anything changes.");
             jobNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, jobNote);
             var btnJobProfile = mkSmallButton("Project templates...");
@@ -518,12 +518,12 @@ namespace Supervertaler.Trados.Settings
             var btnCustomers = mkSmallButton("Studio customers...");
             tips.SetToolTip(btnCustomers, "Add, edit or remove Studio's customers, kept in alphabetical order.");
             btnCustomers.Click += (s, e) => { using (var dlg = new StudioCustomersDialog()) dlg.ShowDialog(this); };
-            SpanG(root, ref row, FlowG(btnJobProfile, btnCustomers, StudioCustomersDialog.HelpLink(HelpSystem.Topics.ProjectTemplates, "Project templates")));
+            SpanG(root, ref row, FlowG(btnJobProfile, btnCustomers));
 
             // ─── Data folder ───
             // Chosen by the first-run SetupDialog; Move… copies it elsewhere (on OK).
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Data folder"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Data folder"), SettingsHelpLinks.DataFolder));
             var dataFolder = Settings.UserDataPath.Root;
             var txtDataFolder = new TextBox
             {
@@ -574,7 +574,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Team folder ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Team folder"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Team folder"), SettingsHelpLinks.TeamFolder));
             var teamNote = NoteG(
                 "Share memory banks and the prompt library with colleagues: point everyone's team folder " +
                 "at the same folder on your file server. Your licence, settings, API keys and termbases " +
@@ -625,13 +625,10 @@ namespace Supervertaler.Trados.Settings
             _chkTeamUsageLog = CheckG("Also write my AI usage and costs to the team folder");
             SpanG(root, ref row, _chkTeamUsageLog);
             var usageNote = NoteG(
-                "Off unless you tick it. Everyone who can open the team folder can then see, for each of your AI " +
-                "requests: your Windows user name and computer name, the date and time, the mode, the provider and " +
-                "model, the memory bank, the tokens and the estimated cost. Never written there: prompts, source or " +
-                "target text, chat, API keys, or the names of projects, files and clients. Your requests of this " +
-                "month so far are included; earlier months are not. The files go to the usage-logs folder in the " +
-                "team folder, one CSV file per person per month. Needs the token-usage log in AI Settings, which is " +
-                "on unless you switched it off.");
+                "Everyone who can open the team folder can then see who made each AI request (your Windows user name " +
+                "and computer name), when, in which mode, with which provider, model and memory bank, and the tokens " +
+                "and estimated cost. Prompts, text, API keys and the names of projects, files and clients are never " +
+                "written there. This month's requests so far are included.");
             usageNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, usageNote);
             var usageStatus = Core.TeamUsageLog.StatusLine();
@@ -645,7 +642,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Diagnostics ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Diagnostics"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Diagnostics"), SettingsHelpLinks.Diagnostics));
             _chkDiagnosticLogging = CheckG("Enable diagnostic logging");
             tips.SetToolTip(_chkDiagnosticLogging,
                 "Writes a detailed debug trace to a log file. Turn it on, reproduce the problem,\n" +
@@ -706,7 +703,7 @@ namespace Supervertaler.Trados.Settings
             var topGrid = NewFormGrid();
             int tr = 0;
 
-            SpanG(topGrid, ref tr, HeaderG("Database", first: true));
+            SpanG(topGrid, ref tr, SettingsHelpLinks.HeadingRow(HeaderG("Database", first: true), SettingsHelpLinks.TermbaseDatabase));
 
             _btnBrowse = new Button
             {
@@ -1176,7 +1173,7 @@ namespace Supervertaler.Trados.Settings
             var root = NewFormGrid();
             int row = 0;
 
-            SpanG(root, ref row, HeaderG("Back up and restore your Supervertaler settings", first: true));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Back up and restore your Supervertaler settings", first: true), SettingsHelpLinks.BackupExportImport));
 
             SpanG(root, ref row, new Label
             {
@@ -1222,7 +1219,7 @@ namespace Supervertaler.Trados.Settings
             btnImport.Click += OnImportSettingsClick;
             PairG(root, ref row, btnImport, BackupHint("Restore settings from a previously exported file."));
 
-            SpanG(root, ref row, HeaderG("Settings file location:"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Settings file location:"), SettingsHelpLinks.BackupFileLocation));
 
             var txtPath = new TextBox
             {

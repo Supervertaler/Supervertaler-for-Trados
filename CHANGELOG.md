@@ -17,6 +17,7 @@
 
 ### Changed
 
+- **Each section of the Settings dialogue has its own Help link.** A blue **? Help** at the right-hand end of a section heading, such as Privacy, Team folder or Diagnostics, opens the online documentation at the part that explains that section. The link beside **Studio customers…** has moved up to its heading, and three long notes on the General tab are shorter, with the detail in Help.
 - **A memory bank's name can start or end with an underscore.** **+ New memory bank…** and **Rename** in the Library tab used to remove an underscore at the start or end of the name you typed, so a bank such as `_draft-acme`, which sorts to the end of the list, had to be made in File Explorer. The underscore is now kept. `_shared` stays reserved for the shared bank.
 
 ### Fixed
