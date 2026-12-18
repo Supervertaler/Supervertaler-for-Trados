@@ -1121,14 +1121,24 @@ namespace Supervertaler.Trados
                     SafeInvoke(() =>
                     {
                         _control.Value.SetThinking(false);
+                        // A provider's refusal arrives in plain words with its own
+                        // details line (core ProviderErrorMessage): shown as it is.
+                        var refusal = ex as LlmApiException;
+                        if (refusal != null)
+                        {
+                            // AutoPrompt refused for its size: its own sentence,
+                            // which says what to do about a document.
+                            AddErrorMessage(
+                                capturedFeature == PromptLogFeature.PromptGeneration
+                                    && Core.AutoPromptSizeCheck.IsSizeRefusal(ex)
+                                    && refusal.Error != null
+                                ? Core.AutoPromptSizeCheck.SizeRefusalLead + "\n\nDetails: " + refusal.Error.Details
+                                : ex.Message);
+                            return;
+                        }
                         var inner = ex.InnerException?.Message;
                         var detail = inner != null ? $"\n\nInner: {inner}" : "";
-                        // AutoPrompt refused for its size: say so in plain words
-                        // first, then what the provider said.
-                        var lead = capturedFeature == PromptLogFeature.PromptGeneration
-                                && Core.AutoPromptSizeCheck.IsSizeRefusal(ex.Message)
-                            ? Core.AutoPromptSizeCheck.SizeRefusalLead + "\n\n" : "";
-                        AddErrorMessage($"{lead}Error: {ex.Message}{detail}");
+                        AddErrorMessage($"Error: {ex.Message}{detail}");
                     });
                 }
             });

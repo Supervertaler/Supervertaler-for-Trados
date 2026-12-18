@@ -113,39 +113,15 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
-        /// True when a provider's error says the request was too large for the
-        /// model. Deliberately narrow: HTTP 413, or HTTP 400 with one of the
-        /// phrases the providers use for the input size. A 400 about the OUTPUT
-        /// limit ("max_tokens ... maximum allowed") is not one of them, and a
-        /// refusal this does not recognise is shown as it always was.
+        /// True when a provider refused the request as too large for the model.
+        /// Core decides (ProviderErrorMessage, kind RequestTooLarge), and
+        /// deliberately narrowly: HTTP 413, or HTTP 400 with one of the phrases
+        /// the providers use for the input size. A 400 about the OUTPUT limit is
+        /// not one, nor is any failure that is not a provider's reply.
         /// </summary>
-        public static bool IsSizeRefusal(string errorMessage)
+        public static bool IsSizeRefusal(Exception failure)
         {
-            if (string.IsNullOrEmpty(errorMessage)) return false;
-            // LlmClient words every refusal "<provider> API error <status>: <body>".
-            const string marker = "API error ";
-            int at = errorMessage.IndexOf(marker, StringComparison.Ordinal);
-            if (at < 0 || at + marker.Length + 3 > errorMessage.Length) return false;
-            var status = errorMessage.Substring(at + marker.Length, 3);
-            if (status == "413") return true;
-            if (status != "400") return false;
-
-            foreach (var phrase in SizePhrases)
-                if (errorMessage.IndexOf(phrase, StringComparison.OrdinalIgnoreCase) >= 0)
-                    return true;
-            return false;
+            return (failure as LlmApiException)?.Error?.Kind == ProviderErrorKind.RequestTooLarge;
         }
-
-        private static readonly string[] SizePhrases =
-        {
-            "prompt is too long",            // Anthropic
-            "request_too_large",             // Anthropic
-            "context_length_exceeded",       // OpenAI and compatible servers
-            "maximum context length",        // OpenAI and compatible servers
-            "context window",                // OpenAI, OpenRouter, local servers
-            "input token count",             // Gemini
-            "input is too long",
-            "too many input tokens",
-        };
     }
 }

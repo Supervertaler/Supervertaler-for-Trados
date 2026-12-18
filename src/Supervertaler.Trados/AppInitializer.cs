@@ -119,6 +119,10 @@ namespace Supervertaler.Trados
             }
             catch { }
 
+            // A provider's refusal is shown in plain words; its status, error type
+            // and request id go to the diagnostic log (never the body or a key).
+            try { Supervertaler.Core.ProviderErrorMessage.Log = line => DiagnosticLog.WriteAlways("AI", line); } catch { }
+
             // Record token usage for EVERY AI call, independent of the Assistant
             // pane. The pane's own handler only updates the Reports-tab UI now, so
             // usage logging works even if the pane is never opened this session.
