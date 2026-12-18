@@ -120,7 +120,7 @@ namespace Supervertaler.Trados.Core
                     Font = new Font("Segoe UI", UiScale.FontSize(9f)),
                     ForeColor = Color.FromArgb(110, 110, 110),
                     Padding = new Padding(UiScale.Pixels(8)),
-                    Text = paneName + " is now on the Matches tab of the Supervertaler Assistant. " +
+                    Text = paneName + " is now on the Matches tab of the Supervertaler Assistant pane. " +
                            "To have it in this pane again, turn off \u201C" + SettingLabel + "\u201D " +
                            "in Settings \u2192 General and restart Trados Studio.",
                 };
@@ -144,6 +144,6 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>The setting's label in Settings > General > Panels (also quoted in the panes' note).</summary>
-        public const string SettingLabel = "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant panel";
+        public const string SettingLabel = "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant pane";
     }
 }
