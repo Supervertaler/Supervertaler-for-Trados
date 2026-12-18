@@ -108,6 +108,28 @@ namespace Supervertaler.Trados.Controls
         /// 217, the Matches tab: hands the comment strip over, to be shown in a box of its own. Everything else
         /// stays as it is: this control still fills it (<see cref="UpdateComments"/>) and raises its events.
         /// </summary>
+        /// <summary>The header bar: "TermLens", the font buttons, the status text and the buttons.</summary>
+        internal Control Header => _headerPanel;
+
+        /// <summary>The bold "TermLens" in the header.</summary>
+        internal Label HeaderTitle => _headerLabel;
+
+        /// <summary>
+        /// 217, the Matches tab: the header doubles as the title bar of TermLens's box there, and hands a
+        /// right-click on its empty parts to <paramref name="rightClick"/> (the box's menu). Null undoes it.
+        /// The box's menu arrow, which <see cref="MainPanelControl"/> floats beside the gear and help buttons,
+        /// fits in the room the header already keeps free at its right end (84 px for 26 + 26 + 22), so the
+        /// header's own layout does not change and the bold "TermLens" loses no width to the arrow.
+        /// </summary>
+        internal void UseHeaderAsBoxTitle(Action<Control, Point> rightClick) => _headerRightClick = rightClick;
+
+        private Action<Control, Point> _headerRightClick;   // null outside the Matches tab
+
+        private void OnHeaderMouseUp(object sender, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right) _headerRightClick?.Invoke((Control)sender, e.Location);
+        }
+
         public CommentStrip TakeCommentStrip()
         {
             if (!_commentStripElsewhere)
@@ -199,6 +221,7 @@ namespace Supervertaler.Trados.Controls
                 BackColor = Color.FromArgb(245, 245, 245),
                 Padding = new Padding(UiScale.Pixels(6), UiScale.Pixels(2), UiScale.Pixels(84), UiScale.Pixels(2))
             };
+            _headerPanel.MouseUp += OnHeaderMouseUp;
 
             _headerLabel = new Label
             {
@@ -209,6 +232,7 @@ namespace Supervertaler.Trados.Controls
                 ForeColor = Color.FromArgb(80, 80, 80),
                 TextAlign = ContentAlignment.MiddleLeft
             };
+            _headerLabel.MouseUp += OnHeaderMouseUp;
             _headerPanel.Controls.Add(_headerLabel);
 
             // Font size buttons: small "A" on the left to decrease, big bold
@@ -292,6 +316,7 @@ namespace Supervertaler.Trados.Controls
                 TextAlign = ContentAlignment.MiddleRight,
                 Padding = new Padding(0, 0, UiScale.Pixels(4), 0)
             };
+            _statusLabel.MouseUp += OnHeaderMouseUp;
             _headerPanel.Controls.Add(_statusLabel);
 
             // ─── Refresh button (v4.19.113) ──────────────────────────

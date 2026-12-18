@@ -89,6 +89,7 @@ namespace Supervertaler.Trados.Core
             _active = false;
             try { DiagnosticLog.WriteAlways("Matches", "The Matches tab could not be set up, so TermLens and EverTM Matches stay in their own panes this session: " + why); } catch { }
             try { termLens?.ReturnCommentStrip(); } catch { }
+            try { (termLens?.Parent as MainPanelControl)?.HideBoxMenu(); } catch { }
             foreach (var note in Notes.ToArray())
             {
                 try { note.ShowRealControl(); }

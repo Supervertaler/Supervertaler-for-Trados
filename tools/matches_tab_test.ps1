@@ -307,6 +307,13 @@ try {
         for ($i = 0; $i -lt $tabs.TabPages.Count; $i++) { $tabs.SelectedIndex = $i; $nums += [int](Call $assistant 'SelectedTabNumber') }
         Check (($nums -join ',') -eq '0,1,2,3') "B6 each tab's help is the one it had (tab numbers $($nums -join ','))"
 
+        # TermLens's own pane has no box menu arrow, and its header is laid out as before.
+        $tf = New-OffscreenForm 420 300; $parts.Panel.Dock = 'Fill'; $tf.Controls.Add($parts.Panel); $tf.Show(); Pump
+        $gear = Field $parts.Panel '_btnSettings'; $help = Field $parts.Panel '_btnHelp'; $header = Field $parts.TermLens '_headerPanel'
+        $buttons = @($parts.Panel.Controls | Where-Object { $_ -is [Windows.Forms.Button] })
+        Check ((Field $parts.Panel '_btnBoxMenu') -eq $null -and $buttons.Count -eq 2 -and $help.Left -eq $parts.Panel.Width - $help.Width - 2 -and $gear.Right -eq $help.Left -and $header.Padding.Right -eq 84 -and (Field $parts.TermLens '_headerRightClick') -eq $null) "B9 TermLens in its own pane: no arrow, help and gear where they were (help at $($help.Left) of $($parts.Panel.Width) px), header padding $($header.Padding.Right) px, right-click on the header does nothing"
+        $tf.Controls.Remove($parts.Panel); $tf.Close(); $tf.Dispose()
+
         # The comment strip stays where it was: at the bottom of TermLens.
         $strip = Field $parts.TermLens '_commentStrip'
         [void]$parts.TermLens.UpdateComments((Sample-Comments), $true)
@@ -356,6 +363,21 @@ try {
         Check ([object]::ReferenceEquals($parts.Panel.Parent, (BoxPanel $tab 'termlens')) -and [object]::ReferenceEquals($parts.EverTm.Parent, (BoxPanel $tab 'evertm'))) "C7 the very same TermLens panel and EverTM Matches control sit in the tab: moved, not copied"
         $strip = Field $parts.TermLens '_commentStrip'
         Check ([object]::ReferenceEquals($strip.Parent, (BoxPanel $tab 'comments')) -and [bool](Prop $strip 'HostSized')) "C8 TermLens's comment strip sits in the comments box"
+
+        $tlBox = Box $tab 'termlens'; $arrow = Field $tlBox 'Menu'
+        Check ((BoxPanel $tab 'termlens').Controls.Count -eq 1 -and [object]::ReferenceEquals((Field $tlBox 'Bar'), (Field $parts.TermLens '_headerPanel')) -and [object]::ReferenceEquals((Field $tlBox 'Title'), (Field $parts.TermLens '_headerLabel')) -and (Field $tlBox 'Title').Text -eq 'TermLens') "C8a the TermLens box has no title bar of its own: TermLens's header, with its bold 'TermLens', is the bar"
+        Check ((BoxPanel $tab 'evertm').Controls.Count -eq 2 -and (BoxPanel $tab 'comments').Controls.Count -eq 2 -and (Field (Box $tab 'evertm') 'Title').Text -eq 'EverTM Matches') "C8b the EverTM Matches and comments boxes keep their small title bars"
+        Check ($arrow.Text -eq [string][char]0x25BE -and [object]::ReferenceEquals($arrow.Parent, $parts.Panel) -and [object]::ReferenceEquals((Field $parts.Panel '_btnBoxMenu'), $arrow) -and (Field $parts.TermLens '_headerRightClick') -ne $null) "C8c its menu arrow is in TermLens's panel, and a right-click on the header is wired to the same menu"
+        # A right-click on the header reaches the box's menu: the handler is called with the control clicked.
+        $script:clicked = $null
+        $old = Field $parts.TermLens '_headerRightClick'
+        $TermLensT.GetField('_headerRightClick', $Any).SetValue($parts.TermLens, [Action[Windows.Forms.Control, Drawing.Point]] { param($c, $pt) $script:clicked = $c })
+        $headerLabel = Field $parts.TermLens '_headerLabel'
+        [void](Call $parts.TermLens 'OnHeaderMouseUp' @($headerLabel, [Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Left, 1, 3, 3, 0)))
+        $leftDid = $script:clicked
+        [void](Call $parts.TermLens 'OnHeaderMouseUp' @($headerLabel, [Windows.Forms.MouseEventArgs]::new([Windows.Forms.MouseButtons]::Right, 1, 3, 3, 0)))
+        $TermLensT.GetField('_headerRightClick', $Any).SetValue($parts.TermLens, $old)
+        Check ($leftDid -eq $null -and [object]::ReferenceEquals($script:clicked, $headerLabel)) "C8d a right-click on the bold 'TermLens' asks for the menu; a left-click does not"
 
         # ---- the main risk: TermLens while nothing of it has ever been shown ----
         Check ($parts.TermLens.FindForm() -eq $null -and $assistant.Parent -eq $null) "C9 (set-up) the Assistant is in no window and no pane: TermLens has never been on screen"
@@ -526,6 +548,18 @@ try {
         $later = Pane-Content $PanelT 'TermLens' $parts.Panel
         Check ([object]::ReferenceEquals($later, $parts.Panel)) "E12 a pane created after the failure gets its own control straight away"
 
+        # A tab that was built and then given up (it could not be put in the Assistant): no arrow is left behind.
+        $parts = New-Parts
+        $tab = [Activator]::CreateInstance($TabT, @($parts.Panel, $parts.EverTm, $parts.TermLens.TakeCommentStrip(), $null))
+        $had = (Field $parts.Panel '_btnBoxMenu') -ne $null
+        [void](Static $MatchesT 'GiveBack' @($parts.TermLens, 'test'))
+        $header = Field $parts.TermLens '_headerPanel'
+        Check ($had -and (Field $parts.Panel '_btnBoxMenu') -eq $null -and @($parts.Panel.Controls | Where-Object { $_ -is [Windows.Forms.Button] }).Count -eq 2 -and $header.Padding.Right -eq 84 -and (Field $parts.TermLens '_headerRightClick') -eq $null) "E12a given up after it was built: TermLens's panel has lost the box arrow and its header is as in its own pane"
+        $parts = New-Parts
+        $tab = [Activator]::CreateInstance($TabT, @($parts.Panel, $parts.EverTm, $parts.TermLens.TakeCommentStrip(), $null))
+        $tab.Controls.Clear(); (BoxPanel $tab 'termlens').Controls.Clear(); $tab.Dispose()
+        Check (-not $parts.Panel.IsDisposed -and (Field $parts.Panel '_btnBoxMenu') -eq $null) "E12b a Matches tab disposed while TermLens lives on elsewhere takes its arrow with it"
+
         # Taking the tab away again leaves what it held alive.
         $parts = New-Parts; $assistant = [Activator]::CreateInstance($AssistantT)
         $tab = [Activator]::CreateInstance($TabT, @($parts.Panel, $parts.EverTm, $parts.TermLens.TakeCommentStrip(), $null))
@@ -556,7 +590,7 @@ try {
         function Rect($c) { $tab.RectangleToClient($c.RectangleToScreen($c.ClientRectangle)) }
         function Check-Bars([string]$when) {
             $badBars = @()
-            foreach ($key in 'termlens', 'evertm', 'comments') {
+            foreach ($key in 'evertm', 'comments') {
                 $box = Box $tab $key; $bar = Field $box 'Bar'; $title = Field $box 'Title'; $menu = Field $box 'Menu'
                 $need = $title.GetPreferredSize([Drawing.Size]::Empty)   # what the label itself needs for its text
                 if ($bar.Height -lt $need.Height -or $title.Height -lt $need.Height -or $title.Width -lt $need.Width) { $badBars += "$key title cut ($($title.Width)x$($title.Height), text needs $($need.Width)x$($need.Height))" }
@@ -564,7 +598,28 @@ try {
                 $r = Rect $bar
                 if ($r.Left -lt 0 -or $r.Right -gt $tab.ClientSize.Width -or $r.Top -lt 0 -or $r.Bottom -gt $tab.ClientSize.Height) { $badBars += "$key bar outside the tab" }
             }
-            Check ($badBars.Count -eq 0) "S @${tag} ${when}: each box's title bar shows its whole title and its menu button ($(if ($badBars.Count) { $badBars -join '; ' } else { 'bars ' + (Field (Box $tab 'termlens') 'Bar').Height + ' px' }))"
+            Check ($badBars.Count -eq 0) "S @${tag} ${when}: the EverTM Matches and comments boxes' title bars show their whole title and their menu button ($(if ($badBars.Count) { $badBars -join '; ' } else { 'bars ' + (Field (Box $tab 'evertm') 'Bar').Height + ' px' }))"
+
+            # TermLens's box: its own header is the bar, at the very top of the box, with gear, help and the arrow
+            # at its right-hand end, in that order, in front of the header and clear of the header's own buttons.
+            $box = Box $tab 'termlens'; $header = Field $box 'Bar'; $arrow = Field $box 'Menu'
+            $gear = Field $parts.Panel '_btnSettings'; $help = Field $parts.Panel '_btnHelp'
+            $h = Rect $header; $b = Rect (BoxPanel $tab 'termlens'); $a = Rect $arrow
+            $front = @($parts.Panel.Controls)[0..2]
+            $rightmost = 0; foreach ($c in $header.Controls) { if ($c.Dock -eq 'Right' -and $c.Visible -and $c.Right -gt $rightmost) { $rightmost = $c.Right } }
+            $bad = @()
+            if ($h.Top -ne $b.Top -or $h.Left -ne $b.Left -or $h.Width -ne $b.Width) { $bad += "header not at the top of the box ($h in $b)" }
+            if (-not ($arrow.Visible -and $gear.Visible -and $help.Visible)) { $bad += 'a button is hidden' }
+            if ($arrow.Right -ne $parts.Panel.Width - 2 -or $help.Right -ne $arrow.Left -or $gear.Right -ne $help.Left) { $bad += "order gear, help, arrow broken (gear $($gear.Left), help $($help.Left), arrow $($arrow.Left) of $($parts.Panel.Width))" }
+            if ($a.Top -lt $h.Top -or $a.Bottom -gt $h.Bottom) { $bad += "arrow outside the header ($($a.Top)-$($a.Bottom) in $($h.Top)-$($h.Bottom))" }
+            if (@($front | Where-Object { $_ -eq $gear -or $_ -eq $help -or $_ -eq $arrow }).Count -ne 3) { $bad += 'not in front' }
+            if ($rightmost -gt $gear.Left) { $bad += "the header's own buttons run under the gear ($rightmost > $($gear.Left))" }
+            Check ($bad.Count -eq 0) "S @${tag} ${when}: TermLens's header is its box's title bar, with gear, help and the menu arrow at its right-hand end ($(if ($bad.Count) { $bad -join '; ' } else { "gear $($gear.Left), help $($help.Left), arrow $($arrow.Left) of $($parts.Panel.Width) px; header $($header.Height) px" }))"
+            $label = Field $box 'Title'
+            # The label is as wide as its text, but the header's right-docked parts (status text, font buttons)
+            # lie over it when the pane is narrow and the status text long. Reported, not failed: older behaviour.
+            $covered = $label.Right; foreach ($c in $header.Controls) { if ($c.Dock -eq 'Right' -and $c.Visible -and $c.Width -gt 0 -and $c.Left -lt $covered) { $covered = $c.Left } }
+            Write-Host "     the bold 'TermLens' needs $($label.PreferredWidth) px and has $([Math]::Max(0, $covered - $label.Left)) px in view$(if ($covered -lt $label.Right) { ': CUT by the status text beside it (' + (Field $parts.TermLens '_statusLabel').Text + ')' })"
         }
         function Check-Stack([string]$when) {
             # Top to bottom: box, divider, box, divider, box, without gaps or overlaps, filling the tab.
@@ -591,20 +646,21 @@ try {
         Check ([Math]::Abs($h[0] / $sum - 0.40) -lt 0.01 -and [Math]::Abs($h[1] / $sum - 0.45) -lt 0.01 -and [Math]::Abs($h[2] / $sum - 0.15) -lt 0.01) "S @${tag}: the boxes have their shares 40:45:15 ($($h -join ', ') px)"
         $dividers = Field $tab '_dividers'
         Check ($dividers[0].Height -eq [int][Math]::Round(5 * $k) -and $dividers[1].Height -eq $dividers[0].Height) "S @${tag}: the dividers are $($dividers[0].Height) px (5 px at 100%)"
-        $slack = @('termlens', 'evertm', 'comments') | ForEach-Object { $b = Box $tab $_; (Field $b 'Panel').ClientSize.Height - (Field $b 'Bar').Height - (Field $b 'Content').Height }
+        $slack = @('termlens', 'evertm', 'comments') | ForEach-Object { $b = Box $tab $_; (Field $b 'Panel').ClientSize.Height - $(if ($_ -eq 'termlens') { 0 } else { (Field $b 'Bar').Height }) - (Field $b 'Content').Height }
         Check (@($slack | Where-Object { [Math]::Abs($_) -gt 1 }).Count -eq 0) "S @${tag}: TermLens, EverTM Matches and the comments each fill their box below its title bar"
-
-        # TermLens's settings and help buttons float over its header's right end (DrawToBitmap paints them
-        # under the header, so the pictures do not show them; this checks where they are).
-        $gear = Field $parts.Panel '_btnSettings'; $help = Field $parts.Panel '_btnHelp'
-        $front = @($parts.Panel.Controls)[0..1]
-        Check ($gear.Visible -and $help.Visible -and $help.Right -le $parts.Panel.Width -and $help.Right -ge $parts.Panel.Width - 4 -and $gear.Right -eq $help.Left -and $gear.Left -gt $parts.Panel.Width / 2 -and ($front -contains $gear) -and ($front -contains $help)) "S @${tag}: TermLens's settings and help buttons are at the right end of its header, in front (at $($gear.Left) and $($help.Left) of $($parts.Panel.Width) px)"
 
         function Save-Picture([string]$name) {
             $form.Refresh(); Pump
             if (-not (Test-Path -LiteralPath $Pictures)) { New-Item -ItemType Directory -Force -Path $Pictures | Out-Null }
             $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
             $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
+            # DrawToBitmap paints TermLens's floating buttons (gear, help, the box arrow) UNDER its header, so they
+            # are painted again here, where they are on screen.
+            foreach ($b in @((Field $parts.Panel '_btnSettings'), (Field $parts.Panel '_btnHelp'), (Field $parts.Panel '_btnBoxMenu'))) {
+                if (-not $b -or -not $b.Visible) { continue }
+                $at = $b.PointToScreen([Drawing.Point]::Empty)
+                $b.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(($at.X - $form.Left), ($at.Y - $form.Top), $b.Width, $b.Height)))
+            }
             $png = Join-Path $Pictures ("matches-tab-" + ($tag -replace '[% ]+', '-').Trim('-') + $name + ".png"); $bmp.Save($png); $bmp.Dispose()
             Write-Host "     picture: $png ($($form.Width) x $($form.Height))"
         }

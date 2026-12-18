@@ -12,7 +12,9 @@ namespace Supervertaler.Trados.Controls
     ///
     /// <para><b>What it holds.</b> Not copies: the one TermLens panel, the one EverTM Matches control and
     /// TermLens's own comment strip are moved in here (<see cref="MatchesTab"/>). This control only gives each a
-    /// box with a title bar and puts dividers between them. It knows nothing about terms, matches or comments.</para>
+    /// box with a title bar and puts dividers between them. It knows nothing about terms, matches or comments.
+    /// TermLens's box has no title bar of its own: TermLens's header, with its bold "TermLens", is the title
+    /// bar, and the box's menu arrow sits at that header's right-hand end.</para>
     ///
     /// <para><b>Layout.</b> One TableLayoutPanel column of five rows: box, divider, box, divider, box. A box's row
     /// is a percentage (its share in <see cref="MatchesTabLayout"/>), so the boxes keep their proportions at any
@@ -32,7 +34,7 @@ namespace Supervertaler.Trados.Controls
             public string Key;
             public string Name;
             public Panel Panel;            // the whole box: title bar above, content below
-            public TableLayoutPanel Bar;
+            public Control Bar;            // the title bar; for TermLens, TermLens's own header inside Content
             public Label Title;
             public Button Menu;
             public Control Content;
@@ -54,7 +56,7 @@ namespace Supervertaler.Trados.Controls
         public event Action<string> LayoutSaved;
 
         /// <param name="savedLayout">The saved layout, or null. A damaged one gives the default layout.</param>
-        public MatchesTabControl(Control termLens, Control everTm, CommentStrip comments, string savedLayout)
+        public MatchesTabControl(MainPanelControl termLens, Control everTm, CommentStrip comments, string savedLayout)
         {
             if (termLens == null) throw new ArgumentNullException(nameof(termLens));
             if (everTm == null) throw new ArgumentNullException(nameof(everTm));
@@ -80,14 +82,20 @@ namespace Supervertaler.Trados.Controls
             _table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             for (int i = 0; i < 5; i++) _table.RowStyles.Add(new RowStyle(SizeType.Absolute, 0f));
 
-            AddBox(MatchesTabLayout.TermLens, "TermLens", termLens);
+            AddTermLensBox(termLens);
             AddBox(MatchesTabLayout.EverTm, "EverTM Matches", everTm);
             AddBox(MatchesTabLayout.Comments, "Comments", comments);
             for (int i = 0; i < _dividers.Length; i++) _dividers[i] = AddDivider(i);
 
             Controls.Add(_table);
             _comments.CommentsChanged += OnCommentsChanged;
-            Disposed += (s, e) => { _comments.CommentsChanged -= OnCommentsChanged; _tips.Dispose(); };
+            Disposed += (s, e) =>
+            {
+                _comments.CommentsChanged -= OnCommentsChanged;
+                // TermLens may live on in its own pane (the tab could not be set up): without the arrow, as there.
+                try { if (!termLens.IsDisposed) termLens.HideBoxMenu(); } catch { }
+                _tips.Dispose();
+            };
             ApplyLayout();
         }
 
@@ -104,6 +112,22 @@ namespace Supervertaler.Trados.Controls
         public bool IsFolded(string box) => box == MatchesTabLayout.Comments && _comments.CommentCount == 0;
 
         // ---- building ----
+
+        /// <summary>TermLens's box: no title bar of its own, TermLens's header is the title bar.</summary>
+        void AddTermLensBox(MainPanelControl termLens)
+        {
+            var box = new Box { Key = MatchesTabLayout.TermLens, Name = "TermLens", Content = termLens };
+            box.Bar = termLens.HeaderBar;
+            box.Title = termLens.HeaderTitle;
+            box.Menu = termLens.ShowBoxMenu((at, where) => ShowMoveMenu(box, at, where), _tips);
+
+            box.Panel = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = Color.White };
+            termLens.Dock = DockStyle.Fill;
+            box.Panel.Controls.Add(termLens);
+
+            _boxes[box.Key] = box;
+            _table.Controls.Add(box.Panel, 0, 0);
+        }
 
         void AddBox(string key, string name, Control content)
         {
@@ -135,7 +159,7 @@ namespace Supervertaler.Trados.Controls
             box.Menu.FlatAppearance.MouseOverBackColor = Color.FromArgb(215, 215, 215);
             _tips.SetToolTip(box.Menu, "Move this box up or down");
 
-            box.Bar = new TableLayoutPanel
+            var bar = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
                 AutoSize = true,
@@ -146,11 +170,12 @@ namespace Supervertaler.Trados.Controls
                 Margin = Padding.Empty,
                 Padding = Padding.Empty,
             };
-            box.Bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            box.Bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            box.Bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            box.Bar.Controls.Add(box.Title, 0, 0);
-            box.Bar.Controls.Add(box.Menu, 1, 0);
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            bar.Controls.Add(box.Title, 0, 0);
+            bar.Controls.Add(box.Menu, 1, 0);
+            box.Bar = bar;
 
             Action menu = () => ShowMoveMenu(box, box.Menu, new Point(0, box.Menu.Height));
             box.Menu.Click += (s, e) => menu();
@@ -212,9 +237,9 @@ namespace Supervertaler.Trados.Controls
                     _table.RowStyles[2 * i] = folded
                         ? new RowStyle(SizeType.Absolute, box.Bar.GetPreferredSize(Size.Empty).Height)
                         : new RowStyle(SizeType.Percent, (float)(_layout.Share(box.Key) * 100));
-                    box.Title.Text = box.Key != MatchesTabLayout.Comments ? box.Name
-                        : folded ? "Comments \u2013 none on this segment"
-                        : "Comments (" + _comments.CommentCount + ")";
+                    if (box.Key == MatchesTabLayout.Comments)
+                        box.Title.Text = folded ? "Comments \u2013 none on this segment"
+                            : "Comments (" + _comments.CommentCount + ")";
                 }
                 for (int i = 0; i < _dividers.Length; i++)
                 {

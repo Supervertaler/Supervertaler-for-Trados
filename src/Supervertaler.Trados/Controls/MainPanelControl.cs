@@ -16,6 +16,8 @@ namespace Supervertaler.Trados.Controls
         private readonly Button _btnSettings;
         private readonly Button _btnHelp;
         private readonly UnsegmentedTextStrip _unsegmented;
+        private readonly TermLensControl _termLens;
+        private Button _btnBoxMenu;   // 217: only while this panel is a box of the Matches tab
 
         /// <summary>
         /// Fired when the user clicks the gear/settings button.
@@ -27,6 +29,7 @@ namespace Supervertaler.Trados.Controls
             SuspendLayout();
 
             BackColor = Color.White;
+            _termLens = termLensControl;
 
             // Host TermLensControl directly – no TabControl
             termLensControl.Dock = DockStyle.Fill;
@@ -101,8 +104,69 @@ namespace Supervertaler.Trados.Controls
             // Help "?" at far right, gear to its left - on TermLens's header,
             // so below the warning strip while it shows.
             int top = 1 + (_unsegmented != null && _unsegmented.Visible ? _unsegmented.Height : 0);
-            _btnHelp.Location = new Point(Width - _btnHelp.Width - 2, top);
+            int right = Width - 2;
+            if (_btnBoxMenu != null)
+            {
+                // On the Matches tab the box's menu arrow is the last thing in the header.
+                _btnBoxMenu.Location = new Point(right - _btnBoxMenu.Width, top);
+                right = _btnBoxMenu.Left;
+            }
+            _btnHelp.Location = new Point(right - _btnHelp.Width, top);
             _btnSettings.Location = new Point(_btnHelp.Left - _btnSettings.Width, top);
+        }
+
+        /// <summary>TermLens's header bar and the bold "TermLens" in it (the Matches tab uses them as its box's title bar).</summary>
+        internal Control HeaderBar => _termLens.Header;
+        internal Label HeaderTitle => _termLens.HeaderTitle;
+
+        /// <summary>
+        /// 217, the Matches tab: TermLens's header serves as the title bar of its box, so the box's menu arrow
+        /// goes at the header's right-hand end, after the gear and help buttons, and a right-click on the header
+        /// opens the same menu. <paramref name="showMenu"/> gets the control and the point to show the menu at.
+        /// Returns the arrow. In TermLens's own pane this is never called: no arrow, nothing changes.
+        /// </summary>
+        internal Button ShowBoxMenu(Action<Control, Point> showMenu, ToolTip tips)
+        {
+            if (_btnBoxMenu != null) return _btnBoxMenu;
+            var arrow = new Button
+            {
+                Text = "\u25BE",   // ▾
+                Size = new Size(UiScale.Pixels(22), UiScale.Pixels(22)),
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", UiScale.FontSize(8f)),
+                ForeColor = Color.FromArgb(90, 90, 90),
+                BackColor = Color.Transparent,
+                Cursor = Cursors.Hand,
+                TabStop = false,
+                TextAlign = ContentAlignment.MiddleCenter,
+                Padding = Padding.Empty,
+                Margin = Padding.Empty
+            };
+            arrow.FlatAppearance.BorderSize = 0;
+            arrow.FlatAppearance.MouseOverBackColor = Color.FromArgb(220, 220, 220);
+            Action click = () => showMenu(arrow, new Point(0, arrow.Height));
+            arrow.Click += (s, e) => click();
+            Core.ClickThrough.Attach(arrow, click);   // Studio 2026 eats a pane's first click
+            tips?.SetToolTip(arrow, "Move this box up or down");
+
+            _btnBoxMenu = arrow;
+            Controls.Add(arrow);
+            arrow.BringToFront();
+            _termLens.UseHeaderAsBoxTitle(showMenu);
+            PositionTopButtons();
+            return arrow;
+        }
+
+        /// <summary>Undoes <see cref="ShowBoxMenu"/>: the panel is as it is in its own pane.</summary>
+        internal void HideBoxMenu()
+        {
+            var arrow = _btnBoxMenu;
+            if (arrow == null) return;
+            _btnBoxMenu = null;
+            Controls.Remove(arrow);
+            arrow.Dispose();
+            _termLens.UseHeaderAsBoxTitle(null);
+            PositionTopButtons();
         }
 
         // Force MA_ACTIVATE on WM_MOUSEACTIVATE — default per Win32 docs but
