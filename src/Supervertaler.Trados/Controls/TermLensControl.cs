@@ -96,14 +96,50 @@ namespace Supervertaler.Trados.Controls
         {
             if (_btnAddComment != null && _btnAddComment.Visible != documentOpen)
                 _btnAddComment.Visible = documentOpen;
-            _commentStrip.MaxStripHeight = Math.Max(UiScale.Pixels(60), ClientSize.Height / 2);
+            if (!_commentStripElsewhere)
+                _commentStrip.MaxStripHeight = Math.Max(UiScale.Pixels(60), ClientSize.Height / 2);
             return _commentStrip.SetComments(comments);
+        }
+
+        // 217: the strip sits in the Matches tab's comments box instead of at the bottom of this control.
+        private bool _commentStripElsewhere;
+
+        /// <summary>
+        /// 217, the Matches tab: hands the comment strip over, to be shown in a box of its own. Everything else
+        /// stays as it is: this control still fills it (<see cref="UpdateComments"/>) and raises its events.
+        /// </summary>
+        public CommentStrip TakeCommentStrip()
+        {
+            if (!_commentStripElsewhere)
+            {
+                _commentStripElsewhere = true;
+                Controls.Remove(_commentStrip);
+                _commentStrip.MaxStripHeight = 0;
+                _commentStrip.Dock = DockStyle.Fill;
+                _commentStrip.HostSized = true;
+            }
+            return _commentStrip;
+        }
+
+        /// <summary>Undoes <see cref="TakeCommentStrip"/>: the strip is back at the bottom of this control.</summary>
+        public void ReturnCommentStrip()
+        {
+            if (!_commentStripElsewhere) return;
+            _commentStripElsewhere = false;
+            _commentStrip.Parent?.Controls.Remove(_commentStrip);
+            _commentStrip.HostSized = false;
+            _commentStrip.Dock = DockStyle.Bottom;
+            // Between the Fill panel and the header, as the constructor adds it.
+            Controls.Add(_commentStrip);
+            Controls.SetChildIndex(_commentStrip, Controls.IndexOf(_flowPanel) + 1);
+            _commentStrip.MaxStripHeight = Math.Max(UiScale.Pixels(60), ClientSize.Height / 2);
+            _commentStrip.Relayout();
         }
 
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            if (_commentStrip != null && _commentStrip.CommentCount > 0)
+            if (_commentStrip != null && !_commentStripElsewhere && _commentStrip.CommentCount > 0)
             {
                 // Cards are as wide as fits and as tall as half the pane allows,
                 // so a width or height change lays them out again (a few cards:

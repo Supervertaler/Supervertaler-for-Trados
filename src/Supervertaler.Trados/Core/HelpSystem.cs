@@ -71,6 +71,7 @@ namespace Supervertaler.Trados.Core
             public const string SuperBench          = "trados/superbench/";
             public const string SuperVault          = "trados/supervault/";
             public const string EverTmMatches       = "trados/evertm-matches/";
+            public const string MatchesTab          = "trados/matches-tab/";   // 217
             public const string QuickLauncher       = "trados/quicklauncher/";
             public const string VoiceCommands       = "trados/voice-commands/";
 

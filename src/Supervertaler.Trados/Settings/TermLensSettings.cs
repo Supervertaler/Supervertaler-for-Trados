@@ -172,6 +172,31 @@ namespace Supervertaler.Trados.Settings
         [DataMember(Name = "superSearchInAssistantTab")]
         public bool SuperSearchInAssistantTab { get; set; } = false;
 
+        // ─── Matches tab (217) ────────────────────────────────────────
+        /// <summary>
+        /// When true, TermLens and EverTM Matches are shown on a Matches tab of the
+        /// Supervertaler Assistant instead of in panes of their own, with the active
+        /// segment's comments below them (<see cref="Core.MatchesTab"/>). Applied
+        /// when Trados Studio starts. Default: false (everything as before 217).
+        /// </summary>
+        [DataMember(Name = "matchesInAssistantTab", EmitDefaultValue = false)]
+        public bool MatchesInAssistantTab { get; set; }
+
+        /// <summary>
+        /// The Matches tab's boxes: their order and each one's share of the height
+        /// (<see cref="Core.MatchesTabLayout"/>). Null: the default layout.
+        /// </summary>
+        [DataMember(Name = "matchesTabLayout", EmitDefaultValue = false)]
+        public string MatchesTabLayout { get; set; }
+
+        /// <summary>
+        /// The Supervertaler Assistant's tab that was showing last, opened again at
+        /// the next start. Only kept, and only used, with the Matches tab on; without
+        /// it the Assistant opens on Chat, as it always has.
+        /// </summary>
+        [DataMember(Name = "assistantLastTab", EmitDefaultValue = false)]
+        public string AssistantLastTab { get; set; }
+
         /// <summary>
         /// #128: how the number popup lays the segment out. "sentence" - the text as
         /// it reads, each word followed by a small superscript number; "chips" -

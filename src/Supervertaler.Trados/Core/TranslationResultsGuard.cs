@@ -63,7 +63,7 @@ namespace Supervertaler.Trados.Core
             public int Gone;              // checks in a row with something else (not Translation Results) in front
         }
 
-        static readonly List<(AbstractViewPartController Part, Control Content)> Watched = new List<(AbstractViewPartController, Control)>();
+        static readonly List<(AbstractViewPartController Part, Control Content, Func<bool> Counts)> Watched = new List<(AbstractViewPartController, Control, Func<bool>)>();
         /// <summary>The wanted panes.</summary>
         static readonly Dictionary<AbstractViewPartController, Seen> Wanted = new Dictionary<AbstractViewPartController, Seen>();
         static readonly Stopwatch Clock = Stopwatch.StartNew();
@@ -80,12 +80,17 @@ namespace Supervertaler.Trados.Core
             get { try { return SettingsService.Current.KeepTranslationResultsBack; } catch { return false; } }
         }
 
-        /// <summary>Watches a Supervertaler pane. UI thread; once per pane.</summary>
-        public static void Watch(AbstractViewPartController part, Control content)
+        /// <summary>
+        /// Watches a Supervertaler pane. UI thread; once per pane. <paramref name="counts"/> (217): asked at each
+        /// check whether the pane is one to keep in view just now; null means always. The Supervertaler Assistant
+        /// is watched only while its Matches tab is the one showing: with Chat or Batch Operations in front, it is
+        /// no more a matches pane than it was before 217, and Translation Results may cover it as it always could.
+        /// </summary>
+        public static void Watch(AbstractViewPartController part, Control content, Func<bool> counts = null)
         {
             if (part == null || content == null) return;
             foreach (var w in Watched) if (ReferenceEquals(w.Part, part)) return;
-            Watched.Add((part, content));
+            Watched.Add((part, content, counts));
             content.Disposed += (s, e) => { Watched.RemoveAll(w => ReferenceEquals(w.Part, part)); Wanted.Remove(part); };
             WireEditor();
         }
@@ -132,6 +137,12 @@ namespace Supervertaler.Trados.Core
             {
                 var part = w.Part;
                 if (w.Content.IsDisposed) continue;
+                if (w.Counts != null)
+                {
+                    bool counts = false;
+                    try { counts = w.Counts(); } catch { }
+                    if (!counts) { Wanted.Remove(part); continue; }
+                }
                 bool inView;
                 try { inView = part.IsInView; } catch { continue; }
                 if (inView)

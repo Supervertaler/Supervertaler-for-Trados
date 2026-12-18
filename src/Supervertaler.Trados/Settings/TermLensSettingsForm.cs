@@ -72,6 +72,7 @@ namespace Supervertaler.Trados.Settings
         private string _dataFolderMoveTarget; // where OK will copy the data folder; null = no move
         private bool _dataFolderSwitchOnly;   // the target already holds a data folder: switch, copy nothing
         private CheckBox _chkSuperSearchInTab;
+        private CheckBox _chkMatchesTab;   // 217: TermLens and EverTM Matches on a tab of the Assistant
         private CheckBox _chkStampProject, _chkStampClient;   // Studio TMs: stamp the project's name / client (off by default)
         private CheckBox _chkDiagnosticLogging;
         private NumericUpDown _nudFontSize;
@@ -458,6 +459,14 @@ namespace Supervertaler.Trados.Settings
                 "panel instead of its own dockable panel. Requires a Trados restart, and an\n" +
                 "Assistant licence (without one, SuperSearch stays in its own panel).");
             SpanG(root, ref row, _chkSuperSearchInTab);
+            SpanG(root, ref row, NoteG("(restart required)"));
+            _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel);
+            tips.SetToolTip(_chkMatchesTab,
+                "When on, TermLens and EverTM Matches are shown one above the other on a Matches tab,\n" +
+                "the first tab of the Supervertaler Assistant, with the segment's comments below them,\n" +
+                "instead of in panes of their own. Requires a Trados restart, and a licence\n" +
+                "(without one, both stay in their own panes).");
+            SpanG(root, ref row, _chkMatchesTab);
             SpanG(root, ref row, NoteG("(restart required)"));
 
             Func<string, Button> mkSmallButton = (txt) => new Button
@@ -1535,6 +1544,7 @@ namespace Supervertaler.Trados.Settings
             _chkTeamUsageLog.Checked = _settings.AiSettings != null && _settings.AiSettings.TeamUsageLog;
             UpdateTeamUsageLogBox();
             _chkSuperSearchInTab.Checked = _settings.SuperSearchInAssistantTab;
+            _chkMatchesTab.Checked = _settings.MatchesInAssistantTab;
             _chkStampProject.Checked = _settings.StampStudioTmProject;
             _chkStampClient.Checked = _settings.StampStudioTmClient;
             _chkDiagnosticLogging.Checked = _settings.DiagnosticLogging;
@@ -2581,6 +2591,7 @@ namespace Supervertaler.Trados.Settings
                 _settings.AiSettings.TeamUsageLog = share;
             }
             _settings.SuperSearchInAssistantTab = _chkSuperSearchInTab.Checked;
+            _settings.MatchesInAssistantTab = _chkMatchesTab.Checked;
             _settings.StampStudioTmProject = _chkStampProject.Checked;
             _settings.StampStudioTmClient = _chkStampClient.Checked;
             bool diagWasOff = !Core.DiagnosticLog.Enabled;

@@ -44,6 +44,37 @@ namespace Supervertaler.Trados.Controls
 
         public int CommentCount => _comments.Count;
 
+        /// <summary>The comments shown changed (217: the Matches tab folds its comments box away with none).</summary>
+        public event Action CommentsChanged;
+
+        private bool _hostSized;
+
+        /// <summary>
+        /// 217, the Matches tab's comments box: the host decides the strip's size, not the strip. The cards wrap
+        /// and scroll down instead of sideways, and with no comments the strip is merely empty (its box folds).
+        /// </summary>
+        public bool HostSized
+        {
+            get => _hostSized;
+            set
+            {
+                if (_hostSized == value) return;
+                _hostSized = value;
+                _flow.WrapContents = value || !_editable;
+                if (value) { Visible = true; }
+                Rebuild();
+            }
+        }
+
+        private int _hostSizedWidth;
+
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            // The cards are as wide as the box: lay them out again when its width changes (a few cards).
+            if (_hostSized && _comments.Count > 0 && Width != _hostSizedWidth) Rebuild();
+        }
+
         public CommentStrip(bool editable)
         {
             _editable = editable;
@@ -86,6 +117,7 @@ namespace Supervertaler.Trados.Controls
             _fingerprint = fp;
             _comments = comments;
             Rebuild();
+            CommentsChanged?.Invoke();
             return true;
         }
 
@@ -102,8 +134,10 @@ namespace Supervertaler.Trados.Controls
                 _flow.Controls.Clear();
                 foreach (var c in old) { _tip.SetToolTip(c, null); c.Dispose(); }
 
+                _hostSizedWidth = Width;
                 if (_comments.Count == 0)
                 {
+                    if (_hostSized) return;
                     Visible = false;
                     Height = 0;
                     return;
@@ -119,7 +153,7 @@ namespace Supervertaler.Trados.Controls
                         cards.Add(new CommentCard(c, Font, cardWidth, lines, _editable));
                     int tallest = 0;
                     foreach (var k in cards) tallest = Math.Max(tallest, k.Height);
-                    if (!_editable || MaxStripHeight <= 0 || lines <= 2
+                    if (!_editable || _hostSized || MaxStripHeight <= 0 || lines <= 2
                         || StripHeightFor(tallest, cards) <= MaxStripHeight) break;
                     foreach (var k in cards) k.Dispose();
                     lines--;
@@ -157,8 +191,11 @@ namespace Supervertaler.Trados.Controls
 
                 int maxCard = 0;
                 foreach (var k in cards) maxCard = Math.Max(maxCard, k.Height);
-                Height = _editable ? StripHeightFor(maxCard, cards) : WrappedHeight();
-                Visible = true;
+                if (!_hostSized)
+                {
+                    Height = _editable ? StripHeightFor(maxCard, cards) : WrappedHeight();
+                    Visible = true;
+                }
             }
             finally
             {
