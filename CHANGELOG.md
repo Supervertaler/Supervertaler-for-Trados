@@ -9,7 +9,7 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.216 / 19.20.216] – Unreleased
+## [18.20.216 / 19.20.216] – 2026-12-18
 
 ### Added
 
