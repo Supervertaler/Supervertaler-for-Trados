@@ -18,6 +18,7 @@
 ### Changed
 
 - **A memory bank's name can start or end with an underscore.** **+ New memory bank…** and **Rename** in the Library tab used to remove an underscore at the start or end of the name you typed, so a bank such as `_draft-acme`, which sorts to the end of the list, had to be made in File Explorer. The underscore is now kept. `_shared` stays reserved for the shared bank.
+- **When an AI provider refuses a request, you now get a plain sentence instead of its raw error text.** Before: `Claude API error 400: {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low…"}}`. Now: “Anthropic refused the request because your account has no credit left. Add credit on the Billing page of the Claude Console (platform.claude.com/spending/billing), then try again.” A short Details line below it keeps the error number and request id for support. This applies to every provider, in the chat, Batch Operations, AutoPrompt, QuickLauncher and the Settings test button.
 
 ### Fixed
 

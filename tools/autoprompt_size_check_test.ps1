@@ -205,18 +205,26 @@ try {
     Check (-not $negCost.Contains('$-') -and -not $negCost.Contains('-$')) "a negative cost is never shown as one"
 
     Write-Host "8 A provider's refusal for size is recognised, and nothing else is"
-    function Refusal($text) { return [bool]$mRefusal.Invoke($null, [object[]]@((Raw $text))) }
-    Check (Refusal 'Claude API error 400: {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 213548 tokens > 200000 maximum"}}') "Claude 400 'prompt is too long'"
-    Check (Refusal 'Claude API error 413: {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}') "any 413"
-    Check (Refusal "OpenAI API error 400: {""error"":{""message"":""This model's maximum context length is 1050000 tokens."",""code"":""context_length_exceeded""}}") "OpenAI 400 'context_length_exceeded'"
-    Check (Refusal 'Gemini API error 400: {"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}') "Gemini 400 'input token count'"
-    Check (Refusal 'Acme API error 400: the request exceeds the Context Window of this model') "an OpenAI-compatible server's 'context window', whatever the case"
-    Check (-not (Refusal 'Claude API error 400: {"error":{"message":"max_tokens: 65536 > 64000, which is the maximum allowed number of output tokens for this model"}}')) "a 400 about the OUTPUT limit is not one"
-    Check (-not (Refusal 'OpenAI API error 400: {"error":{"message":"Unsupported value: temperature"}}')) "another 400 is not one"
-    Check (-not (Refusal 'Claude API error 401: {"error":{"message":"invalid x-api-key: prompt is too long"}}')) "a 401 is not one, whatever its text"
-    Check (-not (Refusal 'Claude API error 429: rate limit, context window')) "a 429 is not one"
-    Check (-not (Refusal 'The request timed out. prompt is too long')) "a message that is not an API error is not one"
-    Check (-not (Refusal $null) -and -not (Refusal '') -and -not (Refusal 'API error ') -and -not (Refusal 'API error 4')) "nothing, an empty text and a cut-off one do not throw and are not one"
+    # The refusal as LlmClient throws it: core explains the provider's reply
+    # (ProviderErrorMessage.Explain) and IsSizeRefusal reads its kind.
+    $explain = $asm.GetType('Supervertaler.Core.ProviderErrorMessage').GetMethod('Explain')
+    $apiEx = $asm.GetType('Supervertaler.Core.LlmApiException')
+    function Refusal([string]$provider, [int]$status, [string]$body) {
+        $error1 = $explain.Invoke($null, [object[]]@($provider, $status, $body, $null, $null, $null, $null))
+        $ex = [Activator]::CreateInstance($apiEx, [object[]]@($error1, $null))
+        return [bool]$mRefusal.Invoke($null, [object[]]@($ex))
+    }
+    Check (Refusal 'Claude' 400 '{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 213548 tokens > 200000 maximum"}}') "Claude 400 'prompt is too long'"
+    Check (Refusal 'Claude' 413 '{"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum size"}}') "any 413"
+    Check (Refusal 'OpenAI' 400 "{""error"":{""message"":""This model's maximum context length is 1050000 tokens."",""code"":""context_length_exceeded""}}") "OpenAI 400 'context_length_exceeded'"
+    Check (Refusal 'Gemini' 400 '{"error":{"code":400,"message":"The input token count (1200000) exceeds the maximum number of tokens allowed (1048576)."}}') "Gemini 400 'input token count'"
+    Check (Refusal 'Acme' 400 'the request exceeds the Context Window of this model') "an OpenAI-compatible server's 'context window', whatever the case"
+    Check (-not (Refusal 'Claude' 400 '{"error":{"message":"max_tokens: 65536 > 64000, which is the maximum allowed number of output tokens for this model"}}')) "a 400 about the OUTPUT limit is not one"
+    Check (-not (Refusal 'OpenAI' 400 '{"error":{"message":"Unsupported value: temperature"}}')) "another 400 is not one"
+    Check (-not (Refusal 'Claude' 401 '{"error":{"message":"invalid x-api-key: prompt is too long"}}')) "a 401 is not one, whatever its text"
+    Check (-not (Refusal 'Claude' 429 'rate limit, context window')) "a 429 is not one"
+    Check (-not [bool]$mRefusal.Invoke($null, [object[]]@((New-Object System.TimeoutException 'The request timed out. prompt is too long').psobject.BaseObject))) "a failure that is not a provider's reply is not one"
+    Check (-not [bool]$mRefusal.Invoke($null, [object[]]@($null)) -and -not (Refusal $null 400 $null) -and -not (Refusal '' 0 '') -and -not (Refusal 'Claude' 400 '{"error":{"mess')) "nothing, an empty reply and a cut-off one do not throw and are not one"
     Check (([string]$check.GetField('SizeRefusalLead').GetValue($null)).StartsWith('The document is too large for this model')) "the sentence put before it starts 'The document is too large for this model'"
 }
 finally {
