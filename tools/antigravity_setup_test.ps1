@@ -16,6 +16,8 @@
 #      they were, with no temporary file beside them
 #   E  status: IsRegisteredIn, and every case of the dialogue's status line
 #   F  size: a config with 2,000 other servers
+#   H  the whole run through a seam (temp profile, a local file for the server):
+#      new user, second click, offline, refresh failed, damaged config, a throw
 #   G  the dialogue, built and never shown: the button and texts of the section
 #
 # Run:  powershell -NoProfile -File tools\antigravity_setup_test.ps1
@@ -231,6 +233,66 @@ try {
     Assert ($left.Count -eq 0) "D  a locked file: no temporary file left (found: $($left.Name -join ', '))"
     $r = Call $T 'RegisterIn' @($g, $fakeExe)
     Assert ((F $r 'Success') -and (Call $T 'IsRegisteredIn' @($g))) 'D  ... and the next run, with the file free, works'
+
+    # H: the whole run, through the seam: a temp .gemini, and a server step that
+    # copies a local file into place (or fails) instead of downloading.
+    $SO = $asm.GetType('Supervertaler.Trados.Core.ChatGptMcpSetup+ServerOutcome')
+    $FT = [Func`2].MakeGenericType([Action[string]], [System.Threading.Tasks.Task`1].MakeGenericType($SO))
+    $FromResult = [System.Threading.Tasks.Task].GetMethod('FromResult').MakeGenericMethod($SO)
+    function Run([string]$g, [string]$exePath, $step) {
+        $said = New-Object System.Collections.Generic.List[string]
+        $progress = [Action[string]] { param($m) $said.Add($m) }.GetNewClosure()
+        $task = Call $T 'RunInAsync' @($g, $exePath, $step, $progress)
+        if (-not $task.Wait(30000)) { throw 'RunInAsync did not finish' }
+        return @{ R = $task.Result; Said = $said }
+    }
+    function StepOf([scriptblock]$sb) { return $sb -as $FT }
+
+    # H1: a new user: nothing there, server arrives, everything is set up
+    [string]$g = NewHome
+    [string]$target = Join-Path (Split-Path (Split-Path $g)) 'data\trados\mcp\SupervertalerMcpServer.exe'
+    New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
+    $ok = StepOf { param($say) $say.Invoke('Downloading the MCP server…'); [IO.File]::Copy($fakeExe, $target, $true); $o = [Activator]::CreateInstance($SO, $true); $SO.GetField('Downloaded', $NPI).SetValue($o, $true); $FromResult.Invoke($null, @($o)) }
+    $run = Run $g $target $ok
+    $res = $run.R
+    Assert ($res.Success -and $res.Message -like 'Antigravity is set up.*') 'H  new user: success'
+    Assert ((Test-Path (Join-Path $g 'config\skills\supervertaler-trados\SKILL.md')) -and (Call $T 'IsRegisteredIn' @($g))) 'H  new user: skill on disk and server registered'
+    Assert ((Parse ([IO.File]::ReadAllText((Cfg $g))))['mcpServers']['supervertaler']['command'] -eq $target) 'H  new user: the registered path is the server in the data folder'
+    Assert ($res.Message -like '*Plugins (left sidebar)*Installed*' -and $res.Message -notlike '*Customizations*' -and $res.Message -like '*What Trados project is open?*') 'H  the message points to Plugins > Installed and says what to ask'
+    Assert ($res.Message.Contains($g) -and -not $res.Message.Contains((Join-Path $env:USERPROFILE '.gemini'))) 'H  the run stayed in the temp folder'
+    Assert ($null -eq $res.ConfigBackupPath -and $null -eq $res.SkillBackupPath) 'H  new user: nothing to back up'
+    Assert ($run.Said.Count -ge 3) "H  progress was reported ($($run.Said -join ' / '))"
+
+    # H2: again: still success, nothing rewritten
+    $stamp = (Get-Item (Cfg $g)).LastWriteTimeUtc
+    $res = (Run $g $target $ok).R
+    Assert ($res.Success -and (Get-Item (Cfg $g)).LastWriteTimeUtc -eq $stamp -and $null -eq $res.ConfigBackupPath) 'H  second click: success, config not rewritten'
+
+    # H3: no connection and no server yet: skill installed, server part reported, not success
+    [string]$g = NewHome
+    [string]$missing = Join-Path (Split-Path (Split-Path $g)) 'data\none\SupervertalerMcpServer.exe'
+    $offline = StepOf { param($say) $o = [Activator]::CreateInstance($SO, $true); $SO.GetField('Error', $NPI).SetValue($o, 'Could not find the MCP server download on the latest release.'); $FromResult.Invoke($null, @($o)) }
+    $res = (Run $g $missing $offline).R
+    Assert (-not $res.Success -and $res.Message -like 'Antigravity is not set up completely.*' -and $res.Message -like '*Could not find the MCP server download*' -and $res.Message -like '*not registered with Antigravity*') 'H  offline, no server: not success, says what is missing'
+    Assert ((Test-Path (Join-Path $g 'config\skills\supervertaler-trados\SKILL.md')) -and -not (Test-Path (Cfg $g))) 'H  offline, no server: skill installed all the same, no config written'
+    Assert ($res.Message -notlike '*What Trados project is open?*') 'H  ... and it does not tell the user to go and ask'
+
+    # H4: an older server that could not be refreshed still gets registered
+    [string]$g = NewHome
+    $res = (Run $g $fakeExe $offline).R
+    Assert (-not $res.Success -and (Call $T 'IsRegisteredIn' @($g)) -and $res.Message -like '*Registered with Antigravity*') 'H  refresh failed but a server exists: registered, failure still reported'
+
+    # H5: a damaged config: skill and server fine, config untouched, not success
+    [string]$g = NewHome; New-Item -ItemType Directory -Path (Split-Path (Cfg $g)) -Force | Out-Null
+    [IO.File]::WriteAllText((Cfg $g), '{"mcpServers": {')
+    $res = (Run $g $target $ok).R
+    Assert (-not $res.Success -and [IO.File]::ReadAllText((Cfg $g)) -eq '{"mcpServers": {' -and $res.Message -like '*not valid JSON*' -and $res.Message -like '*left as it is*') 'H  damaged config: reported, file untouched'
+
+    # H6: the server step throws
+    [string]$g = NewHome
+    $boom = StepOf { param($say) throw 'boom' }
+    $res = (Run $g $target $boom).R
+    Assert (-not $res.Success -and $res.Message -like '*boom*') 'H  a step that throws: reported, nothing thrown at the dialogue'
 
     # F: size
     $sb = New-Object Text.StringBuilder

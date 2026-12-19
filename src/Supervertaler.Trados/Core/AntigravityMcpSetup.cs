@@ -436,8 +436,22 @@ namespace Supervertaler.Trados.Core
         /// which parts are done, so a user without a connection still gets the
         /// skill and is told what is missing.
         /// </summary>
-        public static async Task<Result> RunAsync(Action<string> progress = null)
+        public static Task<Result> RunAsync(Action<string> progress = null) =>
+            RunInAsync(AntigravitySkillSetup.GeminiDir, ChatGptMcpSetup.ServerExePath,
+                       ChatGptMcpSetup.EnsureServerAsync, progress);
+
+        /// <summary>
+        /// The setup against an explicit .gemini directory, server path and
+        /// server step. Test seam: a test hands in a temporary folder and a
+        /// step that puts a local file in place (or fails), so the whole run is
+        /// covered without the user's profile or the network.
+        /// </summary>
+        internal static async Task<Result> RunInAsync(
+            string geminiDir, string exePath,
+            Func<Action<string>, Task<ChatGptMcpSetup.ServerOutcome>> ensureServer,
+            Action<string> progress)
         {
+            var configPath = ConfigPathIn(geminiDir);
             void Say(string s) { try { progress?.Invoke(s); } catch { } }
             var result = new Result();
             var done = new StringBuilder();
@@ -446,15 +460,15 @@ namespace Supervertaler.Trados.Core
             try
             {
                 Say("Installing the skill…");
-                var skill = AntigravitySkillSetup.Install();
+                var skill = AntigravitySkillSetup.InstallTo(geminiDir);
                 result.SkillBackupPath = skill.BackupPath;
                 if (skill.Success)
-                    done.AppendLine("✓  Skill installed: " + AntigravitySkillSetup.SkillPath);
+                    done.AppendLine("✓  Skill installed: " + AntigravitySkillSetup.SkillPathIn(geminiDir));
                 else
                     problems.AppendLine("•  " + skill.Message.Replace("\r\n\r\n", " "));
 
-                var server = await ChatGptMcpSetup.EnsureServerAsync(Say).ConfigureAwait(false);
-                var haveServer = File.Exists(ChatGptMcpSetup.ServerExePath);
+                var server = await ensureServer(Say).ConfigureAwait(false);
+                var haveServer = File.Exists(exePath);
                 if (server.Error != null)
                 {
                     // An older server that could not be refreshed still works,
@@ -467,20 +481,20 @@ namespace Supervertaler.Trados.Core
                 {
                     if (server.Error == null)
                         done.AppendLine((server.Updated ? "✓  MCP server updated: " : "✓  MCP server: ")
-                                        + ChatGptMcpSetup.ServerExePath);
+                                        + exePath);
 
                     Say("Updating the Antigravity configuration…");
-                    var reg = RegisterIn(AntigravitySkillSetup.GeminiDir, ChatGptMcpSetup.ServerExePath);
+                    var reg = RegisterIn(geminiDir, exePath);
                     result.ConfigBackupPath = reg.BackupPath;
                     if (!reg.Success)
-                        problems.AppendLine("•  The server could not be registered in " + ConfigPath
+                        problems.AppendLine("•  The server could not be registered in " + configPath
                             + ". " + reg.Problem + " The file was left as it is. Correct or delete it, "
                             + "then press this button again.");
                     else if (reg.Action == ConfigAction.RegisteredUnderOtherName)
                         done.AppendLine("✓  Antigravity already has the server, added by hand as “"
                             + reg.OtherName + "”. That entry was left as it is.");
                     else
-                        done.AppendLine("✓  Registered with Antigravity: " + ConfigPath);
+                        done.AppendLine("✓  Registered with Antigravity: " + configPath);
                 }
             }
             catch (Exception ex)
