@@ -11,6 +11,10 @@
 
 ## [18.20.217 / 19.20.217] – Unreleased
 
+### Changed
+
+- **Connect AI assistant now sets Google Antigravity up in one click.** **Set up Antigravity** (Settings > AI Settings > Connect AI assistant…) downloads the MCP server, registers it in Antigravity's configuration and installs the skill; it used to install the skill only, leaving Antigravity without Supervertaler tools. Other servers in that file are kept and the file is backed up first. Restart Antigravity afterwards.
+
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
 ### Added

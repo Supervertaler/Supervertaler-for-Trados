@@ -341,11 +341,13 @@ namespace Supervertaler.Trados.Controls
 
             var agHint = new Label
             {
-                Text = "Antigravity connects like any other MCP app, but it also has a shell and a "
-                     + "file browser – and left to itself it answers Trados questions by digging "
+                Text = "This does the work for you: it downloads the server, keeps it in your "
+                     + "Supervertaler data folder, and registers it in Antigravity's configuration. "
+                     + "It also installs a short instruction file (a skill): Antigravity has a shell "
+                     + "and a file browser, and left to itself it answers Trados questions by digging "
                      + "through your project folder instead of asking Studio, which is slow and gives "
-                     + "stale answers. This installs a short instruction file that tells it to use the "
-                     + "Supervertaler tools and read the document. The Gemini CLI reads the same file.",
+                     + "stale answers. The Gemini CLI reads the same skill. Afterwards, quit "
+                     + "Antigravity and start it again.",
                 AutoSize = true,
                 MaximumSize = new Size(UiScale.Pixels(520), 0),
                 Margin = new Padding(0, 0, 0, UiScale.Pixels(6))
@@ -369,45 +371,57 @@ namespace Supervertaler.Trados.Controls
             // Same reasoning as the ChatGPT button above: the label and the status
             // line are written together, so the button never reads as an
             // instruction the user has somehow failed to follow.
+            // Two parts, and the status names both: until 217 this said "Installed
+            // and up to date." for the skill alone, over an Antigravity with no
+            // server registered and so no Supervertaler tools at all.
             Action refreshAgState = () =>
             {
-                if (!Core.AntigravitySkillSetup.IsInstalled())
-                {
-                    agStatus.Text = Core.AntigravitySkillSetup.IsAntigravityInstalled()
-                        ? "Not installed yet."
-                        : "Not installed yet. Antigravity does not appear to be on this PC – "
-                          + "installing the file now is fine, it will be found later.";
-                    btnAntigravity.Text = "Install Antigravity skill";
-                }
-                else if (Core.AntigravitySkillSetup.IsOutdated())
-                {
-                    agStatus.Text = "Installed, but it differs from this plugin version – either older, "
-                                  + "or edited by you. Your copy is backed up before it is replaced.";
-                    btnAntigravity.Text = "Update Antigravity skill";
-                }
-                else
-                {
-                    agStatus.Text = "Installed and up to date.";
-                    btnAntigravity.Text = "Reinstall Antigravity skill";
-                }
+                agStatus.Text = AntigravityStatusText(
+                    Core.AntigravityMcpSetup.IsRegistered(),
+                    Core.AntigravitySkillSetup.IsInstalled(),
+                    Core.AntigravitySkillSetup.IsOutdated(),
+                    Core.AntigravitySkillSetup.IsAntigravityInstalled());
+                btnAntigravity.Text = AntigravityIsSetUp() ? "Re-run setup" : "Set up Antigravity";
             };
             refreshAgState();
-            btnAntigravity.Click += (s, e) =>
+            btnAntigravity.Click += async (s, e) =>
             {
+                var original = btnAntigravity.Text;
                 btnAntigravity.Enabled = false;
                 try
                 {
-                    var result = Core.AntigravitySkillSetup.Install();
-                    refreshAgState();
+                    // The setup reports progress from a pool thread once it is
+                    // downloading; the button belongs to this one.
+                    var result = await Core.AntigravityMcpSetup.RunAsync(msg =>
+                    {
+                        try
+                        {
+                            if (IsHandleCreated && !IsDisposed)
+                                BeginInvoke((Action)(() => { try { btnAntigravity.Text = msg; } catch { } }));
+                        }
+                        catch { }
+                    });
 
                     var body = result.Message;
-                    if (result.Success && result.BackupPath != null)
-                        body += "\r\n\r\nYour previous version was backed up to:\r\n" + result.BackupPath;
+                    if (result.ConfigBackupPath != null)
+                        body += "\r\n\r\nAntigravity's previous configuration was backed up to:\r\n"
+                              + result.ConfigBackupPath;
+                    if (result.SkillBackupPath != null)
+                        body += "\r\n\r\nYour previous version of the skill was backed up to:\r\n"
+                              + result.SkillBackupPath;
 
+                    if (IsDisposed) return;   // closed while it was downloading
+                    refreshAgState();
+                    original = btnAntigravity.Text;
                     MessageBox.Show(this, body, "Supervertaler", MessageBoxButtons.OK,
                         result.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 }
-                finally { btnAntigravity.Enabled = true; }
+                finally
+                {
+                    // Progress texts were posted before this continuation, so
+                    // none can arrive after the label is put back.
+                    try { btnAntigravity.Text = original; btnAntigravity.Enabled = true; } catch { }
+                }
             };
             root.Controls.Add(btnAntigravity);
 
@@ -468,6 +482,35 @@ namespace Supervertaler.Trados.Controls
             CancelButton = btnClose;
 
             Controls.Add(root);
+        }
+
+        private static bool AntigravityIsSetUp() =>
+            Core.AntigravityMcpSetup.IsRegistered()
+            && Core.AntigravitySkillSetup.IsInstalled()
+            && !Core.AntigravitySkillSetup.IsOutdated();
+
+        /// <summary>The Antigravity section's status line. Static and free of I/O so a test can read every case.</summary>
+        internal static string AntigravityStatusText(
+            bool serverRegistered, bool skillInstalled, bool skillOutdated, bool appFound)
+        {
+            if (serverRegistered && skillInstalled && !skillOutdated)
+                return "Already set up. Re-running refreshes the server, its path and the skill.";
+
+            if (!serverRegistered && !skillInstalled)
+                return appFound
+                    ? "Not set up yet."
+                    : "Not set up yet. Antigravity does not appear to be on this PC – "
+                      + "setting it up now is fine, it will be found later.";
+
+            if (!serverRegistered)
+                return "Not set up completely: the skill is installed, but the server is not registered "
+                     + "with Antigravity, so it has no Supervertaler tools to use yet.";
+
+            if (!skillInstalled)
+                return "Not set up completely: the server is registered, but the skill is not installed.";
+
+            return "The server is registered, but the skill differs from this plugin version – either "
+                 + "older, or edited by you. Your copy is backed up before it is replaced.";
         }
 
         /// <summary>A per-app heading inside the Status block. Lighter than

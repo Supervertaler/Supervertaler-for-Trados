@@ -181,9 +181,12 @@ namespace Supervertaler.Trados.Core
                 msg.AppendLine();
                 msg.AppendLine(skillPath);
                 msg.AppendLine();
-                msg.AppendLine("In Antigravity: restart it, then check Settings → Customizations – "
-                             + "it appears as “supervertaler-trados”, tagged Global. Start a NEW "
-                             + "conversation; one already running keeps the instructions it started with.");
+                // Antigravity 2.42: "Settings → Customizations" became Plugins on
+                // the left sidebar, and the Knowledge Work layout hides the list.
+                msg.AppendLine("In Antigravity: restart it, then check Plugins → Installed → Skills & Rules "
+                             + "(Software Engineering layout) – it appears as “/supervertaler-trados”, "
+                             + "tagged Global. Start a NEW conversation; one already running keeps the "
+                             + "instructions it started with.");
                 msg.AppendLine();
                 msg.Append("The Gemini CLI reads the same folder, so it is covered too.");
 
