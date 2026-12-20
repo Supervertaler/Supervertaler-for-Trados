@@ -14,6 +14,7 @@
 ### Fixed
 
 - **A term saved from a segment with a soft return now shows in TermLens.** Adding a two-line segment with Alt+Down or Alt+Up stored the line break in the term, so TermLens never showed it, and adding it again said it already existed. Line breaks, tabs and double spaces in a term are now stored as one space, and TermLens matches terms across a soft return.
+- **TermLens and check_terminology now find a term across a tab or line-break tag.** A tag between two words, such as a tab in a Word file or a soft return in other file types, joined the words, so a term spanning it was never found. The tag now counts as a space; bold or other formatting tags inside a term still do not split it.
 
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
