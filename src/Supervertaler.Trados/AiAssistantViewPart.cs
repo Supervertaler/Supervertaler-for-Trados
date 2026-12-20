@@ -3873,7 +3873,7 @@ namespace Supervertaler.Trados
                     {
                         if (e == null || !e.IsMultiTerm || string.IsNullOrWhiteSpace(e.SourceTerm))
                             continue;
-                        var key = e.SourceTerm.Trim();
+                        var key = TermMatcher.IndexKey(e.SourceTerm);
                         List<TermEntry> list;
                         if (!index.TryGetValue(key, out list))
                         {

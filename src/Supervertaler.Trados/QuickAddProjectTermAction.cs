@@ -130,6 +130,14 @@ namespace Supervertaler.Trados
                 targetText = TermSaveGuard.Confirm(tgtSelRaw, targetText, doc.ActiveSegmentPair?.Target, fullTarget, "TermLens \u2013 Quick-Add to Project");
                 if (targetText == null) return;
 
+                // A selection across a soft return carries the line break; stored
+                // as it was, the term never matched its own segment and a second
+                // add said it was already there. Cleaned here, before the merge
+                // check and the index entry are built from it, the same way the
+                // database write cleans it.
+                sourceText = TermbaseReader.SanitizeTermWhitespace(sourceText) ?? "";
+                targetText = TermbaseReader.SanitizeTermWhitespace(targetText) ?? "";
+
                 // Validate we have text to work with
                 if (string.IsNullOrWhiteSpace(sourceText) || string.IsNullOrWhiteSpace(targetText))
                 {

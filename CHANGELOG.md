@@ -11,6 +11,10 @@
 
 ## [18.20.217 / 19.20.217] – Unreleased
 
+### Fixed
+
+- **A term saved from a segment with a soft return now shows in TermLens.** Adding a two-line segment with Alt+Down or Alt+Up stored the line break in the term, so TermLens never showed it, and adding it again said it already existed. Line breaks, tabs and double spaces in a term are now stored as one space, and TermLens matches terms across a soft return.
+
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
 ### Added

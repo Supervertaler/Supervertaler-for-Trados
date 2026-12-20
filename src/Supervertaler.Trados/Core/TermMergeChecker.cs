@@ -48,6 +48,10 @@ namespace Supervertaler.Trados.Core
     /// </summary>
     public static class TermMergeChecker
     {
+        // Stored terms compared the way the duplicate checks compare them (TermbaseReader.WsSql).
+        private static readonly string SrcWs = TermbaseReader.WsSql("source_term");
+        private static readonly string TgtWs = TermbaseReader.WsSql("target_term");
+
         /// <summary>
         /// Finds existing entries that share the same source term (but different target)
         /// or the same target term (but different source) across the given write termbases.
@@ -106,16 +110,16 @@ namespace Supervertaler.Trados.Core
                         searchTarget = sourceTerm;
                     }
 
-                    const string sql = @"
+                    string sql = $@"
                         SELECT id, source_term, target_term
                         FROM termbase_terms
                         WHERE CAST(termbase_id AS INTEGER) = @tbId
                           AND (
-                            (LOWER(TRIM(source_term)) = LOWER(@source)
-                             AND LOWER(TRIM(target_term)) != LOWER(@target))
+                            (LOWER({SrcWs}) = LOWER(@source)
+                             AND LOWER({TgtWs}) != LOWER(@target))
                             OR
-                            (LOWER(TRIM(target_term)) = LOWER(@target)
-                             AND LOWER(TRIM(source_term)) != LOWER(@source))
+                            (LOWER({TgtWs}) = LOWER(@target)
+                             AND LOWER({SrcWs}) != LOWER(@source))
                           )";
 
                     using (var cmd = new SqliteCommand(sql, conn))
@@ -133,7 +137,7 @@ namespace Supervertaler.Trados.Core
 
                                 // MatchType is relative to termbase storage direction.
                                 bool sourceMatched = string.Equals(
-                                    existingSource.Trim(), searchSource.Trim(),
+                                    TermMatcher.CollapseWhitespace(existingSource), TermMatcher.CollapseWhitespace(searchSource),
                                     StringComparison.OrdinalIgnoreCase);
 
                                 matches.Add(new MergeMatch
