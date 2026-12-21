@@ -11,6 +11,10 @@
 
 ## [18.20.217 / 19.20.217] – Unreleased
 
+### Fixed
+
+- **The Assistant's chat works again with GPT-6.2 Sol and GPT-6.3 Astra.** With an OpenAI key, every chat message to these models failed with "OpenAI did not accept the request", because OpenAI takes requests with look-up tools from them at a different address. Translation, proofreading and the other AI providers were not affected.
+
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
 ### Added
