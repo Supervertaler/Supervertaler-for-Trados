@@ -179,6 +179,10 @@ namespace Supervertaler.Trados.Controls
             // grid headers going missing. That turned out to be Trados docking
             // geometry, not ours: the pane's own caption bar was clipped too, so
             // the whole pane was sitting too high. A restart cleared it.
+            //
+            // Nobody else scales this panel, so every pixel size below goes
+            // through Px. The rows, headers and status line did not until 217,
+            // and at 250% they cut their text off.
             AutoScaleMode = AutoScaleMode.None;
             SuspendLayout();
             BackColor = Color.White;
@@ -193,7 +197,7 @@ namespace Supervertaler.Trados.Controls
             _searchPanel = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 40,
+                Height = Px(40),
                 BackColor = HeaderBg,
                 Padding = new Padding(4, 4, 4, 2)
             };
@@ -265,7 +269,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = bodyFont,
                 DropDownStyle = ComboBoxStyle.DropDownList,
-                Width = 110
+                Width = Px(110)
             };
             // "Everything" first so it reads as the recommended/default scope,
             // then one entry per source. Index order here must stay in lockstep
@@ -398,7 +402,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Text = "?",
                 Font = bodyFont,
-                Size = new Size(26, 26),
+                Size = new Size(Px(26), Px(26)),
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = SubtleColor,
                 BackColor = HeaderBg,
@@ -441,7 +445,7 @@ namespace Supervertaler.Trados.Controls
             _replacePanel = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 36,
+                Height = Px(36),
                 BackColor = HeaderBg,
                 Padding = new Padding(4, 2, 4, 2),
                 Visible = false
@@ -503,7 +507,7 @@ namespace Supervertaler.Trados.Controls
             _lblStatus = new Label
             {
                 Dock = DockStyle.Bottom,
-                Height = 22,
+                Height = Px(22),
                 Font = smallFont,
                 ForeColor = SubtleColor,
                 Text = "Ready",
@@ -542,11 +546,11 @@ namespace Supervertaler.Trados.Controls
             _grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = HeaderBg;
             _grid.ColumnHeadersDefaultCellStyle.SelectionForeColor = TextColor;
             _grid.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single;
-            _grid.ColumnHeadersHeight = 26;
+            _grid.ColumnHeadersHeight = Px(26);
             _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
 
             // Row style
-            _grid.RowTemplate.Height = 24;
+            _grid.RowTemplate.Height = Px(24);
             _grid.DefaultCellStyle.ForeColor = TextColor;
             _grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(210, 230, 255);
             _grid.DefaultCellStyle.SelectionForeColor = TextColor;
@@ -558,15 +562,15 @@ namespace Supervertaler.Trados.Controls
             {
                 Name = "colFile",
                 HeaderText = "Found in",
-                Width = 100,
-                MinimumWidth = 50
+                Width = Px(100),
+                MinimumWidth = Px(50)
             });
             _grid.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "colSegNum",
                 HeaderText = "#",
-                Width = 40,
-                MinimumWidth = 30,
+                Width = Px(40),
+                MinimumWidth = Px(30),
                 DefaultCellStyle = { Alignment = DataGridViewContentAlignment.MiddleRight }
             });
             _grid.Columns.Add(new DataGridViewTextBoxColumn
@@ -575,7 +579,7 @@ namespace Supervertaler.Trados.Controls
                 HeaderText = "Source",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
                 FillWeight = 50,
-                MinimumWidth = 100
+                MinimumWidth = Px(100)
             });
             _grid.Columns.Add(new DataGridViewTextBoxColumn
             {
@@ -583,14 +587,14 @@ namespace Supervertaler.Trados.Controls
                 HeaderText = "Target",
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
                 FillWeight = 50,
-                MinimumWidth = 100
+                MinimumWidth = Px(100)
             });
             _grid.Columns.Add(new DataGridViewTextBoxColumn
             {
                 Name = "colStatus",
                 HeaderText = "Status",
-                Width = 130,
-                MinimumWidth = 80
+                Width = Px(130),
+                MinimumWidth = Px(80)
             });
 
             _grid.CellDoubleClick += OnGridDoubleClick;
@@ -616,7 +620,7 @@ namespace Supervertaler.Trados.Controls
             _previewPanel = new Panel
             {
                 Dock = DockStyle.Bottom,
-                Height = 100,
+                Height = Px(100),
                 BackColor = Color.White,
                 Padding = new Padding(0)
             };
@@ -625,10 +629,10 @@ namespace Supervertaler.Trados.Controls
             var splitter = new Splitter
             {
                 Dock = DockStyle.Bottom,
-                Height = 4,
+                Height = Px(4),
                 BackColor = Color.FromArgb(230, 230, 230),
-                MinExtra = 40,   // minimum grid height
-                MinSize = 60     // minimum preview height
+                MinExtra = Px(40),   // minimum grid height
+                MinSize = Px(60)     // minimum preview height
             };
             // Subtle hover effect on the drag bar
             splitter.MouseEnter += (s, ev) => splitter.BackColor = Color.FromArgb(180, 200, 220);
@@ -657,7 +661,7 @@ namespace Supervertaler.Trados.Controls
             previewTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
             previewTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1f));
             previewTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-            previewTable.RowStyles.Add(new RowStyle(SizeType.Absolute, 22f));
+            previewTable.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(22)));
             previewTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
             // Vertical divider between source and target (spans both rows)
@@ -750,12 +754,12 @@ namespace Supervertaler.Trados.Controls
 
         /// <summary>Below this a search box shows too little of a phrase, so the
         /// box labels give up their language names for codes.</summary>
-        private const int MinComfortableBoxWidth = 120;
+        private static int MinComfortableBoxWidth => Px(120);
 
         /// <summary>The narrowest the boxes get before the rest of the bar makes
         /// way for them: first by wrapping onto a second row, then, on that row,
         /// by putting the mode dropdown in the » menu.</summary>
-        private const int MinBoxWidth = 80;
+        private static int MinBoxWidth => Px(80);
 
         /// <summary>
         /// Lays the search bar out for the pane's width, giving way in stages
@@ -775,7 +779,7 @@ namespace Supervertaler.Trados.Controls
         {
             if (_searchPanel == null || _txtSearch == null || _barItems == null) return;
 
-            const int margin = 4, rowTop = 5, rowGap = 6;
+            int margin = Px(4), rowTop = Px(5), rowGap = Px(6);
             int w = _searchPanel.ClientSize.Width;
             int rowH = Math.Max(_btnSearch.Height, Math.Max(_txtSearch.Height, _cboMode.Height));
             int row2Top = rowTop + rowH + rowGap;
@@ -802,7 +806,7 @@ namespace Supervertaler.Trados.Controls
                 _lblSearchSource.Text = _languages.SourceCode + ":";
                 _lblSearchTarget.Text = _languages.TargetCode + ":";
             }
-            int eachBox = Math.Max(60, EachBoxWidth(room));
+            int eachBox = Math.Max(Px(60), EachBoxWidth(room));
 
             // Row 1, left to right: Dutch: [   ] English: [   ] Search (Stop) mode.
             _lblSearchSource.Location = new Point(margin, Mid(_lblSearchSource, rowTop));
@@ -1057,7 +1061,7 @@ namespace Supervertaler.Trados.Controls
             if (button == null) return;
             // Padding covers the flat border plus a little breathing room; measured
             // rather than guessed so it survives font scaling.
-            var width = TextRenderer.MeasureText(button.Text, button.Font).Width + 16;
+            var width = TextRenderer.MeasureText(button.Text, button.Font).Width + Px(16);
             if (button.Width == width) return;
             button.Width = width;
             LayoutSearchBar();   // its neighbours shift, and the bar may wrap or overflow
@@ -1075,8 +1079,8 @@ namespace Supervertaler.Trados.Controls
             using (var dlg = new Form())
             {
                 dlg.Text = "SuperSearch \u2013 Select Files";
-                dlg.Size = new Size(600, 450);
-                dlg.MinimumSize = new Size(400, 250);
+                dlg.Size = new Size(Px(600), Px(450));
+                dlg.MinimumSize = new Size(Px(400), Px(250));
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.Sizable;
                 dlg.ShowIcon = false;
@@ -1232,8 +1236,8 @@ namespace Supervertaler.Trados.Controls
             using (var dlg = new Form())
             {
                 dlg.Text = "SuperSearch – Select Termbases";
-                dlg.Size = new Size(600, 450);
-                dlg.MinimumSize = new Size(400, 250);
+                dlg.Size = new Size(Px(600), Px(450));
+                dlg.MinimumSize = new Size(Px(400), Px(250));
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.Sizable;
                 dlg.ShowIcon = false;
@@ -1311,8 +1315,8 @@ namespace Supervertaler.Trados.Controls
             using (var dlg = new Form())
             {
                 dlg.Text = "SuperSearch – Select Translation Memories";
-                dlg.Size = new Size(600, 450);
-                dlg.MinimumSize = new Size(400, 250);
+                dlg.Size = new Size(Px(600), Px(450));
+                dlg.MinimumSize = new Size(Px(400), Px(250));
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.Sizable;
                 dlg.ShowIcon = false;
@@ -1441,8 +1445,8 @@ namespace Supervertaler.Trados.Controls
             using (var dlg = new Form())
             {
                 dlg.Text = "SuperSearch – Select Web Resources";
-                dlg.Size = new Size(600, 560);
-                dlg.MinimumSize = new Size(400, 300);
+                dlg.Size = new Size(Px(600), Px(560));
+                dlg.MinimumSize = new Size(Px(400), Px(300));
                 dlg.StartPosition = FormStartPosition.CenterParent;
                 dlg.FormBorderStyle = FormBorderStyle.Sizable;
                 dlg.ShowIcon = false;
@@ -2313,8 +2317,18 @@ namespace Supervertaler.Trados.Controls
             }
         }
 
+        /// <summary>
+        /// A size laid out for 100% at the screen's scaling. SystemScale only, not
+        /// UiScale.Pixels: this panel's fonts do not follow the user's own text
+        /// size, so its rows must not either.
+        /// </summary>
+        private static int Px(int at100) => (int)Math.Round(at100 * UiScale.SystemScale);
+
+        /// <param name="width">At 100%; scaled here, as is the height.</param>
         private static Button CreateButton(string text, Font font, int width, int height)
         {
+            width = Px(width);
+            height = Px(height);
             var btn = new Button
             {
                 Text = text,
