@@ -732,11 +732,13 @@ try {
         Check ($first -and $second) "G7 when the record cannot be written the offer is still shown, and would be again next start rather than never ($first, $second)"
 
         # The texts follow the house rules.
-        $texts = @('OfferIntro', 'OfferAccept', 'OfferDecline', 'OfferLinkLabel') | ForEach-Object { [string]$MatchesT.GetField($_, $Any).GetValue($null) }
+        $texts = @('OfferIntro', 'OfferAccept', 'OfferDecline', 'OfferLinkLabel', 'OfferDone') | ForEach-Object { [string]$MatchesT.GetField($_, $Any).GetValue($null) }
         $texts += [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null)
         $all = $texts -join ' '
         Check (-not $all.Contains([string][char]0x2014)) "G8 no em dash in the offer"
         Check ($all.Contains('Supervertaler Assistant pane') -and $all.Contains('TermLens and EverTM Matches, on a Matches tab') -and $all.Contains('restart')) "G9 it names the pane, the setting to untick to go back, and the restart"
+        $msg = [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null); $done = [string]$MatchesT.GetField('OfferDone', $Any).GetValue($null)
+        Check ($msg.Contains('close and reopen Trados Studio') -and $done.Contains('Close and reopen Trados Studio')) "G9a the offer, and the confirmation after Turn it on, both say Studio must be closed and reopened by the user"
         Check ([string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)) -eq 'https://docs.supervertaler.com/trados/matches-tab/') "G10 its link goes to the Matches tab's Help page"
     }
 

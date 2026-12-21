@@ -108,13 +108,19 @@ namespace Supervertaler.Trados.Core
             "TermLens, EverTM Matches and the segment\u2019s comments can now share one tab in the Supervertaler " +
             "Assistant pane. It takes less room on a small screen and keeps everything together on a large one, " +
             "and the boxes on it can be resized and reordered.\n\n" +
-            "If you turn it on, it appears the next time you start Trados Studio. Going back is just as easy: " +
-            "untick \u201C" + SettingLabel +
+            "To try it, click Turn it on, then close and reopen Trados Studio: the tab appears after the restart. " +
+            "Going back is just as easy: untick \u201C" + SettingLabel +
             "\u201D under " + SettingPlace + " and restart.";
+
+        /// <summary>Shown after Turn it on: Studio is not restarted for the user (unsaved work), so say what is next
+        /// (Michael, 21 Dec 2026: "Trados was not restarted. Do I need to restart it myself?").</summary>
+        internal const string OfferDone =
+            "The Matches tab is switched on.\n\nClose and reopen Trados Studio to see it. Until then, everything " +
+            "stays where it is.";
 
         internal const string OfferAccept = "Turn it on";
         internal const string OfferDecline = "Not now";
-        internal const string OfferLinkLabel = "Read about the Matches tab \u2192";
+        internal const string OfferLinkLabel = "See what it looks like \u2192";
         internal static string OfferUrl => "https://docs.supervertaler.com/" + HelpSystem.Topics.MatchesTab;
 
         /// <summary>
@@ -135,7 +141,11 @@ namespace Supervertaler.Trados.Core
                                    OfferDecline, OfferAccept))
                         {
                             if (StartupNotices.ShowOwned(dlg, owner) == DialogResult.Yes)
+                            {
                                 AcceptOffer();
+                                MessageBox.Show(owner, OfferDone, "Supervertaler for Trados",
+                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            }
                         }
                     });
                 }
