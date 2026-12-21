@@ -214,6 +214,9 @@ namespace Supervertaler.Trados.Settings
             // unseen: a copy is kept first, and if no copy can be kept, this
             // session does not save settings at all.
             var defaults = new TermLensSettings();
+            // There was a file, so this is not a new install: the Matches tab is on
+            // by default only for new installs (TermLensSettings.MatchesInAssistantTab).
+            defaults.MatchesInAssistantTab = false;
             var kept = TermLensSettings.KeepUnreadableCopy();
             if (kept == null)
                 defaults.SaveRefused = "the settings file could not be read when Trados Studio started, " +

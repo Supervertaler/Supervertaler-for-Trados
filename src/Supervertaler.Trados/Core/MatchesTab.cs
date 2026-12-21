@@ -97,6 +97,83 @@ namespace Supervertaler.Trados.Core
             }
         }
 
+        // ─── The one-time offer to existing users (Michael, 21 Dec 2026) ──────
+
+        /// <summary>Its id in <see cref="AnnouncementState"/> (announcements.json in the settings folder).</summary>
+        internal const string OfferId = "matches-tab-offer-217";
+
+        internal const string OfferIntro = "New: the Matches tab";
+
+        internal static readonly string OfferMessage =
+            "TermLens, EverTM Matches and the segment\u2019s comments can now share one tab in the Supervertaler " +
+            "Assistant pane. It takes less room on a small screen and keeps everything together on a large one, " +
+            "and the boxes on it can be resized and reordered.\n\n" +
+            "If you turn it on, it appears the next time you start Trados Studio. Going back is just as easy: " +
+            "untick \u201C" + SettingLabel +
+            "\u201D under " + SettingPlace + " and restart.";
+
+        internal const string OfferAccept = "Turn it on";
+        internal const string OfferDecline = "Not now";
+        internal const string OfferLinkLabel = "Read about the Matches tab \u2192";
+        internal static string OfferUrl => "https://docs.supervertaler.com/" + HelpSystem.Topics.MatchesTab;
+
+        /// <summary>
+        /// At start-up, once ever: offers the Matches tab to someone who does not use it. The tab is on by default
+        /// only for a new install (<see cref="TermLensSettings.MatchesInAssistantTab"/>), so this is how everyone
+        /// who had the plugin before 217 hears of it. Never throws, never holds up the start.
+        /// </summary>
+        public static void OfferOnce(Control anchor)
+        {
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    if (!TakeOffer()) return;
+                    StartupNotices.Enqueue(anchor, "matches-tab-offer", owner =>
+                    {
+                        using (var dlg = new AnnouncementDialog(OfferIntro, OfferMessage, OfferUrl, OfferLinkLabel,
+                                   OfferDecline, OfferAccept))
+                        {
+                            if (StartupNotices.ShowOwned(dlg, owner) == DialogResult.Yes)
+                                AcceptOffer();
+                        }
+                    });
+                }
+                catch { /* an offer must never disrupt start-up */ }
+            });
+        }
+
+        /// <summary>
+        /// Whether to show the offer now; if so it is recorded as shown first, so closing it by any means, or
+        /// Studio closing while it is up, means it is not shown again. Someone who has the tab on is recorded as
+        /// having seen it without being shown anything: a new install, or a user who tried it, is never asked
+        /// later on after turning it off. Without Assistant access nothing is shown or recorded: the tab would not
+        /// appear for them, and they are asked once they have access.
+        /// </summary>
+        internal static bool TakeOffer()
+        {
+            bool on, access;
+            try
+            {
+                on = SettingsService.Current.MatchesInAssistantTab;
+                access = LicenseManager.Instance.HasAssistantAccess;
+            }
+            catch { return false; }
+
+            if (on) { AnnouncementState.MarkShown(OfferId); return false; }
+            if (!access) return false;
+            if (AnnouncementState.HasBeenShown(OfferId)) return false;
+            AnnouncementState.MarkShown(OfferId);
+            return true;
+        }
+
+        /// <summary>"Turn it on": the same as ticking the setting; the tab appears at the next start.</summary>
+        internal static void AcceptOffer()
+        {
+            SettingsService.Update(s => s.MatchesInAssistantTab = true);
+            try { DiagnosticLog.WriteAlways("Matches", "The Matches tab was turned on from the start-up offer; it appears at the next start."); } catch { }
+        }
+
         /// <summary>Tests only: forget the session's decision, so the next <see cref="Active"/> decides again.</summary>
         internal static void ForgetDecision()
         {

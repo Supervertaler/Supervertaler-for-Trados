@@ -13,7 +13,7 @@
 
 ### Added
 
-- ★ **TermLens, EverTM Matches and the segment’s comments can share one tab in the Supervertaler Assistant pane.** Tick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart Trados Studio. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. Off by default.
+- ★ **TermLens, EverTM Matches and the segment’s comments now share one Matches tab in the Supervertaler Assistant pane.** It is on in new installations, and Trados Studio offers it once to existing users. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. To go back, untick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart.
 
 ### Changed
 

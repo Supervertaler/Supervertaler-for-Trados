@@ -288,6 +288,9 @@ namespace Supervertaler.Trados
             // currently have SuperMemory switched on.
             ShowSuperMemoryAnnouncement(ctrl);
 
+            // 217: offers the Matches tab, once, to a user who does not have it on.
+            Core.MatchesTab.OfferOnce(ctrl);
+
             // Settings load themselves on first touch via SettingsService.
             // Touched here so they are ready even when unlicensed, which is what
             // lets the settings dialog open for a user entering a licence key.

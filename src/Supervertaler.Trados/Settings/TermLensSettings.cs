@@ -177,10 +177,20 @@ namespace Supervertaler.Trados.Settings
         /// When true, TermLens and EverTM Matches are shown on a Matches tab of the
         /// Supervertaler Assistant instead of in panes of their own, with the active
         /// segment's comments below them (<see cref="Core.MatchesTab"/>). Applied
-        /// when Trados Studio starts. Default: false (everything as before 217).
+        /// when Trados Studio starts.
+        ///
+        /// <para><b>On for a new install, off for an existing one</b> (Michael, 21 Dec
+        /// 2026), with no extra state: the initialiser below runs only for a settings
+        /// object made with <c>new</c>, i.e. when there is no settings file yet. A
+        /// file read from disk is built without running initialisers, so a file from
+        /// before 217, which has no such key, reads as false and that user keeps the
+        /// panes they had (and is offered the tab once, <see cref="Core.MatchesTab.OfferOnce"/>).
+        /// False is not written (EmitDefaultValue), true is, so either choice
+        /// survives the next start. A settings file that cannot be read is also an
+        /// existing user: <see cref="SettingsService"/> sets this back to false there.</para>
         /// </summary>
         [DataMember(Name = "matchesInAssistantTab", EmitDefaultValue = false)]
-        public bool MatchesInAssistantTab { get; set; }
+        public bool MatchesInAssistantTab { get; set; } = true;
 
         /// <summary>
         /// The Matches tab's boxes: their order and each one's share of the height

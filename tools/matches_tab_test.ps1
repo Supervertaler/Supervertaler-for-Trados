@@ -1,7 +1,7 @@
 # The Matches tab of the Supervertaler Assistant (217).
 #
 # "TermLens and EverTM Matches, on a Matches tab"
-# (Settings > General > Supervertaler Assistant pane, off by default) moves the one TermLens panel and the one
+# (Settings > General > Supervertaler Assistant pane; on for a new install, offered once to an existing one) moves the one TermLens panel and the one
 # EverTM Matches control into a first tab of the Assistant, with the segment's comments in
 # a third box below them. This test builds the real controls from the BUILT plugin, in
 # windows placed far off-screen (never on screen, no taskbar entry), on a temporary data
@@ -20,6 +20,9 @@
 #  D  setting on, no licence: nothing moves;
 #  E  failure paths: a damaged saved layout gives the default layout; a tab that cannot
 #     be built gives every control back to its own pane;
+#  F  on for a new install, off for an existing one (and for an unreadable settings file);
+#  G  the one-time offer to an existing user: shown once, recorded first, not to someone who has the tab on
+#     or no licence, Turn it on saves the setting; its dialogue off-screen, with a picture;
 #  S  the tab at 100%, 125% and 250% (simulated in a 96 DPI process) and at the main
 #     screen's real scaling: title bars whole, boxes in proportion, nothing overlapping.
 #     Pictures are saved into -Pictures (default .dev\matches-tab, which is gitignored).
@@ -57,6 +60,7 @@ if (-not $Case) {
     New-Item -ItemType Directory -Force -Path $Root, $Pictures | Out-Null
     $runs = @(
         @('-Case', 'rules'), @('-Case', 'off'), @('-Case', 'on'), @('-Case', 'nolicence'), @('-Case', 'failures'),
+        @('-Case', 'defaults'), @('-Case', 'nolicence-offer'), @('-Case', 'offerdialog'), @('-Case', 'offerdialog', '-DpiAware'),
         @('-Case', 'scale', '-Simulate', '100'), @('-Case', 'scale', '-Simulate', '125'), @('-Case', 'scale', '-Simulate', '250'),
         @('-Case', 'scale', '-DpiAware')
     )
@@ -168,6 +172,14 @@ function Pane-Content($type, [string]$name, $control) {
 }
 function Licensed { [bool](Prop ($LicT.GetProperty('Instance', $Any).GetValue($null, $null)) 'HasAssistantAccess') }
 function Active { [bool]$MatchesT.GetProperty('Active', $Any).GetValue($null, $null) }
+function SettingsPath { [string](T 'Supervertaler.Trados.Settings.UserDataPath').GetProperty('SettingsFilePath', $Any).GetValue($null, $null) }
+# A settings file as an older version left it, written before the settings are first read.
+function Write-SettingsFile([string]$json) {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent (SettingsPath)) | Out-Null
+    [IO.File]::WriteAllText((SettingsPath), $json)
+}
+function TakeOffer { [bool](Static $MatchesT 'TakeOffer') }
+function OfferRecorded { [bool]((T 'Supervertaler.Trados.Settings.AnnouncementState').GetMethod('HasBeenShown', $Any).Invoke($null, @([string]$MatchesT.GetField('OfferId', $Any).GetValue($null)))) }
 
 function New-OffscreenForm([int]$w, [int]$h) {
     $form = New-Object Windows.Forms.Form
@@ -291,8 +303,9 @@ try {
     'off' {
         Write-Host "--- B: setting off"
         [void](Use-DataRoot 'off' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
         $s = Settings
-        Check (-not $s.MatchesInAssistantTab -and $s.MatchesTabLayout -eq $null -and $s.AssistantLastTab -eq $null) "B1 a new settings file has the setting off and nothing saved for it"
+        Check (-not $s.MatchesInAssistantTab -and $s.MatchesTabLayout -eq $null -and $s.AssistantLastTab -eq $null) "B1 a settings file from before 217 has the setting off and nothing saved for it"
         Check ((Licensed) -and -not (Active)) "B2 with a licence and the setting off, nothing moves into the Assistant"
 
         $parts = New-Parts
@@ -677,6 +690,104 @@ try {
         Check-Stack 'comments in the middle'
         Save-Picture '-comments-in-the-middle'
         $form.Close(); $form.Dispose()
+    }
+
+    # ================================================================== F, G: on for a new install; the offer to an existing one
+    'defaults' {
+        Write-Host "--- F: on for a new install, off for an existing one"
+        # First touch of the settings in this process: an unreadable file, so the very first load fails.
+        $data = Use-DataRoot 'unreadable' $true
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "chatFontSize": 9'
+        Check (-not (Settings).MatchesInAssistantTab) "F1 a settings file that cannot be read counts as an existing user: the setting is off"
+
+        [void](Use-DataRoot 'newinstall' $true)
+        Check (-not (Test-Path -LiteralPath (SettingsPath))) "F2 a new install has no settings file"
+        Check ((Reload-Settings).MatchesInAssistantTab) "F3 a new install has the setting on"
+        Check (-not (TakeOffer) -and (OfferRecorded)) "F3a with the tab on nothing is offered, and the offer is recorded as seen"
+        Update-Settings { param($x) $x.ChatFontSize = 10 }
+        $json = [IO.File]::ReadAllText((SettingsPath))
+        Check ($json -match '"matchesInAssistantTab"\s*:\s*true' -and (Reload-Settings).MatchesInAssistantTab) "F4 the first save writes it as on, and it reads back on"
+        Update-Settings { param($x) $x.MatchesInAssistantTab = $false }
+        Check (-not (Reload-Settings).MatchesInAssistantTab) "F5 a new install that turns it off keeps it off at the next start"
+        Check (-not (TakeOffer)) "F6 ... and is not offered it afterwards (it had the tab on at a start before)"
+
+        Write-Host "--- G: the one-time offer to an existing user"
+        [void](Use-DataRoot 'existing' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "chatFontSize": 9 }'
+        Check (-not (Reload-Settings).MatchesInAssistantTab) "G1 a settings file from before 217 has the setting off"
+        Check ((Licensed) -and (TakeOffer)) "G2 with a licence, the offer is shown"
+        Check ((OfferRecorded) -and -not (TakeOffer)) "G3 it is recorded before it is shown, and not shown a second time"
+        Check (-not (Reload-Settings).MatchesInAssistantTab) "G4 showing it changes no setting"
+        $before = Active   # decided as at a start, with the setting off
+        Static $MatchesT 'AcceptOffer' | Out-Null
+        Check ((Reload-Settings).MatchesInAssistantTab -and [IO.File]::ReadAllText((SettingsPath)) -match '"matchesInAssistantTab"\s*:\s*true') "G5 Turn it on: the setting is on and saved"
+        Check (-not $before -and -not (Active)) "G6 ... but nothing moves until the next start (decided once a session)"
+
+        [void](Use-DataRoot 'existing-readonly' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
+        [void](Reload-Settings)
+        $ann = Join-Path (Split-Path -Parent (SettingsPath)) 'announcements.json'
+        New-Item -ItemType Directory -Force -Path $ann | Out-Null   # a folder where the file should be: it can be neither read nor written
+        $first = TakeOffer; $second = TakeOffer
+        Check ($first -and $second) "G7 when the record cannot be written the offer is still shown, and would be again next start rather than never ($first, $second)"
+
+        # The texts follow the house rules.
+        $texts = @('OfferIntro', 'OfferAccept', 'OfferDecline', 'OfferLinkLabel') | ForEach-Object { [string]$MatchesT.GetField($_, $Any).GetValue($null) }
+        $texts += [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null)
+        $all = $texts -join ' '
+        Check (-not $all.Contains([string][char]0x2014)) "G8 no em dash in the offer"
+        Check ($all.Contains('Supervertaler Assistant pane') -and $all.Contains('TermLens and EverTM Matches, on a Matches tab') -and $all.Contains('restart')) "G9 it names the pane, the setting to untick to go back, and the restart"
+        Check ([string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)) -eq 'https://docs.supervertaler.com/trados/matches-tab/') "G10 its link goes to the Matches tab's Help page"
+    }
+
+    'nolicence-offer' {
+        Write-Host "--- G: the offer without a licence"
+        [void](Use-DataRoot 'nolicence-offer' $false)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
+        Check (-not (Settings).MatchesInAssistantTab -and -not (Licensed)) "G11 an existing user without a licence"
+        Check (-not (TakeOffer) -and -not (OfferRecorded)) "G12 is not offered the tab (it would not appear), and nothing is recorded, so it is offered once they have one"
+    }
+
+    # The offer's dialogue, off-screen, at the scaling of this process.
+    'offerdialog' {
+        $tag = if ($DpiAware) { "real $([int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width))px" } else { '96 dpi' }
+        Write-Host "--- G: the offer's dialogue ($tag)"
+        [void](Use-DataRoot 'offerdialog' $true)
+        $DlgT = T 'Supervertaler.Trados.Controls.AnnouncementDialog'
+        $g = { param($n) [string]$MatchesT.GetField($n, $Any).GetValue($null) }
+        $ctorArgs = @((& $g 'OfferIntro'), (& $g 'OfferMessage'), [string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)), (& $g 'OfferLinkLabel'), (& $g 'OfferDecline'), (& $g 'OfferAccept'))
+        $dlg = [Activator]::CreateInstance($DlgT, [object[]]$ctorArgs)
+        $dlg.StartPosition = 'Manual'; $dlg.Location = New-Object Drawing.Point(-9000, -9000)
+        $dlg.Show(); Pump
+        $buttons = @(); $stack = @($dlg)
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Button]) { $buttons += $k } } }
+        $accept = $buttons | Where-Object { $_.Text -eq (& $g 'OfferAccept') }
+        $decline = $buttons | Where-Object { $_.Text -eq (& $g 'OfferDecline') }
+        Check ($buttons.Count -eq 2 -and $accept -and $decline) "G13 two buttons: Turn it on and Not now"
+        Check ([object]::ReferenceEquals($dlg.AcceptButton, $accept) -and [object]::ReferenceEquals($dlg.CancelButton, $decline)) "G14 Enter turns it on, Esc is Not now"
+        $whole = $true
+        foreach ($b in $buttons) {
+            $r = $dlg.RectangleToClient($b.RectangleToScreen($b.ClientRectangle))
+            if ($r.Left -lt 0 -or $r.Right -gt $dlg.ClientSize.Width -or $r.Bottom -gt $dlg.ClientSize.Height -or $b.Width -lt $b.GetPreferredSize([Drawing.Size]::Empty).Width) { $whole = $false }
+        }
+        Check $whole "G15 both buttons whole and inside the dialogue ($($dlg.ClientSize.Width) x $($dlg.ClientSize.Height) px)"
+        $labels = @(); $stack = @($dlg)
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Label]) { $labels += $k } } }
+        $cut = @($labels | Where-Object { $_.Height -lt $_.GetPreferredSize((New-Object Drawing.Size($_.Width, 0))).Height - 1 })
+        Check ($cut.Count -eq 0) "G16 no text cut off ($($labels.Count) labels)"
+        $bmp = New-Object Drawing.Bitmap($dlg.Width, $dlg.Height); $dlg.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $dlg.Width, $dlg.Height)))
+        $name = if ($DpiAware) { 'offer-real.png' } else { 'offer-96dpi.png' }
+        $bmp.Save((Join-Path $Pictures $name)); $bmp.Dispose()
+        $accept.PerformClick(); Pump
+        Check ($dlg.DialogResult -eq [Windows.Forms.DialogResult]::Yes) "G17 Turn it on closes it with Yes ($($dlg.DialogResult))"
+        $dlg.Close(); $dlg.Dispose()
+
+        # The existing one-button notice (the SuperMemory announcement) is unchanged.
+        $old = [Activator]::CreateInstance($DlgT, [object[]]@('intro', 'message', 'https://example.invalid/', 'Read', 'Got it', $null))
+        $n = 0; $stack = @($old)
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Button]) { $n++ } } }
+        Check ($n -eq 1 -and $old.AcceptButton -eq $null) "G18 a notice without a second button still has just Got it"
+        $old.Dispose()
     }
 
     default { throw "unknown case $Case" }
