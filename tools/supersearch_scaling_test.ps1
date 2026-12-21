@@ -104,6 +104,28 @@ foreach ($k in @(1.0, 1.25, 1.5, 2.0, 2.5, $real)) {
         $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
         $png = Join-Path $pictures "supersearch-$([int]($k * 100)).png"; $bmp.Save($png); $bmp.Dispose()
         Write-Host "     picture: $png"
+
+        # The yellow highlight covers its word: read off the painted pixels of the third row (not selected).
+        $T.GetField('_highlightSource', $Any).SetValue($c, 'toestel')
+        $grid.Invalidate(); [Windows.Forms.Application]::DoEvents()
+        $bmp = New-Object Drawing.Bitmap($grid.Width, $grid.Height)
+        $grid.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)))
+        $cell = $grid.GetCellDisplayRectangle(2, 2, $true)
+        $edge = $cell.Top + [int](4 * $k)
+        $yellow = @(for ($x = $cell.Left; $x -lt $cell.Right; $x++) { $p = $bmp.GetPixel($x, $edge); if ($p.R -gt 240 -and $p.G -gt 220 -and $p.B -lt 160) { $x } })
+        $ink = @(for ($x = $cell.Left; $x -lt $cell.Right - 2; $x++) {
+            for ($y = $cell.Top + 3; $y -lt $cell.Bottom - 3; $y++) { $p = $bmp.GetPixel($x, $y); if ($p.R -lt 130 -and $p.G -lt 130 -and $p.B -lt 130) { $x; break } } })
+        $bmp.Save((Join-Path $pictures 'highlight.png')); $bmp.Dispose()
+        Check ($yellow.Count -gt 0) "$tag real: the match is highlighted"
+        if ($yellow.Count -gt 0) {
+            $l = $yellow[0]; $r = $yellow[-1]
+            $inside = @($ink | Where-Object { $_ -ge $l -and $_ -le $r })
+            $near = [Math]::Ceiling(1.6 * $k)   # a letter's own side space
+            Check (($inside[0] - $l) -le $near) "$tag real: the highlight starts at its word ($($inside[0] - $l) px before it, at most $near)"
+            Check (($r - $inside[-1]) -le $near) "$tag real: the highlight ends at its word ($($r - $inside[-1]) px after it, at most $near)"
+            $after = @($ink | Where-Object { $_ -gt $r })[0] - $r
+            Check ($after -gt $near) "$tag real: no letter of the word is left outside (next ink $after px on)"
+        }
     }
     $form.Close(); $form.Dispose()
 }

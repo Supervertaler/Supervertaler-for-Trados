@@ -1922,9 +1922,18 @@ namespace Supervertaler.Trados.Controls
                 cellBounds.X + 3, cellBounds.Y + 2,
                 cellBounds.Width - 6, cellBounds.Height - 4);
 
+            // The text is drawn without TextRenderer's own margin, as it is
+            // measured: with it, every highlight sat that margin (a sixth of the
+            // font's height) to the left of its word. The margin is added to the
+            // rectangle instead, which keeps the text in line with the cells the
+            // grid paints itself.
+            int margin = (int)Math.Ceiling(font.Height / 6f);
+            textRect.X += margin;
+            textRect.Width = Math.Max(0, textRect.Width - 2 * margin);
+
             var flags = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                         TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
-                        TextFormatFlags.SingleLine;
+                        TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
 
             // ── Paint yellow highlight backgrounds FIRST, then draw text once on
             //    top.  This avoids all text-on-text overlap and width mismatch

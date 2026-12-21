@@ -15,6 +15,7 @@
 
 - **The Assistant's chat works again with GPT-6.2 Sol and GPT-6.3 Astra.** With an OpenAI key, every chat message to these models failed with "OpenAI did not accept the request", because OpenAI takes requests with look-up tools from them at a different address. Translation, proofreading and the other AI providers were not affected.
 - **SuperSearch's results are no longer cut off on screens with a high display scaling.** At 250%, for example, the rows, headings, status line and preview kept their height for a 100% screen while the text grew. They now follow the screen's scaling, in SuperSearch's own pane, on its tab in the Supervertaler Assistant, and in the windows for choosing files, TMs, termbases and web resources.
+- **SuperSearch's yellow highlight now covers the whole word it found.** It sat slightly too far left, so the word's last letter could fall outside it, most visibly on screens with a high display scaling.
 
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
