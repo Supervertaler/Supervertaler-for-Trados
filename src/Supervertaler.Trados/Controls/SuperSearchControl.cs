@@ -1758,6 +1758,10 @@ namespace Supervertaler.Trados.Controls
             }
 
             _grid.ResumeLayout();
+
+            // The grid selects its first row while that row is being added, before
+            // the row has its result, so the preview found nothing to show then.
+            UpdatePreview();
         }
 
         /// <summary>

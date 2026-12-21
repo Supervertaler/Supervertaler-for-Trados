@@ -87,6 +87,8 @@ foreach ($k in @(1.0, 1.25, 1.5, 2.0, 2.5, $real)) {
         Check ($l.Height -ge (Need $l.Font) + $l.Padding.Top) "$tag $name holds its text ($($l.Height) px, text $(Need $l.Font))"
     }
     $rtb = Field $c '_rtbPreviewSource'
+    $first = $grid.Rows[0].Tag
+    Check ($first.SourceText -and $rtb.Text -eq $first.SourceText -and (Field $c '_rtbPreviewTarget').Text -eq $first.TargetText) "$tag the preview shows the first result without a click"
     Check ($rtb.Height -ge 2 * (Need $rtb.Font)) "$tag the preview shows two lines ($($rtb.Height) px, line $(Need $rtb.Font))"
     if ($isReal) {
         # Bar: nothing overlaps, nothing outside. Only at the real scaling, where the text is the real size.
@@ -127,6 +129,8 @@ foreach ($k in @(1.0, 1.25, 1.5, 2.0, 2.5, $real)) {
             Check ($after -gt $near) "$tag real: no letter of the word is left outside (next ink $after px on)"
         }
     }
+    $T.GetMethod('SetResults', $Any).Invoke($c, @(, (Results 0))) | Out-Null
+    Check ($grid.Rows.Count -eq 0 -and $rtb.Text -eq '') "$tag a search without results empties the preview"
     $form.Close(); $form.Dispose()
 }
 $scale.SetValue($null, $real)
