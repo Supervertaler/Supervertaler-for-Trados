@@ -98,7 +98,7 @@ namespace Supervertaler.Trados.Controls
             var slotKeys = providerKeys.Concat(SuperBenchRunner.OfferedEngines).ToList();
             var defaults = new[]
             {
-                (LlmModels.ProviderClaude, "claude-opus-5-5"),
+                (LlmModels.ProviderClaude, "claude-opus-5-6"),
                 (LlmModels.ProviderOpenAi, LlmModels.DefaultOpenAiModelId),
                 (LlmModels.ProviderGemini, "gemini-4-carbon"),
             };

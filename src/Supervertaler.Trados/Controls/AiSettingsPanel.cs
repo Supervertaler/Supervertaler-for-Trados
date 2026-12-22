@@ -1168,7 +1168,7 @@ namespace Supervertaler.Trados.Controls
                     settings.OpenAiModel = modelId ?? LlmModels.DefaultOpenAiModelId;
                     break;
                 case LlmModels.ProviderClaude:
-                    settings.ClaudeModel = modelId ?? "claude-sonnet-5-5";
+                    settings.ClaudeModel = modelId ?? "claude-sonnet-5-6";
                     break;
                 case LlmModels.ProviderGemini:
                     settings.GeminiModel = modelId ?? LlmModels.DefaultModelId(LlmModels.ProviderGemini);
@@ -1183,7 +1183,7 @@ namespace Supervertaler.Trados.Controls
                     settings.DeepSeekModel = modelId ?? "deepseek-v4-pro";
                     break;
                 case LlmModels.ProviderOpenRouter:
-                    settings.OpenRouterModel = modelId ?? "anthropic/claude-sonnet-5.5";
+                    settings.OpenRouterModel = modelId ?? "anthropic/claude-sonnet-5.6";
                     break;
                 case LlmModels.ProviderOllama:
                     settings.OllamaModel = modelId ?? "translategemma:12b";

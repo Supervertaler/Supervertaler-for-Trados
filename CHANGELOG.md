@@ -11,6 +11,10 @@
 
 ## [18.20.217 / 19.20.217] – Unreleased
 
+### Changed
+
+- **Claude Opus 5.6 and Claude Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model lists.** Same prices: $4/$20 and $2/$10 per million tokens. Sonnet 5.6 is the default for a new installation. If you chose a 5.5 model, it stays chosen and keeps working; pick 5.6 from the list to switch. Anthropic keeps what you send to Opus 5.6 for 30 days, unless your organisation has agreed otherwise with Anthropic.
+
 ### Fixed
 
 - **The Assistant's chat works again with GPT-6.2 Sol and GPT-6.3 Astra.** With an OpenAI key, every chat message to these models failed with "OpenAI did not accept the request", because OpenAI takes requests with look-up tools from them at a different address. Translation, proofreading and the other AI providers were not affected.
