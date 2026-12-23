@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- **The small progress window of Add term with abbreviation (Ctrl+Alt+A) and AutoPrompt now fits its text.** Its size was fixed, so with Windows display scaling the message was cut off, and at 250% hardly any of it could be read.
 - **Supervertaler's one-time notices now follow Windows display scaling.** At 125% and above their text grew but the notice kept its 100% width, so it wrapped into a narrow column.
 - **A term saved from a segment with a soft return now shows in TermLens.** Quick-adding a two-line segment stored the line break in the term, so TermLens never showed it, and adding it again said it already existed. Line breaks, tabs and double spaces in a term are now stored as one space, and TermLens matches terms across a soft return.
 - **TermLens and check_terminology now find a term across a tab or line-break tag.** A tag between two words, such as a tab in a Word file or a soft return in other file types, joined the words, so a term spanning it was never found. The tag now counts as a space; bold or other formatting tags inside a term still do not split it.
