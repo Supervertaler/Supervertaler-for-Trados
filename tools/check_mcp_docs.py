@@ -27,9 +27,10 @@ TABLE_ROW = re.compile(r"^\|\s*`([a-z0-9_]+)`\s*\|")
 
 # Tools the MCP server exe answers itself, so they are NOT in mcp-tools.json.
 # They pick which Studio instance to talk to, which no single bridge can answer
-# (issue #72). They belong in the docs table like any other tool, so they are
-# added to the shipped set here. Keep in step with LocalTools.cs.
-LOCAL_TOOLS = {"list_trados_instances", "select_trados_instance"}
+# (issue #72), and find_files, which must work with no Studio running. They
+# belong in the docs table like any other tool, so they are added to the shipped
+# set here. Keep in step with LocalTools.cs.
+LOCAL_TOOLS = {"list_trados_instances", "select_trados_instance", "find_files"}
 
 
 def main() -> int:

@@ -14,6 +14,7 @@
 ### Added
 
 - ★ **TermLens, EverTM Matches and the segment’s comments now share one Matches tab in the Supervertaler Assistant pane.** It is on in new installations, and Trados Studio offers it once to existing users. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. To go back, untick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart.
+- **An AI app connected through the MCP server can find your files and folders by name.** Tick **Allow file search** under Settings > AI Settings > External AI assistants (MCP) and list the folders it may search; it is off until you do. It needs the program Everything (voidtools) with its command line tool `es.exe`. File and folder names in those folders are sent to the AI provider you use; what is in the files is not, and nothing can be opened, changed or deleted.
 
 ### Changed
 
