@@ -60,7 +60,8 @@ if (-not $Case) {
     New-Item -ItemType Directory -Force -Path $Root, $Pictures | Out-Null
     $runs = @(
         @('-Case', 'rules'), @('-Case', 'off'), @('-Case', 'on'), @('-Case', 'nolicence'), @('-Case', 'failures'),
-        @('-Case', 'defaults'), @('-Case', 'upgraded'), @('-Case', 'nolicence-offer'), @('-Case', 'offerdialog'), @('-Case', 'offerdialog', '-DpiAware'),
+        @('-Case', 'defaults'), @('-Case', 'upgraded'), @('-Case', 'offer-choices'), @('-Case', 'nolicence-offer'),
+        @('-Case', 'offerdialog', '-Simulate', '100'), @('-Case', 'offerdialog', '-Simulate', '125'), @('-Case', 'offerdialog', '-Simulate', '250'), @('-Case', 'offerdialog', '-DpiAware'),
         @('-Case', 'scale', '-Simulate', '100'), @('-Case', 'scale', '-Simulate', '125'), @('-Case', 'scale', '-Simulate', '250'),
         @('-Case', 'scale', '-DpiAware')
     )
@@ -178,7 +179,12 @@ function Write-SettingsFile([string]$json) {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent (SettingsPath)) | Out-Null
     [IO.File]::WriteAllText((SettingsPath), $json)
 }
-function TakeOffer { [bool](Static $MatchesT 'TakeOffer') }
+function TakeOffer { [int](Static $MatchesT 'TakeOffer') }
+$OfferT = $MatchesT.GetNestedType('Offer', $Any)
+function Offer([int]$n) { [Enum]::ToObject($OfferT, $n) }
+function AcceptOffer([int]$n) { [bool]$MatchesT.GetMethod('AcceptOffer', $Any).Invoke($null, @((Offer $n))) }
+function OfferDialog([int]$n) { $MatchesT.GetMethod('CreateOfferDialog', $Any).Invoke($null, @((Offer $n))) }
+function MarkSeen([string]$id) { (T 'Supervertaler.Trados.Settings.AnnouncementState').GetMethod('MarkShown', $Any).Invoke($null, @($id)) | Out-Null }
 function OfferRecorded { [bool]((T 'Supervertaler.Trados.Settings.AnnouncementState').GetMethod('HasBeenShown', $Any).Invoke($null, @([string]$MatchesT.GetField('OfferId', $Any).GetValue($null)))) }
 
 function New-OffscreenForm([int]$w, [int]$h) {
@@ -717,7 +723,7 @@ try {
         Check ((Reload-Settings).MatchesInAssistantTab) "F3 a new install has the setting on"
         $s = Settings
         Check ($s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "F3b a new install also has SuperSearch as a tab and the Studio TMs in EverTM Matches on"
-        Check (-not (TakeOffer) -and (OfferRecorded)) "F3a with the tab on nothing is offered, and the offer is recorded as seen"
+        Check (-not (TakeOffer) -and (OfferRecorded)) "F3a with both tabs on nothing is offered, and the offer is recorded as seen"
         Update-Settings { param($x) $x.ChatFontSize = 10 }
         $json = [IO.File]::ReadAllText((SettingsPath))
         Check ($json -match '"matchesInAssistantTab"\s*:\s*true' -and (Reload-Settings).MatchesInAssistantTab) "F4 the first save writes it as on, and it reads back on"
@@ -734,12 +740,13 @@ try {
         Check (-not (Reload-Settings).MatchesInAssistantTab) "G1 a settings file from before 217 has the setting off"
         $s = Settings
         Check (-not $s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "G1a ... SuperSearch stays in its own pane, and the Studio TMs, never chosen, are on"
-        Check ((Licensed) -and (TakeOffer)) "G2 with a licence, the offer is shown"
+        Check ((Licensed) -and (TakeOffer) -eq 3) "G2 with a licence, the offer is shown, for both tabs"
         Check ((OfferRecorded) -and -not (TakeOffer)) "G3 it is recorded before it is shown, and not shown a second time"
         Check (-not (Reload-Settings).MatchesInAssistantTab) "G4 showing it changes no setting"
         $before = Active   # decided as at a start, with the setting off
-        Static $MatchesT 'AcceptOffer' | Out-Null
-        Check ((Reload-Settings).MatchesInAssistantTab -and [IO.File]::ReadAllText((SettingsPath)) -match '"matchesInAssistantTab"\s*:\s*true') "G5 Turn it on: the setting is on and saved"
+        $saved = AcceptOffer 3
+        $s = Reload-Settings; $json = [IO.File]::ReadAllText((SettingsPath))
+        Check ($saved -and $s.MatchesInAssistantTab -and $s.SuperSearchInAssistantTab -and $json -match '"matchesInAssistantTab"\s*:\s*true' -and $json -match '"superSearchInAssistantTab"\s*:\s*true') "G5 Turn on with both ticked: both settings are on and saved"
         Check (-not $before -and -not (Active)) "G6 ... but nothing moves until the next start (decided once a session)"
 
         [void](Use-DataRoot 'existing-readonly' $true)
@@ -748,17 +755,20 @@ try {
         $ann = Join-Path (Split-Path -Parent (SettingsPath)) 'announcements.json'
         New-Item -ItemType Directory -Force -Path $ann | Out-Null   # a folder where the file should be: it can be neither read nor written
         $first = TakeOffer; $second = TakeOffer
-        Check ($first -and $second) "G7 when the record cannot be written the offer is still shown, and would be again next start rather than never ($first, $second)"
+        Check ($first -eq 3 -and $second -eq 3) "G7 when the record cannot be written the offer is still shown, and would be again next start rather than never ($first, $second)"
 
         # The texts follow the house rules.
-        $texts = @('OfferIntro', 'OfferAccept', 'OfferDecline', 'OfferLinkLabel', 'OfferDone') | ForEach-Object { [string]$MatchesT.GetField($_, $Any).GetValue($null) }
-        $texts += [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null)
-        $all = $texts -join ' '
+        $fv = { param($n) [string]$MatchesT.GetField($n, $Any).GetValue($null) }
+        $done = @(1, 2, 3) | ForEach-Object { [string]$MatchesT.GetMethod('OfferDone', $Any).Invoke($null, @((Offer $_))) }
+        $names = @('OfferIntroBoth', 'OfferIntroMatches', 'OfferIntroSuperSearch', 'OfferMessageBoth', 'OfferMessageMatches', 'OfferMessageSuperSearch',
+            'ChoiceMatchesTitle', 'ChoiceMatchesText', 'ChoiceSuperSearchTitle', 'ChoiceSuperSearchText', 'OfferAccept', 'OfferAcceptBoth', 'OfferDecline', 'OfferLinkLabel', 'OfferNotSaved')
+        $all = (($names | ForEach-Object { & $fv $_ }) + $done) -join ' '
         Check (-not $all.Contains([string][char]0x2014)) "G8 no em dash in the offer"
-        Check ($all.Contains('Supervertaler Assistant pane') -and $all.Contains('TermLens and EverTM Matches, on a Matches tab') -and $all.Contains('restart')) "G9 it names the pane, the setting to untick to go back, and the restart"
-        $msg = [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null); $done = [string]$MatchesT.GetField('OfferDone', $Any).GetValue($null)
-        Check ($msg.Contains('close and reopen Trados Studio') -and $done.Contains('Close and reopen Trados Studio')) "G9a the offer, and the confirmation after Turn it on, both say Studio must be closed and reopened by the user"
-        Check ([string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)) -eq 'https://docs.supervertaler.com/trados/matches-tab/') "G10 its link goes to the Matches tab's Help page"
+        $both = & $fv 'OfferMessageBoth'; $m1 = & $fv 'OfferMessageMatches'; $m2 = & $fv 'OfferMessageSuperSearch'
+        Check ($both.Contains('Supervertaler Assistant pane') -and $both.Contains('TermLens and EverTM Matches, on a Matches tab') -and $both.Contains('SuperSearch, as a tab') -and $m1.Contains('TermLens and EverTM Matches, on a Matches tab') -and $m2.Contains('SuperSearch, as a tab')) "G9 each text names the pane and the setting(s) to untick to go back"
+        Check ($both.Contains('close and reopen Trados Studio') -and $m1.Contains('close and reopen Trados Studio') -and $m2.Contains('close and reopen Trados Studio') -and @($done | Where-Object { -not $_.Contains('Close and reopen Trados Studio') }).Count -eq 0) "G9a every offer, and every confirmation after Turn on, says Studio must be closed and reopened by the user"
+        $url = { param($n) [string]$MatchesT.GetMethod('OfferUrl', $Any).Invoke($null, @((Offer $n))) }
+        Check ((& $url 3) -eq 'https://docs.supervertaler.com/trados/matches-tab/' -and (& $url 1) -eq 'https://docs.supervertaler.com/trados/matches-tab/' -and (& $url 2) -eq 'https://docs.supervertaler.com/trados/supersearch/') "G10 its link goes to the Matches tab's Help page (SuperSearch's alone: SuperSearch's page)"
     }
 
     'upgraded' {
@@ -777,52 +787,127 @@ try {
         Check (-not $s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "F9 a 216 file as it was saved (SuperSearch false is always written, the Studio TMs only when chosen): SuperSearch stays in its own pane, the Studio TMs come on"
     }
 
+    'offer-choices' {
+        Write-Host "--- H: what the notice offers, and either tab without the other"
+        [void](Use-DataRoot 'h-matches-on' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "matchesInAssistantTab": true, "superSearchInAssistantTab": false }'
+        [void](Reload-Settings)
+        Check ((TakeOffer) -eq 2) "H1 Matches tab on, SuperSearch in its own pane: only SuperSearch as a tab is offered"
+        [void](Use-DataRoot 'h-supersearch-on' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "superSearchInAssistantTab": true }'
+        [void](Reload-Settings)
+        Check ((TakeOffer) -eq 1) "H2 SuperSearch already a tab, no Matches tab: only the Matches tab is offered"
+        [void](Use-DataRoot 'h-both-on' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "matchesInAssistantTab": true, "superSearchInAssistantTab": true }'
+        [void](Reload-Settings)
+        Check (-not (TakeOffer) -and (OfferRecorded)) "H3 both tabs on: nothing is offered, and it is recorded as seen"
+        [void](Use-DataRoot 'h-saw-old-notice' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "matchesInAssistantTab": true, "superSearchInAssistantTab": false }'
+        [void](Reload-Settings)
+        MarkSeen 'matches-tab-offer-217'
+        Check ((TakeOffer) -eq 2) "H4 someone who saw the earlier Matches-only notice (test builds) is offered SuperSearch as a tab once"
+
+        [void](Use-DataRoot 'h-only-supersearch' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
+        [void](Reload-Settings)
+        $dlg = OfferDialog 3
+        $boxes = @(); $stack = @($dlg)
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.CheckBox]) { $boxes += $k } } }
+        Check ($boxes.Count -eq 2 -and $boxes[0].Checked -and $boxes[1].Checked) "H5 with both offered: two tick boxes, both ticked to start with"
+        $boxes[0].Checked = $false
+        $chosen = [int]$MatchesT.GetMethod('Chosen', $Any).Invoke($null, @($dlg, (Offer 3)))
+        Check ($chosen -eq 2) "H6 Matches tab unticked: only SuperSearch as a tab is accepted ($chosen)"
+        $saved = AcceptOffer $chosen
+        $s = Reload-Settings
+        Check ($saved -and $s.SuperSearchInAssistantTab -and -not $s.MatchesInAssistantTab) "H7 ... and only that setting changes"
+        $boxes[1].Checked = $false
+        Check (-not $dlg.AcceptButton.Enabled) "H8 with nothing ticked, Turn on is greyed out"
+        $boxes[0].Checked = $true
+        Check ($dlg.AcceptButton.Enabled -and [int]$MatchesT.GetMethod('Chosen', $Any).Invoke($null, @($dlg, (Offer 3))) -eq 1) "H9 only the Matches tab ticked: only it is accepted"
+        $dlg.Dispose()
+        $one = OfferDialog 2; $n = 0; $stack = @($one)
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.CheckBox]) { $n++ } } }
+        Check ($n -eq 0 -and $one.Text -and [int]$MatchesT.GetMethod('Chosen', $Any).Invoke($null, @($one, (Offer 2))) -eq 2) "H10 with one tab offered: no tick boxes, Turn it on accepts that one"
+        $one.Dispose()
+
+        Write-Host "--- H: failure paths"
+        # The once-a-session settings warning counts as shown, so no message box can appear during the test.
+        (T 'Supervertaler.Trados.Settings.SettingsService').GetField('_saveFailureShown', $Any).SetValue($null, 1)
+        [void](Use-DataRoot 'h-readonly-settings' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
+        [void](Reload-Settings)
+        $sp = SettingsPath
+        $dir = Split-Path -Parent $sp
+        # A read-only settings file: the save cannot replace it.
+        Get-Item -LiteralPath $sp | ForEach-Object { $_.IsReadOnly = $true }
+        $saved = AcceptOffer 3
+        Get-Item -LiteralPath $sp | ForEach-Object { $_.IsReadOnly = $false }
+        $s = Reload-Settings
+        Check (-not $saved -and -not $s.MatchesInAssistantTab -and -not $s.SuperSearchInAssistantTab) "H11 settings that cannot be saved: Turn on reports it ($saved), and after a restart nothing has changed"
+        $notSaved = [string]$MatchesT.GetField('OfferNotSaved', $Any).GetValue($null)
+        Check ($notSaved.Contains('could not save') -and -not $notSaved.Contains('reopen')) "H12 ... and the user is told so, not told to restart"
+
+        [void](Use-DataRoot 'h-unreadable' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "matchesInAssistantTab": tr'
+        [void](Reload-Settings)
+        Check ((TakeOffer) -eq 3) "H13 a settings file that cannot be read: an existing user, offered both tabs"
+    }
+
     'nolicence-offer' {
         Write-Host "--- G: the offer without a licence"
         [void](Use-DataRoot 'nolicence-offer' $false)
         Write-SettingsFile '{ "uiScaleFactor": 1.0 }'
         Check (-not (Settings).MatchesInAssistantTab -and -not (Licensed)) "G11 an existing user without a licence"
-        Check (-not (TakeOffer) -and -not (OfferRecorded)) "G12 is not offered the tab (it would not appear), and nothing is recorded, so it is offered once they have one"
+        Check (-not (TakeOffer) -and -not (OfferRecorded)) "G12 is offered neither tab (they would not appear), and nothing is recorded, so it is offered once they have one"
     }
 
     # The offer's dialogue, off-screen, at the scaling of this process.
     'offerdialog' {
-        $tag = if ($DpiAware) { "real $([int]([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width))px" } else { '96 dpi' }
+        $k = if ($Simulate) { $Simulate / 100.0 } else { 1.0 }
+        $tag = if ($DpiAware) { "real $([int]([Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX * 100 / 96))%" } else { "$Simulate%$(if ($Simulate -ne 100) { ' simulated' })" }
         Write-Host "--- G: the offer's dialogue ($tag)"
-        [void](Use-DataRoot 'offerdialog' $true)
-        $DlgT = T 'Supervertaler.Trados.Controls.AnnouncementDialog'
+        [void](Use-DataRoot "offerdialog-$Simulate-$([int][bool]$DpiAware)" $true)
         $g = { param($n) [string]$MatchesT.GetField($n, $Any).GetValue($null) }
-        $ctorArgs = @((& $g 'OfferIntro'), (& $g 'OfferMessage'), [string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)), (& $g 'OfferLinkLabel'), (& $g 'OfferDecline'), (& $g 'OfferAccept'))
-        $dlg = [Activator]::CreateInstance($DlgT, [object[]]$ctorArgs)
-        $dlg.StartPosition = 'Manual'; $dlg.Location = New-Object Drawing.Point(-9000, -9000)
-        $dlg.Show(); Pump
-        $buttons = @(); $stack = @($dlg)
-        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Button]) { $buttons += $k } } }
-        $accept = $buttons | Where-Object { $_.Text -eq (& $g 'OfferAccept') }
-        $decline = $buttons | Where-Object { $_.Text -eq (& $g 'OfferDecline') }
-        Check ($buttons.Count -eq 2 -and $accept -and $decline) "G13 two buttons: Turn it on and Not now"
-        Check ([object]::ReferenceEquals($dlg.AcceptButton, $accept) -and [object]::ReferenceEquals($dlg.CancelButton, $decline)) "G14 Enter turns it on, Esc is Not now"
-        $whole = $true
-        foreach ($b in $buttons) {
-            $r = $dlg.RectangleToClient($b.RectangleToScreen($b.ClientRectangle))
-            if ($r.Left -lt 0 -or $r.Right -gt $dlg.ClientSize.Width -or $r.Bottom -gt $dlg.ClientSize.Height -or $b.Width -lt $b.GetPreferredSize([Drawing.Size]::Empty).Width) { $whole = $false }
+        foreach ($variant in @(@(3, 'both', 'OfferAcceptBoth'), @(1, 'matches', 'OfferAccept'), @(2, 'supersearch', 'OfferAccept'))) {
+            $items = $variant[0]; $vn = $variant[1]
+            $dlg = OfferDialog $items
+            if ($k -ne 1.0) {
+                # 125% in this 96 DPI process: fonts are in points, so they grow as they would at 120 DPI;
+                # sizes in pixels (widths, margins, the column) are scaled as the form's DPI scaling does it.
+                # Every font is noted before any changes: a control that inherits its parent's font would otherwise grow twice.
+                $all = @(); $stack = @($dlg)
+                while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($kid in $c.Controls) { $stack += $kid }; $all += ,@($c, $c.Font) }
+                foreach ($pair in $all) { $pair[0].Font = New-Object Drawing.Font($pair[1].FontFamily, [single]($pair[1].SizeInPoints * $k), $pair[1].Style) }
+                $dlg.Scale((New-Object Drawing.SizeF([single]$k, [single]$k)))
+            }
+            $dlg.StartPosition = 'Manual'; $dlg.Location = New-Object Drawing.Point(-9000, -9000)
+            $dlg.Show(); Pump
+            $buttons = @(); $labels = @(); $boxes = @(); $stack = @($dlg)
+            while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($kid in $c.Controls) { $stack += $kid
+                if ($kid -is [Windows.Forms.Button]) { $buttons += $kid } elseif ($kid -is [Windows.Forms.CheckBox]) { $boxes += $kid } elseif ($kid -is [Windows.Forms.Label]) { $labels += $kid } } }
+            $accept = $buttons | Where-Object { $_.Text -eq (& $g $variant[2]) }
+            $decline = $buttons | Where-Object { $_.Text -eq (& $g 'OfferDecline') }
+            Check ($buttons.Count -eq 2 -and $accept -and $decline -and [object]::ReferenceEquals($dlg.AcceptButton, $accept) -and [object]::ReferenceEquals($dlg.CancelButton, $decline)) "G13 ${vn}: $($accept.Text) and Not now; Enter turns on, Esc is Not now"
+            Check ($boxes.Count -eq $(if ($items -eq 3) { 2 } else { 0 })) "G14 ${vn}: $($boxes.Count) tick boxes"
+            $outside = @(($buttons + $boxes + $labels) | Where-Object {
+                $r = $dlg.RectangleToClient($_.RectangleToScreen($_.ClientRectangle))
+                $r.Left -lt 0 -or $r.Right -gt $dlg.ClientSize.Width -or $r.Bottom -gt $dlg.ClientSize.Height -or ($_ -isnot [Windows.Forms.Label] -and $_.Width -lt $_.GetPreferredSize([Drawing.Size]::Empty).Width) })
+            Check ($outside.Count -eq 0) "G15 ${vn}: buttons, tick boxes and texts whole and inside the dialogue ($($dlg.ClientSize.Width) x $($dlg.ClientSize.Height) px)$(if ($outside.Count) { ': ' + (($outside | ForEach-Object { $_.Text }) -join ' | ') })"
+            $cut = @($labels | Where-Object { $_.Height -lt $_.GetPreferredSize((New-Object Drawing.Size($_.Width, 0))).Height - 1 })
+            Check ($cut.Count -eq 0) "G16 ${vn}: no text cut off ($($labels.Count) labels)"
+            $bmp = New-Object Drawing.Bitmap($dlg.Width, $dlg.Height); $dlg.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $dlg.Width, $dlg.Height)))
+            $scaleName = if ($DpiAware) { 'real' } else { "$Simulate" }
+            $bmp.Save((Join-Path $Pictures "offer-$vn-$scaleName.png")); $bmp.Dispose()
+            $accept.PerformClick(); Pump
+            Check ($dlg.DialogResult -eq [Windows.Forms.DialogResult]::Yes) "G17 ${vn}: $($accept.Text) closes it with Yes"
+            $dlg.Close(); $dlg.Dispose()
         }
-        Check $whole "G15 both buttons whole and inside the dialogue ($($dlg.ClientSize.Width) x $($dlg.ClientSize.Height) px)"
-        $labels = @(); $stack = @($dlg)
-        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Label]) { $labels += $k } } }
-        $cut = @($labels | Where-Object { $_.Height -lt $_.GetPreferredSize((New-Object Drawing.Size($_.Width, 0))).Height - 1 })
-        Check ($cut.Count -eq 0) "G16 no text cut off ($($labels.Count) labels)"
-        $bmp = New-Object Drawing.Bitmap($dlg.Width, $dlg.Height); $dlg.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $dlg.Width, $dlg.Height)))
-        $name = if ($DpiAware) { 'offer-real.png' } else { 'offer-96dpi.png' }
-        $bmp.Save((Join-Path $Pictures $name)); $bmp.Dispose()
-        $accept.PerformClick(); Pump
-        Check ($dlg.DialogResult -eq [Windows.Forms.DialogResult]::Yes) "G17 Turn it on closes it with Yes ($($dlg.DialogResult))"
-        $dlg.Close(); $dlg.Dispose()
 
         # The existing one-button notice (the SuperMemory announcement) is unchanged.
-        $old = [Activator]::CreateInstance($DlgT, [object[]]@('intro', 'message', 'https://example.invalid/', 'Read', 'Got it', $null))
+        $DlgT = T 'Supervertaler.Trados.Controls.AnnouncementDialog'
+        $old = [Activator]::CreateInstance($DlgT, [object[]]@('intro', 'message', 'https://example.invalid/', 'Read', 'Got it', $null, $null))
         $n = 0; $stack = @($old)
-        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($k in $c.Controls) { $stack += $k; if ($k -is [Windows.Forms.Button]) { $n++ } } }
+        while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($kid in $c.Controls) { $stack += $kid; if ($kid -is [Windows.Forms.Button] -or $kid -is [Windows.Forms.CheckBox]) { $n++ } } }
         Check ($n -eq 1 -and $old.AcceptButton -eq $null) "G18 a notice without a second button still has just Got it"
         $old.Dispose()
     }
