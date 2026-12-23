@@ -30,15 +30,31 @@ namespace Supervertaler.Trados.Controls
     {
         private const int ContentWidth = 430;
 
+        /// <summary>One tick box in a notice that offers several things (217: the Matches tab and SuperSearch as a
+        /// tab): a bold title beside the box, and a line under it saying what it is.</summary>
+        internal sealed class Choice
+        {
+            public Choice(string title, string text) { Title = title; Text = text; }
+            public string Title { get; }
+            public string Text { get; }
+        }
+
+        private readonly CheckBox[] _boxes = new CheckBox[0];
+
+        /// <summary>For each choice, in order: whether it is ticked. Empty without choices.</summary>
+        public bool[] Ticked => Array.ConvertAll(_boxes, b => b.Checked);
+
         /// <param name="acceptLabel">Optional. When given, a second button with this text comes before the close
         /// button and closes the dialogue with <see cref="DialogResult.Yes"/>; the close button and every other
         /// way out give <see cref="DialogResult.Cancel"/> or OK. For a notice that offers one thing to switch on
         /// (217: the Matches tab).</param>
+        /// <param name="choices">Optional, with <paramref name="acceptLabel"/>: tick boxes under the message, all
+        /// ticked to start with, read back through <see cref="Ticked"/>. The accept button is greyed out while none
+        /// is ticked.</param>
         public AnnouncementDialog(string introText, string messageText, string linkUrl, string linkLabel,
-            string closeLabel = "Got it", string acceptLabel = null)
+            string closeLabel = "Got it", string acceptLabel = null, Choice[] choices = null)
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
-            AutoScaleMode = AutoScaleMode.Dpi;
             SuspendLayout();
 
             Text = "Supervertaler for Trados";
@@ -125,6 +141,34 @@ namespace Supervertaler.Trados.Controls
 
             root.Controls.Add(lblIntro);
             root.Controls.Add(lblMessage);
+            if (choices != null && choices.Length > 0 && !string.IsNullOrEmpty(acceptLabel))
+            {
+                _boxes = new CheckBox[choices.Length];
+                for (int i = 0; i < choices.Length; i++)
+                {
+                    var box = new CheckBox
+                    {
+                        Text = choices[i].Title,
+                        Checked = true,
+                        AutoSize = true,
+                        Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                        ForeColor = Color.FromArgb(30, 30, 30),
+                        Margin = new Padding(0, 0, 0, 0)
+                    };
+                    var text = new Label
+                    {
+                        Text = choices[i].Text ?? "",
+                        ForeColor = Color.FromArgb(70, 70, 70),
+                        AutoSize = true,
+                        MaximumSize = new Size(ContentWidth - 20, 0),
+                        Margin = new Padding(20, 0, 0, i == choices.Length - 1 ? 14 : 8)
+                    };
+                    text.Click += (s, e) => box.Checked = !box.Checked;
+                    _boxes[i] = box;
+                    root.Controls.Add(box);
+                    root.Controls.Add(text);
+                }
+            }
             root.Controls.Add(lnkRead);
             if (string.IsNullOrEmpty(acceptLabel))
             {
@@ -143,6 +187,8 @@ namespace Supervertaler.Trados.Controls
                     Margin = new Padding(0, 0, 8, 0)
                 };
                 btnAccept.Click += (s, e) => DialogResult = DialogResult.Yes;
+                foreach (var box in _boxes)
+                    box.CheckedChanged += (s, e) => btnAccept.Enabled = Array.Exists(_boxes, b => b.Checked);
                 btnClose.MinimumSize = new Size(100, 32);
                 var buttons = new FlowLayoutPanel
                 {
@@ -161,6 +207,11 @@ namespace Supervertaler.Trados.Controls
             }
             Controls.Add(root);
 
+            // Designed at 96 DPI, and said so last, once every control is in, as the designer does: set first,
+            // the form scaled itself while still empty, so at 125% or 250% the fonts (in points) grew while
+            // every width in pixels stayed as at 100%, and the text wrapped narrow.
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ResumeLayout(false);
             PerformLayout();
         }

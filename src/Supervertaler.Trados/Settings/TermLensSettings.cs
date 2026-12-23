@@ -174,7 +174,8 @@ namespace Supervertaler.Trados.Settings
         /// always been written, false included, so an existing file cannot tell
         /// "never touched" from "switched off": it keeps the value it holds (a file
         /// from before the key reads as false), and nobody who switched it off gets
-        /// it back. An unreadable settings file counts as an existing user too
+        /// it back unasked (an existing user is offered it once, beside the Matches tab:
+        /// <see cref="Core.MatchesTab.OfferOnce"/>). An unreadable settings file counts as an existing user too
         /// (<see cref="SettingsService"/>).</para>
         /// </summary>
         [DataMember(Name = "superSearchInAssistantTab")]

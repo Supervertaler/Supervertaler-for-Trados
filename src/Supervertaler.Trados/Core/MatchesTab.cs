@@ -11,7 +11,7 @@ namespace Supervertaler.Trados.Core
 {
     /// <summary>
     /// "Show TermLens and EverTM Matches on a Matches tab in the Supervertaler Assistant" (Settings > General >
-    /// Supervertaler Assistant pane; 217; off by default). Michael, 18 Dec 2026: TermLens stacked above EverTM Matches split the right
+    /// Supervertaler Assistant pane; 217; on for a new install). Michael, 18 Dec 2026: TermLens stacked above EverTM Matches split the right
     /// side of Studio for good, so the Assistant and Studio's own panes there only ever had half the height.
     ///
     /// <para><b>Move, not copy.</b> There is one TermLens panel and one EverTM Matches control. With the setting on
@@ -97,14 +97,31 @@ namespace Supervertaler.Trados.Core
             }
         }
 
-        // ─── The one-time offer to existing users (Michael, 21 Dec 2026) ──────
+        // ─── The one-time offer to existing users (Michael, 21 and 23 Dec 2026) ──────
 
-        /// <summary>Its id in <see cref="AnnouncementState"/> (announcements.json in the settings folder).</summary>
-        internal const string OfferId = "matches-tab-offer-217";
+        /// <summary>What the offer proposes: whichever of the two Assistant tabs the user does not have yet.</summary>
+        [Flags]
+        internal enum Offer { None = 0, MatchesTab = 1, SuperSearchTab = 2 }
 
-        internal const string OfferIntro = "New: the Matches tab";
+        /// <summary>
+        /// Its id in <see cref="AnnouncementState"/> (announcements.json in the settings folder). It was
+        /// "matches-tab-offer-217" while the notice offered only the Matches tab; only test builds ever showed that
+        /// one, so it is not read: whoever saw it is offered once more what they still do not have.
+        /// </summary>
+        internal const string OfferId = "assistant-tabs-offer-217";
 
-        internal static readonly string OfferMessage =
+        internal const string OfferIntroBoth = "New in the Supervertaler Assistant pane";
+        internal const string OfferIntroMatches = "New: the Matches tab";
+        internal const string OfferIntroSuperSearch = "New: SuperSearch as a tab";
+
+        internal static readonly string OfferMessageBoth =
+            "TermLens, EverTM Matches and SuperSearch can now be tabs of the Supervertaler Assistant pane instead of " +
+            "panes of their own. That takes less room on a small screen and keeps everything together on a large one.\n\n" +
+            "Tick what you would like to try and click Turn on, then close and reopen Trados Studio: the tabs appear " +
+            "after the restart. Going back is just as easy: untick \u201C" + SettingLabel + "\u201D or \u201C" +
+            SuperSearchSettingLabel + "\u201D under " + SettingPlace + " and restart.";
+
+        internal static readonly string OfferMessageMatches =
             "TermLens, EverTM Matches and the segment\u2019s comments can now share one tab in the Supervertaler " +
             "Assistant pane. It takes less room on a small screen and keeps everything together on a large one, " +
             "and the boxes on it can be resized and reordered.\n\n" +
@@ -112,21 +129,49 @@ namespace Supervertaler.Trados.Core
             "Going back is just as easy: untick \u201C" + SettingLabel +
             "\u201D under " + SettingPlace + " and restart.";
 
-        /// <summary>Shown after Turn it on: Studio is not restarted for the user (unsaved work), so say what is next
-        /// (Michael, 21 Dec 2026: "Trados was not restarted. Do I need to restart it myself?").</summary>
-        internal const string OfferDone =
-            "The Matches tab is switched on.\n\nClose and reopen Trados Studio to see it. Until then, everything " +
-            "stays where it is.";
+        internal static readonly string OfferMessageSuperSearch =
+            "SuperSearch can now be a tab of the Supervertaler Assistant pane instead of a pane of its own, so it " +
+            "takes no extra room beside the editor.\n\n" +
+            "To try it, click Turn it on, then close and reopen Trados Studio: the tab appears after the restart. " +
+            "Going back is just as easy: untick \u201C" + SuperSearchSettingLabel +
+            "\u201D under " + SettingPlace + " and restart.";
+
+        internal const string ChoiceMatchesTitle = "The Matches tab";
+        internal const string ChoiceMatchesText =
+            "TermLens, EverTM Matches and the segment\u2019s comments on one tab, in boxes you can resize and reorder.";
+        internal const string ChoiceSuperSearchTitle = "SuperSearch, as a tab";
+        internal const string ChoiceSuperSearchText = "SuperSearch on a tab of the same pane.";
 
         internal const string OfferAccept = "Turn it on";
+        internal const string OfferAcceptBoth = "Turn on";
         internal const string OfferDecline = "Not now";
         internal const string OfferLinkLabel = "See what it looks like \u2192";
-        internal static string OfferUrl => "https://docs.supervertaler.com/" + HelpSystem.Topics.MatchesTab;
+
+        /// <summary>Shown after Turn it on: Studio is not restarted for the user (unsaved work), so say what is next
+        /// (Michael, 21 Dec 2026: "Trados was not restarted. Do I need to restart it myself?").</summary>
+        internal static string OfferDone(Offer accepted)
+        {
+            string what = accepted == (Offer.MatchesTab | Offer.SuperSearchTab)
+                ? "The Matches tab and SuperSearch as a tab are switched on."
+                : accepted == Offer.SuperSearchTab ? "SuperSearch as a tab is switched on." : "The Matches tab is switched on.";
+            string them = accepted == (Offer.MatchesTab | Offer.SuperSearchTab) ? "them" : "it";
+            return what + "\n\nClose and reopen Trados Studio to see " + them + ". Until then, everything stays where it is.";
+        }
+
+        /// <summary>Shown instead of <see cref="OfferDone"/> when the choice could not be saved: after a restart
+        /// nothing would have changed, so the user must not be told to restart for it.</summary>
+        internal static readonly string OfferNotSaved =
+            "Supervertaler could not save this choice, so nothing changes after a restart.\n\n" +
+            "You can switch it on later under " + SettingPlace + ".";
+
+        internal static string OfferUrl(Offer items) => "https://docs.supervertaler.com/" +
+            (items == Offer.SuperSearchTab ? HelpSystem.Topics.SuperSearch : HelpSystem.Topics.MatchesTab);
 
         /// <summary>
-        /// At start-up, once ever: offers the Matches tab to someone who does not use it. The tab is on by default
-        /// only for a new install (<see cref="TermLensSettings.MatchesInAssistantTab"/>), so this is how everyone
-        /// who had the plugin before 217 hears of it. Never throws, never holds up the start.
+        /// At start-up, once ever: offers the Matches tab and SuperSearch as a tab, whichever of the two the user
+        /// does not have. Both are on by default only for a new install (<see cref="TermLensSettings.MatchesInAssistantTab"/>,
+        /// <see cref="TermLensSettings.SuperSearchInAssistantTab"/>), so this is how everyone who had the plugin
+        /// before 217 hears of them. Never throws, never holds up the start.
         /// </summary>
         public static void OfferOnce(Control anchor)
         {
@@ -134,18 +179,18 @@ namespace Supervertaler.Trados.Core
             {
                 try
                 {
-                    if (!TakeOffer()) return;
-                    StartupNotices.Enqueue(anchor, "matches-tab-offer", owner =>
+                    var items = TakeOffer();
+                    if (items == Offer.None) return;
+                    StartupNotices.Enqueue(anchor, "assistant-tabs-offer", owner =>
                     {
-                        using (var dlg = new AnnouncementDialog(OfferIntro, OfferMessage, OfferUrl, OfferLinkLabel,
-                                   OfferDecline, OfferAccept))
+                        using (var dlg = CreateOfferDialog(items))
                         {
-                            if (StartupNotices.ShowOwned(dlg, owner) == DialogResult.Yes)
-                            {
-                                AcceptOffer();
-                                MessageBox.Show(owner, OfferDone, "Supervertaler for Trados",
-                                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                            }
+                            if (StartupNotices.ShowOwned(dlg, owner) != DialogResult.Yes) return;
+                            var accepted = Chosen(dlg, items);
+                            if (accepted == Offer.None) return;
+                            bool saved = AcceptOffer(accepted);
+                            MessageBox.Show(owner, saved ? OfferDone(accepted) : OfferNotSaved, "Supervertaler for Trados",
+                                MessageBoxButtons.OK, saved ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                         }
                     });
                 }
@@ -153,35 +198,69 @@ namespace Supervertaler.Trados.Core
             });
         }
 
-        /// <summary>
-        /// Whether to show the offer now; if so it is recorded as shown first, so closing it by any means, or
-        /// Studio closing while it is up, means it is not shown again. Someone who has the tab on is recorded as
-        /// having seen it without being shown anything: a new install, or a user who tried it, is never asked
-        /// later on after turning it off. Without Assistant access nothing is shown or recorded: the tab would not
-        /// appear for them, and they are asked once they have access.
-        /// </summary>
-        internal static bool TakeOffer()
+        /// <summary>The notice for <paramref name="items"/>: with both, a tick box for each (both ticked), so either
+        /// can be had without the other; with one, just Turn it on and Not now.</summary>
+        internal static AnnouncementDialog CreateOfferDialog(Offer items)
         {
-            bool on, access;
-            try
-            {
-                on = SettingsService.Current.MatchesInAssistantTab;
-                access = LicenseManager.Instance.HasAssistantAccess;
-            }
-            catch { return false; }
-
-            if (on) { AnnouncementState.MarkShown(OfferId); return false; }
-            if (!access) return false;
-            if (AnnouncementState.HasBeenShown(OfferId)) return false;
-            AnnouncementState.MarkShown(OfferId);
-            return true;
+            if (items == (Offer.MatchesTab | Offer.SuperSearchTab))
+                return new AnnouncementDialog(OfferIntroBoth, OfferMessageBoth, OfferUrl(items), OfferLinkLabel,
+                    OfferDecline, OfferAcceptBoth, new[]
+                    {
+                        new AnnouncementDialog.Choice(ChoiceMatchesTitle, ChoiceMatchesText),
+                        new AnnouncementDialog.Choice(ChoiceSuperSearchTitle, ChoiceSuperSearchText),
+                    });
+            bool matches = items == Offer.MatchesTab;
+            return new AnnouncementDialog(matches ? OfferIntroMatches : OfferIntroSuperSearch,
+                matches ? OfferMessageMatches : OfferMessageSuperSearch, OfferUrl(items), OfferLinkLabel,
+                OfferDecline, OfferAccept);
         }
 
-        /// <summary>"Turn it on": the same as ticking the setting; the tab appears at the next start.</summary>
-        internal static void AcceptOffer()
+        /// <summary>What the user accepted in a notice closed with Turn on: the ticked ones, or the one offered.</summary>
+        internal static Offer Chosen(AnnouncementDialog dlg, Offer items)
         {
-            SettingsService.Update(s => s.MatchesInAssistantTab = true);
-            try { DiagnosticLog.WriteAlways("Matches", "The Matches tab was turned on from the start-up offer; it appears at the next start."); } catch { }
+            if (items != (Offer.MatchesTab | Offer.SuperSearchTab)) return items;
+            var ticked = dlg.Ticked;
+            return (ticked[0] ? Offer.MatchesTab : Offer.None) | (ticked[1] ? Offer.SuperSearchTab : Offer.None);
+        }
+
+        /// <summary>
+        /// What to offer now; if anything, the offer is recorded as shown first, so closing it by any means, or
+        /// Studio closing while it is up, means it is not shown again. Someone who has both tabs on is recorded as
+        /// having seen it without being shown anything: a new install, or a user who tried them, is never asked
+        /// later on after turning one off. Without Assistant access nothing is shown or recorded: neither tab would
+        /// appear for them (the Assistant is behind its licence overlay), and they are asked once they have access.
+        /// </summary>
+        internal static Offer TakeOffer()
+        {
+            bool matches, superSearch, access;
+            try
+            {
+                var s = SettingsService.Current;
+                matches = s.MatchesInAssistantTab;
+                superSearch = s.SuperSearchInAssistantTab;
+                access = LicenseManager.Instance.HasAssistantAccess;
+            }
+            catch { return Offer.None; }
+
+            var items = (matches ? Offer.None : Offer.MatchesTab) | (superSearch ? Offer.None : Offer.SuperSearchTab);
+            if (items == Offer.None) { AnnouncementState.MarkShown(OfferId); return Offer.None; }
+            if (!access) return Offer.None;
+            if (AnnouncementState.HasBeenShown(OfferId)) return Offer.None;
+            AnnouncementState.MarkShown(OfferId);
+            return items;
+        }
+
+        /// <summary>Turn on: the same as ticking the settings; the tabs appear at the next start. False when the
+        /// settings could not be saved (they are then on only until Studio closes, so nothing would change).</summary>
+        internal static bool AcceptOffer(Offer accepted)
+        {
+            bool saved = SettingsService.TryUpdate(s =>
+            {
+                if ((accepted & Offer.MatchesTab) != 0) s.MatchesInAssistantTab = true;
+                if ((accepted & Offer.SuperSearchTab) != 0) s.SuperSearchInAssistantTab = true;
+            });
+            try { DiagnosticLog.WriteAlways("Matches", "Turned on from the start-up offer (" + accepted + ")" + (saved ? "; it appears at the next start." : ", but the settings could not be saved.")); } catch { }
+            return saved;
         }
 
         /// <summary>Tests only: forget the session's decision, so the next <see cref="Active"/> decides again.</summary>

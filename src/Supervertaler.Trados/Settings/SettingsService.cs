@@ -173,6 +173,26 @@ namespace Supervertaler.Trados.Settings
         }
 
         /// <summary>
+        /// <see cref="Update"/> for a caller that must tell the user whether the
+        /// change will last: false when the settings could not be saved (the
+        /// change then holds only until Studio closes). 217: the start-up offer
+        /// of the Assistant's tabs, which otherwise says "restart to see it".
+        /// </summary>
+        public static bool TryUpdate(Action<TermLensSettings> mutate)
+        {
+            if (mutate == null) return false;
+            bool saved;
+            EnsureLoaded();
+            lock (_gate)
+            {
+                mutate(_current);
+                saved = _current.Save();
+            }
+            RaiseChanged();
+            return saved;
+        }
+
+        /// <summary>
         /// Like <see cref="Update"/>, but <paramref name="mutate"/> returns
         /// whether it actually changed anything, and the save is skipped when it
         /// did not.
