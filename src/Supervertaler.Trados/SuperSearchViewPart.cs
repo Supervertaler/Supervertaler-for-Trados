@@ -89,10 +89,10 @@ namespace Supervertaler.Trados
                     TextAlign = ContentAlignment.MiddleCenter,
                     Font = new Font("Segoe UI", 9f),
                     ForeColor = Color.FromArgb(110, 110, 110),
-                    Text = "SuperSearch is docked as a tab in the Supervertaler Assistant panel.\n\n" +
-                           "To use it as a separate panel again, turn off\n" +
-                           "\"Show SuperSearch as a tab in the Supervertaler Assistant panel\"\n" +
-                           "in Settings, then restart Trados Studio."
+                    Text = "SuperSearch is now a tab in the Supervertaler Assistant pane.\n\n" +
+                           "To have it in this pane again, turn off\n" +
+                           "\u201C" + Core.MatchesTab.SuperSearchSettingLabel + "\u201D under " + Core.MatchesTab.SettingPlace + "\n" +
+                           "and restart Trados Studio."
                 };
                 Controls.Add(lbl);
             }

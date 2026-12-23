@@ -175,8 +175,15 @@ namespace Supervertaler.Trados
 
         protected override IUIControl GetContentControl()
         {
-            return _mainPanel.Value;
+            // 217: with the Matches tab in use the panel sits in the Supervertaler Assistant, and this pane
+            // (which Studio always lists) shows a note saying so.
+            return Core.MatchesTab.PaneContent("TermLens", () => _mainPanel.Value);
         }
+
+        /// <summary>217, the Matches tab: the one TermLens panel (with its warning strip and buttons) and the
+        /// terminology control inside it, for the Supervertaler Assistant to host.</summary>
+        internal static MainPanelControl SharedPanel => _mainPanel.Value;
+        internal static TermLensControl SharedControl => _control.Value;
 
         private bool _initialized;
 
@@ -202,7 +209,8 @@ namespace Supervertaler.Trados
             _currentInstance = this;
             _uiThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             // Translation Results covering this pane on every segment (EverTM Matches > Options; off by default).
-            Core.TranslationResultsGuard.Watch(this, _mainPanel.Value);
+            // Not with the Matches tab in use: this pane then shows only a note, and the Assistant is watched.
+            if (!Core.MatchesTab.Active) Core.TranslationResultsGuard.Watch(this, _mainPanel.Value);
             ProjectProfileStore.AttachUiThread();
 
             // Startup notices are marshalled onto this context when the TermLens
@@ -279,6 +287,9 @@ namespace Supervertaler.Trados
             // One-off SuperMemory-future announcement, targeted at users who
             // currently have SuperMemory switched on.
             ShowSuperMemoryAnnouncement(ctrl);
+
+            // 217: offers the Matches tab, once, to a user who does not have it on.
+            Core.MatchesTab.OfferOnce(ctrl);
 
             // Settings load themselves on first touch via SettingsService.
             // Touched here so they are ready even when unlicensed, which is what

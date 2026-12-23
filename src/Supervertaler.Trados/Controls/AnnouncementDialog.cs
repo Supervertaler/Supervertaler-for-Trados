@@ -30,8 +30,12 @@ namespace Supervertaler.Trados.Controls
     {
         private const int ContentWidth = 430;
 
+        /// <param name="acceptLabel">Optional. When given, a second button with this text comes before the close
+        /// button and closes the dialogue with <see cref="DialogResult.Yes"/>; the close button and every other
+        /// way out give <see cref="DialogResult.Cancel"/> or OK. For a notice that offers one thing to switch on
+        /// (217: the Matches tab).</param>
         public AnnouncementDialog(string introText, string messageText, string linkUrl, string linkLabel,
-            string closeLabel = "Got it")
+            string closeLabel = "Got it", string acceptLabel = null)
         {
             Icon = Supervertaler.Trados.Core.IconHelper.AppIcon;
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -122,7 +126,39 @@ namespace Supervertaler.Trados.Controls
             root.Controls.Add(lblIntro);
             root.Controls.Add(lblMessage);
             root.Controls.Add(lnkRead);
-            root.Controls.Add(btnClose);
+            if (string.IsNullOrEmpty(acceptLabel))
+            {
+                root.Controls.Add(btnClose);
+            }
+            else
+            {
+                var btnAccept = new Button
+                {
+                    Text = acceptLabel,
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    MinimumSize = new Size(150, 32),
+                    MaximumSize = new Size(ContentWidth, 0),
+                    FlatStyle = FlatStyle.System,
+                    Margin = new Padding(0, 0, 8, 0)
+                };
+                btnAccept.Click += (s, e) => DialogResult = DialogResult.Yes;
+                btnClose.MinimumSize = new Size(100, 32);
+                var buttons = new FlowLayoutPanel
+                {
+                    AutoSize = true,
+                    AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                    FlowDirection = FlowDirection.LeftToRight,
+                    WrapContents = true,
+                    MaximumSize = new Size(ContentWidth, 0),
+                    Margin = new Padding(0)
+                };
+                buttons.Controls.Add(btnAccept);
+                buttons.Controls.Add(btnClose);
+                root.Controls.Add(buttons);
+                AcceptButton = btnAccept;
+                CancelButton = btnClose;
+            }
             Controls.Add(root);
 
             ResumeLayout(false);

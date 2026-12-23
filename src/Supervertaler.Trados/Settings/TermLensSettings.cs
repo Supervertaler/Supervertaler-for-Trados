@@ -167,10 +167,53 @@ namespace Supervertaler.Trados.Settings
         /// When true, SuperSearch is hosted as a tab inside the Supervertaler
         /// Assistant panel instead of its own dockable ViewPart. Requires a
         /// Trados restart to take effect (the control can only have one host).
-        /// Default: false (standalone ViewPart).
+        ///
+        /// <para><b>On for a new install, unchanged for an existing one</b> (Michael,
+        /// 23 Dec 2026), the same way as <see cref="MatchesInAssistantTab"/>: the
+        /// initialiser runs only when there is no settings file yet. This key has
+        /// always been written, false included, so an existing file cannot tell
+        /// "never touched" from "switched off": it keeps the value it holds (a file
+        /// from before the key reads as false), and nobody who switched it off gets
+        /// it back. An unreadable settings file counts as an existing user too
+        /// (<see cref="SettingsService"/>).</para>
         /// </summary>
         [DataMember(Name = "superSearchInAssistantTab")]
-        public bool SuperSearchInAssistantTab { get; set; } = false;
+        public bool SuperSearchInAssistantTab { get; set; } = true;
+
+        // ─── Matches tab (217) ────────────────────────────────────────
+        /// <summary>
+        /// When true, TermLens and EverTM Matches are shown on a Matches tab of the
+        /// Supervertaler Assistant instead of in panes of their own, with the active
+        /// segment's comments below them (<see cref="Core.MatchesTab"/>). Applied
+        /// when Trados Studio starts.
+        ///
+        /// <para><b>On for a new install, off for an existing one</b> (Michael, 21 Dec
+        /// 2026), with no extra state: the initialiser below runs only for a settings
+        /// object made with <c>new</c>, i.e. when there is no settings file yet. A
+        /// file read from disk is built without running initialisers, so a file from
+        /// before 217, which has no such key, reads as false and that user keeps the
+        /// panes they had (and is offered the tab once, <see cref="Core.MatchesTab.OfferOnce"/>).
+        /// False is not written (EmitDefaultValue), true is, so either choice
+        /// survives the next start. A settings file that cannot be read is also an
+        /// existing user: <see cref="SettingsService"/> sets this back to false there.</para>
+        /// </summary>
+        [DataMember(Name = "matchesInAssistantTab", EmitDefaultValue = false)]
+        public bool MatchesInAssistantTab { get; set; } = true;
+
+        /// <summary>
+        /// The Matches tab's boxes: their order and each one's share of the height
+        /// (<see cref="Core.MatchesTabLayout"/>). Null: the default layout.
+        /// </summary>
+        [DataMember(Name = "matchesTabLayout", EmitDefaultValue = false)]
+        public string MatchesTabLayout { get; set; }
+
+        /// <summary>
+        /// The Supervertaler Assistant's tab that was showing last, opened again at
+        /// the next start. Only kept, and only used, with the Matches tab on; without
+        /// it the Assistant opens on Chat, as it always has.
+        /// </summary>
+        [DataMember(Name = "assistantLastTab", EmitDefaultValue = false)]
+        public string AssistantLastTab { get; set; }
 
         /// <summary>
         /// #128: how the number popup lays the segment out. "sentence" - the text as
@@ -374,10 +417,16 @@ namespace Supervertaler.Trados.Settings
 
         [DataMember(Name = "everTmPaneStudioTms", EmitDefaultValue = false)]
         private bool? _everTmPaneStudioTms;
-        /// <summary>EverTM Matches also shows matches from the project's Studio TMs (Options). Off by default (Michael, 23 Nov 2026).</summary>
+        /// <summary>
+        /// EverTM Matches also shows matches from the project's Studio TMs (Options). On by default from 217 (Michael,
+        /// 23 Dec 2026; it was off from 23 Nov). The file keeps "never chosen" (no key) apart from "switched off"
+        /// (false is written, being a bool?), so only the first follows the default: whoever switched it off keeps it
+        /// off. What it costs: <see cref="SuperVault.StudioTmMatches"/> (its own worker, 5 s at most per segment) and
+        /// tools/SuperVaultCheck studio-tm-size.
+        /// </summary>
         public bool EverTmPaneStudioTms
         {
-            get => _everTmPaneStudioTms ?? false;
+            get => _everTmPaneStudioTms ?? true;
             set => _everTmPaneStudioTms = value;
         }
 

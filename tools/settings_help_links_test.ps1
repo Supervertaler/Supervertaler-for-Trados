@@ -237,6 +237,27 @@ try {
     })
     Check ($rightPlace.Count -eq $found.Count) "each on the line of its own bold heading, on its own tab ($($rightPlace.Count) of $($found.Count))"
 
+    # General > Supervertaler Assistant pane (217): one lead line with the restart note, then the two tick
+    # boxes, short, indented alike, each whole, in this order, and no second restart note between them.
+    $tabs.SelectedTab = $tabs.TabPages[0]; Settle
+    $ss = $form.GetType().GetField('_chkSuperSearchInTab', $Any).GetValue($form); $mt = $form.GetType().GetField('_chkMatchesTab', $Any).GetValue($form)
+    $group = $ss.Parent
+    $lead = @($group.Controls | Where-Object { $_ -is [Windows.Forms.Label] -and $_.Text -eq 'Show in the Supervertaler Assistant pane (restart required):' })
+    $paneHeading = @($found | Where-Object { $_.Section.Heading -eq 'Supervertaler Assistant pane' })
+    $bad = @()
+    if ($lead.Count -ne 1) { $bad += "lead line found $($lead.Count) times" }
+    if ($paneHeading.Count -ne 1) { $bad += 'no heading "Supervertaler Assistant pane" with a Help link' }
+    if ($ss.Text -ne 'SuperSearch, as a tab' -or $mt.Text -ne 'TermLens and EverTM Matches, on a Matches tab') { $bad += "labels '$($ss.Text)' / '$($mt.Text)'" }
+    if ($lead.Count -eq 1 -and $paneHeading.Count -eq 1) {
+        $l = $lead[0]; $hTop = $paneHeading[0].Link.Parent.Top
+        $rows = @($group.GetRow($paneHeading[0].Link.Parent), $group.GetRow($l), $group.GetRow($ss), $group.GetRow($mt))
+        if (($rows -join ',') -ne (($rows[0]..($rows[0] + 3)) -join ',')) { $bad += "not four rows in a row (rows $($rows -join ','))" }
+        if (-not ($hTop -lt $l.Top -and $l.Bottom -le $ss.Top -and $ss.Bottom -le $mt.Top)) { $bad += "overlap (heading $hTop, lead $($l.Top)-$($l.Bottom), boxes $($ss.Top)-$($ss.Bottom) and $($mt.Top)-$($mt.Bottom))" }
+        foreach ($c in @($l, $ss, $mt)) { $p = $c.GetPreferredSize([Drawing.Size]::Empty); if ($c.Width -lt $p.Width -or $c.Height -lt $p.Height) { $bad += "'$($c.Text)' is $($c.Width) x $($c.Height) px, needs $($p.Width) x $($p.Height)" }; if ($c.Right -gt $group.ClientSize.Width) { $bad += "'$($c.Text)' runs past the page" } }
+        if ($ss.Left -ne $mt.Left -or $ss.Left -le $l.Left) { $bad += "boxes not indented alike under the lead line (lead $($l.Left), boxes $($ss.Left) and $($mt.Left))" }
+    }
+    Check ($bad.Count -eq 0) "General > Supervertaler Assistant pane: lead line with the restart note, then 'SuperSearch, as a tab' and 'TermLens and EverTM Matches, on a Matches tab', whole and indented alike$(if ($bad.Count) { ' - ' + ($bad -join '; ') })"
+
     # Layout, at the default size and at the narrowest the dialogue allows.
     $default = $form.Size
     foreach ($size in @(@('default size', $default), @('narrowest', $form.MinimumSize))) {

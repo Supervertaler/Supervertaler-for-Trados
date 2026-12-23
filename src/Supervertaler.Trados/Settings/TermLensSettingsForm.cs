@@ -72,6 +72,7 @@ namespace Supervertaler.Trados.Settings
         private string _dataFolderMoveTarget; // where OK will copy the data folder; null = no move
         private bool _dataFolderSwitchOnly;   // the target already holds a data folder: switch, copy nothing
         private CheckBox _chkSuperSearchInTab;
+        private CheckBox _chkMatchesTab;   // 217: TermLens and EverTM Matches on a tab of the Assistant
         private CheckBox _chkStampProject, _chkStampClient;   // Studio TMs: stamp the project's name / client (off by default)
         private CheckBox _chkDiagnosticLogging;
         private NumericUpDown _nudFontSize;
@@ -449,16 +450,24 @@ namespace Supervertaler.Trados.Settings
                 "No personal data, translation content, or termbase info is ever collected.");
             SpanG(root, ref row, _chkUsageStats);
 
-            // ─── Panels ───
+            // ─── Supervertaler Assistant pane ─── (headed "Panels" until 217: two tick boxes, each with the
+            // whole sentence and its own restart note; now one lead line and two short boxes under it)
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Panels"), SettingsHelpLinks.Panels));
-            _chkSuperSearchInTab = CheckG("Show SuperSearch as a tab in the Supervertaler Assistant panel");
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Supervertaler Assistant pane"), SettingsHelpLinks.AssistantPane));
+            SpanG(root, ref row, FieldLabelG("Show in the Supervertaler Assistant pane (restart required):"));
+            _chkSuperSearchInTab = CheckG(Core.MatchesTab.SuperSearchSettingLabel, 1);
             tips.SetToolTip(_chkSuperSearchInTab,
-                "When on, SuperSearch is hosted as a 4th tab inside the Supervertaler Assistant\n" +
-                "panel instead of its own dockable panel. Requires a Trados restart, and an\n" +
-                "Assistant licence (without one, SuperSearch stays in its own panel).");
+                "When on, SuperSearch is a tab of the Supervertaler Assistant pane instead of a pane\n" +
+                "of its own. Requires a Trados restart, and a licence (without one, SuperSearch stays\n" +
+                "in its own pane).");
             SpanG(root, ref row, _chkSuperSearchInTab);
-            SpanG(root, ref row, NoteG("(restart required)"));
+            _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel, 1);
+            tips.SetToolTip(_chkMatchesTab,
+                "When on, TermLens and EverTM Matches are shown one above the other on a Matches tab,\n" +
+                "the first tab of the Supervertaler Assistant, with the segment's comments below them,\n" +
+                "instead of in panes of their own. Requires a Trados restart, and a licence\n" +
+                "(without one, both stay in their own panes).");
+            SpanG(root, ref row, _chkMatchesTab);
 
             Func<string, Button> mkSmallButton = (txt) => new Button
             {
@@ -1535,6 +1544,7 @@ namespace Supervertaler.Trados.Settings
             _chkTeamUsageLog.Checked = _settings.AiSettings != null && _settings.AiSettings.TeamUsageLog;
             UpdateTeamUsageLogBox();
             _chkSuperSearchInTab.Checked = _settings.SuperSearchInAssistantTab;
+            _chkMatchesTab.Checked = _settings.MatchesInAssistantTab;
             _chkStampProject.Checked = _settings.StampStudioTmProject;
             _chkStampClient.Checked = _settings.StampStudioTmClient;
             _chkDiagnosticLogging.Checked = _settings.DiagnosticLogging;
@@ -2581,6 +2591,7 @@ namespace Supervertaler.Trados.Settings
                 _settings.AiSettings.TeamUsageLog = share;
             }
             _settings.SuperSearchInAssistantTab = _chkSuperSearchInTab.Checked;
+            _settings.MatchesInAssistantTab = _chkMatchesTab.Checked;
             _settings.StampStudioTmProject = _chkStampProject.Checked;
             _settings.StampStudioTmClient = _chkStampClient.Checked;
             bool diagWasOff = !Core.DiagnosticLog.Enabled;
