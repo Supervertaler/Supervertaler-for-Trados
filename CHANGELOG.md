@@ -18,6 +18,14 @@
 ### Changed
 
 - **The setting that shows SuperSearch as a tab of the Supervertaler Assistant has moved.** It is now the tick box **SuperSearch, as a tab** under Settings > General > Supervertaler Assistant pane (the section was headed Panels). Your choice is kept.
+- **Claude Opus 5.6 and Claude Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model lists.** Same prices: $4/$20 and $2/$10 per million tokens. Sonnet 5.6 is the default for a new installation. If you chose a 5.5 model, it stays chosen and keeps working; pick 5.6 from the list to switch. Anthropic keeps what you send to Opus 5.6 for 30 days, unless your organisation has agreed otherwise with Anthropic.
+
+### Fixed
+
+- **The Assistant's chat works again with GPT-6.2 Sol and GPT-6.3 Astra.** With an OpenAI key, every chat message to these models failed with "OpenAI did not accept the request", because OpenAI takes requests with look-up tools from them at a different address. Translation, proofreading and the other AI providers were not affected.
+- **SuperSearch's results are no longer cut off on screens with a high display scaling.** At 250%, for example, the rows, headings, status line and preview kept their height for a 100% screen while the text grew. They now follow the screen's scaling, in SuperSearch's own pane, on its tab in the Supervertaler Assistant, and in the windows for choosing files, TMs, termbases and web resources.
+- **SuperSearch's yellow highlight now covers the whole word it found.** It sat slightly too far left, so the word's last letter could fall outside it, most visibly on screens with a high display scaling.
+- **SuperSearch shows the first result's full text straight after a search.** The first row was selected, but the preview below the list stayed empty until you clicked a row.
 
 ## [18.20.216 / 19.20.216] – 2026-12-18
 
