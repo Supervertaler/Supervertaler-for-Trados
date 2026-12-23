@@ -209,6 +209,17 @@ internal static class Check
                  })
             Ok(T(bad, out w) != null, "1.6 refused, a quote that does not wrap a whole phrase: " + Show(bad));
 
+        // Names only: a function is accepted by being on the list, so one nobody thought of is refused.
+        foreach (var bad in new[]
+                 {
+                     "content:abc", "CONTENT:abc", "utf8content:abc", "x content:abc", "!content:abc", "a|content:abc", "<content:abc>",
+                     "file:content:abc", "ext:tmx|content:abc", "\"content:final version\"", "\"x content:abc\"", "content :abc", "content: abc",
+                     "size:content:1", "title:abc", "filelist:abc", "path:abc", "parent:abc", "nosuchfunction:abc", ":abc", "a:", "#34:", @"C:\Jobs", "xext:tmx",
+                 })
+            Ok(T(bad, out w) != null, "1.6b refused, a search function that is not on the list: " + Show(bad));
+        Ok(T("ext:tmx;sdltm size:>1mb dm:today !ext:docx a|EXT:tmx <file:x> folder:y dc:2026", out w) == null && w.Count == 8,
+            "1.6c the functions on the list are accepted, also after !, | and <, in any case");
+
         Ok(T("", out w) != null && T("   ", out w) != null && T("\"\"", out w) != null, "1.7 refused: an empty query");
         Ok(T("a\u0001b", out w) != null && T("a\0b", out w) != null, "1.8 refused: a control character");
         Ok(T(new string('a', 501), out w) != null && T(new string('a', 500), out w) == null, "1.9 refused: longer than 500 characters");
@@ -747,6 +758,14 @@ internal static class Check
             if (IsOk(r) && r.GetProperty("total").GetInt64() > 4) reached++;
         }
         Ok(reached == 0, "3.13 twelve tries to reach the sibling folder through Everything's search language: nothing from it is returned or counted");
+
+        // Names only. First that the real Everything would look inside files if it
+        // were asked to, then that find_files never asks it.
+        var direct = FileSearch.RunEs(es.EsPath, new[] { "-get-result-count", "-path", live, "content:xyz" }, 8000);
+        Console.WriteLine("INFO  3.13b the real es.exe, asked directly, " + (direct.Output.Trim() == "1" ? "does" : "does not") + " find a file by its text");
+        Ok(new[] { "content:xyz", "svfs content:xyz", "zzz|content:xyz", "\"content:xyz\"", "file:content:xyz", "utf8content:xyz" }
+                .All(q => Reason(Find(new { query = q }, es)) == "bad_query"),
+            "3.13c the same through find_files, six ways: refused every time");
 
         // The switch question, on the real es.exe.
         var marker = Path.Combine(live, "control.csv");

@@ -31,6 +31,11 @@ namespace Supervertaler.McpServer;
 /// <item>A word starting with <c>-</c> or <c>/</c> is a switch (some write
 /// files, save settings or close Everything), so such a word is refused, also
 /// inside a phrase.</item>
+/// <item>Everything's search language has functions that look INSIDE files, and
+/// this tool promises names only. So a colon is accepted only after one of the
+/// few functions in <see cref="NameFunctions"/>; a list of what is allowed, not
+/// of what is not, because Everything adds functions and users can define their
+/// own.</item>
 /// <item>Several <c>-path</c> switches are combined as AND (no results), so
 /// each folder is searched with a call of its own.</item>
 /// <item>Output through a pipe is in the console code page unless
@@ -66,7 +71,8 @@ public static class FileSearch
         + "in a file, and it cannot open, change or delete anything. It searches names, not text inside "
         + "files, through the user's own copy of the program Everything. Every word of the query must "
         + "appear in the name, in any order; wrap an exact phrase in double quotes; Everything's own "
-        + "syntax works too (*.tmx, ext:sdltm, a|b for either). The answer gives the total number of "
+        + "wildcards and ext:, size:, dm:, dc:, a|b for either and !word work too; its other functions are "
+        + "refused. The answer gives the total number of "
         + "matches as well as the ones returned: when there are more, narrow the query. It is off until "
         + "the user switches it on; when it is off, the answer says where. Works without the "
         + "translation program running.";
@@ -362,10 +368,38 @@ public static class FileSearch
                 return "A word in the query may not start with - or / (\"" + word + "\"): Everything would "
                      + "read it as a command, not as text to find. Leave the sign out; to exclude a word, "
                      + "put ! in front of it.";
+            if (RefusedFunction(word))
+                return "In a query, a colon may only follow one of these: " + string.Join(", ", NameFunctions.Select(f => f + ":"))
+                     + ". Everything's other search functions are not available here (\"" + word + "\"); this tool finds "
+                     + "names, never what is in a file. To search one folder, use 'folder'.";
             words.Add(word);
         }
 
         return words.Count == 0 ? "query is required: one or more words from the file or folder name." : null;
+    }
+
+    /// <summary>The functions of Everything's search language that may be used:
+    /// file type, size, date modified, date created, files only, folders only.
+    /// All of them are about what the tool returns anyway.</summary>
+    internal static readonly string[] NameFunctions = { "ext", "size", "dm", "dc", "file", "folder" };
+
+    /// <summary>
+    /// Whether the word uses a function that is not in <see cref="NameFunctions"/>.
+    /// Every colon is looked at, with the letters, digits and other name
+    /// characters straight before it: a colon after anything else, or after
+    /// nothing, is refused too. No file or folder name can contain a colon, so
+    /// no ordinary search is lost.
+    /// </summary>
+    internal static bool RefusedFunction(string word)
+    {
+        for (var colon = word.IndexOf(':'); colon >= 0; colon = word.IndexOf(':', colon + 1))
+        {
+            var start = colon;
+            while (start > 0 && !(char.IsWhiteSpace(word[start - 1]) || word[start - 1] is '!' or '<' or '>' or '|' or ':')) start--;
+            var name = word.Substring(start, colon - start);
+            if (!NameFunctions.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+        }
+        return false;
     }
 
     /// <summary>
