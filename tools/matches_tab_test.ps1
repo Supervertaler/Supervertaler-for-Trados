@@ -60,7 +60,7 @@ if (-not $Case) {
     New-Item -ItemType Directory -Force -Path $Root, $Pictures | Out-Null
     $runs = @(
         @('-Case', 'rules'), @('-Case', 'off'), @('-Case', 'on'), @('-Case', 'nolicence'), @('-Case', 'failures'),
-        @('-Case', 'defaults'), @('-Case', 'nolicence-offer'), @('-Case', 'offerdialog'), @('-Case', 'offerdialog', '-DpiAware'),
+        @('-Case', 'defaults'), @('-Case', 'upgraded'), @('-Case', 'nolicence-offer'), @('-Case', 'offerdialog'), @('-Case', 'offerdialog', '-DpiAware'),
         @('-Case', 'scale', '-Simulate', '100'), @('-Case', 'scale', '-Simulate', '125'), @('-Case', 'scale', '-Simulate', '250'),
         @('-Case', 'scale', '-DpiAware')
     )
@@ -653,6 +653,17 @@ try {
         $needTab = [Windows.Forms.TextRenderer]::MeasureText('Matches', $tabs.Font)
         Check ($rt.Left -ge 0 -and $rt.Width -ge $needTab.Width -and $rt.Height -ge $needTab.Height) "S @${tag}: the Matches tab's label is whole ($($rt.Width) x $($rt.Height) px, text needs $($needTab.Width) x $($needTab.Height))"
         Write-Host "     the five tabs end at $($last.Right) px of $($tabs.Width) px (pane 420 px wide at 100%)$(if ($last.Right -gt $tabs.Width) { ': Windows shows its scroll arrows at this width' })"
+        if (-not $script:sixMeasured) {
+            $script:sixMeasured = $true
+            try {
+                $ss = [Activator]::CreateInstance((T 'Supervertaler.Trados.Controls.SuperSearchControl'))
+                $assistant.EnsureSuperSearchTab($ss); Pump
+                $last = $tabs.GetTabRect($tabs.TabCount - 1)
+                Write-Host "     with SuperSearch as a tab too (a new install from 217): the $($tabs.TabCount) tabs end at $($last.Right) px of $($tabs.Width) px$(if ($last.Right -gt $tabs.Width) { ': Windows shows its scroll arrows at this width' })"
+                $wide = [int][Math]::Ceiling($last.Right / [double]$tabs.Width * 420)
+                Write-Host "     all six labels show in a pane at least $wide px wide (at 100%)"
+            } catch { Write-Host "     (six tabs not measured: $($_.Exception.Message))" }
+        }
         Check-Bars 'with comments'
         Check-Stack 'with comments'
         $h = @('termlens', 'evertm', 'comments') | ForEach-Object { (BoxPanel $tab $_).Height }; $sum = $h[0] + $h[1] + $h[2]
@@ -699,22 +710,30 @@ try {
         $data = Use-DataRoot 'unreadable' $true
         Write-SettingsFile '{ "uiScaleFactor": 1.0, "chatFontSize": 9'
         Check (-not (Settings).MatchesInAssistantTab) "F1 a settings file that cannot be read counts as an existing user: the setting is off"
+        Check (-not (Settings).SuperSearchInAssistantTab -and (Settings).EverTmPaneStudioTms) "F1a ... SuperSearch stays in its own pane too; the Studio TMs, never chosen, are on"
 
         [void](Use-DataRoot 'newinstall' $true)
         Check (-not (Test-Path -LiteralPath (SettingsPath))) "F2 a new install has no settings file"
         Check ((Reload-Settings).MatchesInAssistantTab) "F3 a new install has the setting on"
+        $s = Settings
+        Check ($s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "F3b a new install also has SuperSearch as a tab and the Studio TMs in EverTM Matches on"
         Check (-not (TakeOffer) -and (OfferRecorded)) "F3a with the tab on nothing is offered, and the offer is recorded as seen"
         Update-Settings { param($x) $x.ChatFontSize = 10 }
         $json = [IO.File]::ReadAllText((SettingsPath))
         Check ($json -match '"matchesInAssistantTab"\s*:\s*true' -and (Reload-Settings).MatchesInAssistantTab) "F4 the first save writes it as on, and it reads back on"
         Update-Settings { param($x) $x.MatchesInAssistantTab = $false }
         Check (-not (Reload-Settings).MatchesInAssistantTab) "F5 a new install that turns it off keeps it off at the next start"
+        Update-Settings { param($x) $x.SuperSearchInAssistantTab = $false; $x.EverTmPaneStudioTms = $false }
+        $json = [IO.File]::ReadAllText((SettingsPath)); $s = Reload-Settings
+        Check (-not $s.SuperSearchInAssistantTab -and -not $s.EverTmPaneStudioTms -and $json -match '"superSearchInAssistantTab"\s*:\s*false' -and $json -match '"everTmPaneStudioTms"\s*:\s*false') "F5a SuperSearch as a tab and the Studio TMs, switched off, are written as off and stay off at the next start"
         Check (-not (TakeOffer)) "F6 ... and is not offered it afterwards (it had the tab on at a start before)"
 
         Write-Host "--- G: the one-time offer to an existing user"
         [void](Use-DataRoot 'existing' $true)
         Write-SettingsFile '{ "uiScaleFactor": 1.0, "chatFontSize": 9 }'
         Check (-not (Reload-Settings).MatchesInAssistantTab) "G1 a settings file from before 217 has the setting off"
+        $s = Settings
+        Check (-not $s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "G1a ... SuperSearch stays in its own pane, and the Studio TMs, never chosen, are on"
         Check ((Licensed) -and (TakeOffer)) "G2 with a licence, the offer is shown"
         Check ((OfferRecorded) -and -not (TakeOffer)) "G3 it is recorded before it is shown, and not shown a second time"
         Check (-not (Reload-Settings).MatchesInAssistantTab) "G4 showing it changes no setting"
@@ -740,6 +759,22 @@ try {
         $msg = [string]$MatchesT.GetField('OfferMessage', $Any).GetValue($null); $done = [string]$MatchesT.GetField('OfferDone', $Any).GetValue($null)
         Check ($msg.Contains('close and reopen Trados Studio') -and $done.Contains('Close and reopen Trados Studio')) "G9a the offer, and the confirmation after Turn it on, both say Studio must be closed and reopened by the user"
         Check ([string]($MatchesT.GetProperty('OfferUrl', $Any).GetValue($null, $null)) -eq 'https://docs.supervertaler.com/trados/matches-tab/') "G10 its link goes to the Matches tab's Help page"
+    }
+
+    'upgraded' {
+        Write-Host "--- F: an upgraded install keeps what its settings file says"
+        [void](Use-DataRoot 'upgraded-off' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "superSearchInAssistantTab": false, "everTmPaneStudioTms": false }'
+        $s = Settings
+        Check (-not $s.SuperSearchInAssistantTab -and -not $s.EverTmPaneStudioTms -and -not $s.MatchesInAssistantTab) "F7 both switched off before 217: both stay off (and no Matches tab)"
+        [void](Use-DataRoot 'upgraded-on' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "superSearchInAssistantTab": true, "everTmPaneStudioTms": true }'
+        $s = Reload-Settings
+        Check ($s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "F8 both switched on before 217: both stay on"
+        [void](Use-DataRoot 'upgraded-default' $true)
+        Write-SettingsFile '{ "uiScaleFactor": 1.0, "superSearchInAssistantTab": false }'
+        $s = Reload-Settings
+        Check (-not $s.SuperSearchInAssistantTab -and $s.EverTmPaneStudioTms) "F9 a 216 file as it was saved (SuperSearch false is always written, the Studio TMs only when chosen): SuperSearch stays in its own pane, the Studio TMs come on"
     }
 
     'nolicence-offer' {

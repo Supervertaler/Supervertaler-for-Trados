@@ -17,7 +17,8 @@
 
 ### Changed
 
-- **The setting that shows SuperSearch as a tab of the Supervertaler Assistant has moved.** It is now the tick box **SuperSearch, as a tab** under Settings > General > Supervertaler Assistant pane (the section was headed Panels). Your choice is kept.
+- **SuperSearch is a tab of the Supervertaler Assistant pane in new installations.** The tick box that moves it, **SuperSearch, as a tab**, is now under Settings > General > Supervertaler Assistant pane (the section was headed Panels). An existing installation keeps SuperSearch where it is.
+- **EverTM Matches now also shows matches from the project's Studio TMs, unless you switched this off.** **Also show matches from the project's Studio TMs** under the pane's Options is on by default; if you switched it off, it stays off. EverTM's own matches never wait for the Studio TMs.
 - **Claude Opus 5.6 and Claude Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model lists.** Same prices: $4/$20 and $2/$10 per million tokens. Sonnet 5.6 is the default for a new installation. If you chose a 5.5 model, it stays chosen and keeps working; pick 5.6 from the list to switch. Anthropic keeps what you send to Opus 5.6 for 30 days, unless your organisation has agreed otherwise with Anthropic.
 
 ### Fixed

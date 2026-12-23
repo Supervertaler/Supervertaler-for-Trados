@@ -30,6 +30,7 @@
 
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="StudioTmSizeCheck.cs" />
     <Compile Include="Kit.cs" />
     <Compile Include="RealTm.cs" />
     <Compile Include="XliffLookup.cs" />

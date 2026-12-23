@@ -60,6 +60,21 @@ static class Program
                 try { Directory.Delete(scratch, true); } catch { Console.WriteLine("(scratch left at " + scratch + ")"); }
             }
         }
+        if (args.Length > 0 && args[0] == "studio-tm-size")
+        {
+            // What "Also show matches from the project's Studio TMs" costs at size: studio-tm-size [units per TM] [TMs].
+            var scratch = Path.Combine(Path.GetTempPath(), "sv-tmsize-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                return StudioTmSizeCheck.Run(scratch, args.Length > 1 ? int.Parse(args[1]) : 100000, args.Length > 2 ? int.Parse(args[2]) : 3);
+            }
+            finally
+            {
+                GC.Collect(); GC.WaitForPendingFinalizers();
+                try { Directory.Delete(scratch, true); } catch { Console.WriteLine("(scratch left at " + scratch + ")"); }
+            }
+        }
         if (args.Length > 1 && args[0] == "pane-picture")
             return PaneChecks.Picture(args[1]);
         if (args.Length > 1 && args[0] == "browser")

@@ -457,9 +457,9 @@ namespace Supervertaler.Trados.Settings
             SpanG(root, ref row, FieldLabelG("Show in the Supervertaler Assistant pane (restart required):"));
             _chkSuperSearchInTab = CheckG(Core.MatchesTab.SuperSearchSettingLabel, 1);
             tips.SetToolTip(_chkSuperSearchInTab,
-                "When on, SuperSearch is hosted as a 4th tab inside the Supervertaler Assistant\n" +
-                "panel instead of its own dockable panel. Requires a Trados restart, and an\n" +
-                "Assistant licence (without one, SuperSearch stays in its own panel).");
+                "When on, SuperSearch is a tab of the Supervertaler Assistant pane instead of a pane\n" +
+                "of its own. Requires a Trados restart, and a licence (without one, SuperSearch stays\n" +
+                "in its own pane).");
             SpanG(root, ref row, _chkSuperSearchInTab);
             _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel, 1);
             tips.SetToolTip(_chkMatchesTab,
