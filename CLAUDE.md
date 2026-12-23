@@ -228,7 +228,7 @@ how it happened – substitute before writing, not after. Treat anything matchin
 
 ## Term add/edit/delete: incremental index updates
 
-The quick-add actions (Alt+Down, Alt+Up) and right-click edit/delete use **incremental in-memory index updates** instead of reloading the entire database:
+The quick-add actions (Ctrl+Shift+Down, Ctrl+Shift+Up; Alt+Down, Alt+Up until 217, see `Core/QuickAddKeys.cs`) and right-click edit/delete use **incremental in-memory index updates** instead of reloading the entire database:
 
 - **`TermMatcher.AddEntry(TermEntry)`** – inserts one entry into `_termIndex` under both the lowercase key and stripped-punctuation variant. O(1).
 - **`TermMatcher.RemoveEntry(long termId)`** – removes entries by ID from all keys.

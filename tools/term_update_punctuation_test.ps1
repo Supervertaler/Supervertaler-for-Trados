@@ -120,7 +120,7 @@ try {
 
     # 8. The add paths, so add and update stay alike where they should.
     #    MCP add_term (InsertTermBatchDetailed) keeps the stop since 90cbf34:
-    #    the caller names the term. The in-Studio quick-add (Alt+Down / Alt+Up,
+    #    the caller names the term. The in-Studio quick-add (Ctrl+Shift+Down / Ctrl+Shift+Up,
     #    InsertTermBatch) captures from a selection and strips a sentence stop.
     $infoT = $plugin.GetType("Supervertaler.Core.Models.TermbaseInfo")
     if (-not $infoT) { $infoT = [Type]::GetType("Supervertaler.Core.Models.TermbaseInfo, Supervertaler.Core") }

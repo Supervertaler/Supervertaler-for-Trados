@@ -215,8 +215,8 @@ namespace Supervertaler.Trados.Controls
             // Shortcuts table
             var shortcuts = new[]
             {
-                ("Alt+Down",      "Quick-add term to write termbases"),
-                ("Alt+Up",        "Quick-add term to project termbase"),
+                ("Ctrl+Shift+Down", "Quick-add term to write termbases"),
+                ("Ctrl+Shift+Up", "Quick-add term to project termbase"),
                 ("Ctrl+Alt+T",    "Add term (dialog)"),
                 ("Ctrl+Alt+A",    "Add term with abbreviation (AI)"),
                 ("Ctrl+Alt+N",    "Quick-add non-translatable"),

@@ -13,7 +13,7 @@ namespace Supervertaler.Trados.VoiceControl
     /// Internal actions call plugin code directly (TermLens insertion, popup,
     /// picker, navigation). Keystroke actions synthesise the chord via
     /// SendKeys – Studio dispatches its own shortcuts AND this plugin's
-    /// registered shortcuts identically, so "alt+up" triggers our quick-add
+    /// registered shortcuts identically, so "alt+s" triggers our SuperSearch
     /// action just like pressing it.
     ///
     /// Safety: keystrokes only fire when Trados Studio is the foreground
@@ -63,6 +63,10 @@ namespace Supervertaler.Trados.VoiceControl
             _internalHandlers["navigate_next"] = () => TermLensEditorViewPart.VoiceNavigateSegment(true);
             _internalHandlers["navigate_previous"] = () => TermLensEditorViewPart.VoiceNavigateSegment(false);
             _internalHandlers["stop_listening"] = () => VoiceControlManager.Instance.Stop();
+            // 217: quick-add runs the action itself, so it works whatever keys the user has it on
+            // (it used to press Alt+Down / Alt+Up).
+            _internalHandlers["quick_add_term"] = () => TermLensEditorViewPart.VoiceRunAction<QuickAddTermAction>();
+            _internalHandlers["quick_add_project_term"] = () => TermLensEditorViewPart.VoiceRunAction<QuickAddProjectTermAction>();
 
             // #125, step 2 of the voice-selection work: recognition only. Reports
             // what Vosk heard after the prefix and what the segment actually

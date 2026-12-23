@@ -26,7 +26,7 @@ namespace Supervertaler.Trados
     /// <see cref="AbbreviationTermExtractor"/> for why: the abbreviation is the
     /// anchor that says which span matters, and without one the model is merely
     /// guessing which concept the translator cared about – while
-    /// <see cref="AddTermAction"/> (Ctrl+Alt+T) and QuickAddTermAction (Alt+Down)
+    /// <see cref="AddTermAction"/> (Ctrl+Alt+T) and QuickAddTermAction (Ctrl+Shift+Down)
     /// already use the translator's own selection exactly.
     ///
     /// The dialog still opens and the translator still saves it. Nothing is

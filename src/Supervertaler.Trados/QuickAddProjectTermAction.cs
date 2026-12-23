@@ -15,7 +15,7 @@ namespace Supervertaler.Trados
 {
     /// <summary>
     /// Keyboard-only action: "Quick-add Term to Project Termbase".
-    /// Responds to Alt+Up. Extracts selected source/target text and inserts
+    /// Responds to Ctrl+Shift+Up. Extracts selected source/target text and inserts
     /// the term directly into the project termbase, bypassing the Term Entry Editor.
     /// </summary>
     [Action("TermLens_QuickAddProjectTerm", typeof(EditorController),
@@ -25,7 +25,7 @@ namespace Supervertaler.Trados
     [ActionLayout(
         typeof(TranslationStudioDefaultContextMenus.EditorDocumentContextMenuLocation), 8,
         DisplayType.Default, "", false)]
-    [Shortcut(Keys.Alt | Keys.Up)]
+    [Shortcut(Keys.Control | Keys.Shift | Keys.Up)]   // was Alt+Up until 217; see Core/QuickAddKeys.cs
     public class QuickAddProjectTermAction : AbstractAction
     {
         protected override void Execute()

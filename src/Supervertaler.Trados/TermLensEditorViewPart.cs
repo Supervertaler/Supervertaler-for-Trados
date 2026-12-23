@@ -68,7 +68,7 @@ namespace Supervertaler.Trados
         ///
         /// <para>Note this instance carries the active project's overlay (see
         /// ApplyProjectOverlay): settings.json is deliberately used as the channel
-        /// that lets disk-reading actions such as Alt+Down see the CURRENT
+        /// that lets disk-reading actions such as quick-add (Ctrl+Shift+Down) see the CURRENT
         /// project's Write termbases. Sharing the instance makes that visible in
         /// memory too, rather than only after a save/reload round trip.</para>
         /// </summary>
@@ -290,6 +290,10 @@ namespace Supervertaler.Trados
 
             // 217: offers the Matches tab, once, to a user who does not have it on.
             Core.MatchesTab.OfferOnce(ctrl);
+
+            // 217: quick-add moved to Ctrl+Shift+Down/Up, which two Studio defaults hold. Once, to whoever is
+            // blocked by them or still on Alt+Down/Up, offers to fix it with one click.
+            Core.QuickAddKeys.OfferOnce(ctrl);
 
             // Settings load themselves on first touch via SettingsService.
             // Touched here so they are ready even when unlicensed, which is what
@@ -1399,7 +1403,7 @@ namespace Supervertaler.Trados
                     // disk-based readers (QuickAddTermAction, AddTermAction)
                     // see the new project's WriteTermbaseIds / ProjectTermbaseId
                     // instead of the previous project's stale values. Pre-fix,
-                    // pressing Alt+Down on a freshly-opened project would write
+                    // pressing quick-add on a freshly-opened project would write
                     // to the previous project's Write termbase.
                     SettingsService.Save();
 
@@ -4378,6 +4382,21 @@ namespace Supervertaler.Trados
         /// active pair's neighbour (same pattern as the AI assistant's
         /// active-segment matching), then navigates via SetActiveSegmentPair.
         /// </summary>
+        /// <summary>
+        /// Voice: runs one of the plugin's own Studio actions, as its shortcut would, on the UI
+        /// thread. For actions whose keys the user may have changed (217: quick-add).
+        /// </summary>
+        public static void VoiceRunAction<TAction>() where TAction : AbstractAction
+        {
+            var instance = _currentInstance;
+            if (instance == null) return;
+            instance.SafeInvoke(() =>
+            {
+                try { SdlTradosStudio.Application.ExecuteAction<TAction>(); }
+                catch (Exception ex) { try { DiagnosticLog.WriteAlways("Voice", typeof(TAction).Name + " failed: " + ex.Message); } catch { } }
+            });
+        }
+
         public static void VoiceNavigateSegment(bool forward)
         {
             var instance = _currentInstance;

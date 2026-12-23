@@ -169,7 +169,7 @@ namespace Supervertaler.Trados
                         // Incremental index update when the dialog hands back the
                         // saved entry – avoids the multi-second full reload
                         // (settings + entire DB + MultiTerm re-read) that made
-                        // Ctrl+Alt+T feel much slower than the Alt+Up quick-add.
+                        // Ctrl+Alt+T feel much slower than the Ctrl+Shift+Up quick-add.
                         if (dlg.SavedEntry != null)
                             TermLensEditorViewPart.NotifyTermInserted(
                                 new List<TermEntry> { dlg.SavedEntry });

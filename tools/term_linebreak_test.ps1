@@ -177,7 +177,7 @@ try {
     $qtbs = Termbases $q.Db
     $segment = "ZELFRIJDEND VOERTUIG, SYSTEEM EN WERKWIJZE VOOR HET BESTUREN`nVAN EEN ZELFRIJDEND VOERTUIG"
     $segmentTarget = "SELF-DRIVING VEHICLE, SYSTEM AND METHOD FOR CONTROLLING`nA SELF-DRIVING VEHICLE"
-    # What the Alt+Down / Alt+Up actions now do with the selection, in order.
+    # What the quick-add actions (Ctrl+Shift+Down / Ctrl+Shift+Up) now do with the selection, in order.
     $selSource = Sanitize $segment.Trim()
     $selTarget = Sanitize $segmentTarget.Trim()
     Check ($selSource -eq $title -and $selTarget -eq $titleTarget) "quick-add: whole-segment selection cleaned to one line" (Show $selSource)

@@ -227,8 +227,8 @@ namespace Supervertaler.Trados.VoiceControl
 
                 new VoiceCommand { Phrase = "term picker", Aliases = new List<string> { "pick term" }, ActionType = "internal", Action = "term_picker", Description = "Open the TermPicker dialog", Category = "termlens" },
                 new VoiceCommand { Phrase = "term popup", Aliases = new List<string> { "show terms" }, ActionType = "internal", Action = "termlens_popup", Description = "Open the floating TermLens popup", Category = "termlens" },
-                new VoiceCommand { Phrase = "add term", Aliases = new List<string> { "new term" }, ActionType = "keystroke", Action = "alt+down", Description = "Quick-add selection to the write termbases (Alt+Down)", Category = "termlens" },
-                new VoiceCommand { Phrase = "add project term", Aliases = new List<string> { "project term" }, ActionType = "keystroke", Action = "alt+up", Description = "Quick-add selection to the project termbase (Alt+Up)", Category = "termlens" },
+                new VoiceCommand { Phrase = "add term", Aliases = new List<string> { "new term" }, ActionType = "internal", Action = "quick_add_term", Description = "Quick-add selection to the write termbases (Ctrl+Shift+Down)", Category = "termlens" },
+                new VoiceCommand { Phrase = "add project term", Aliases = new List<string> { "project term" }, ActionType = "internal", Action = "quick_add_project_term", Description = "Quick-add selection to the project termbase (Ctrl+Shift+Up)", Category = "termlens" },
 
                 // AI / search
                 new VoiceCommand { Phrase = "translate", Aliases = new List<string> { "translate segment" }, ActionType = "keystroke", Action = "alt+t", Description = "AI-translate the active segment", Category = "translation" },
@@ -277,6 +277,11 @@ namespace Supervertaler.Trados.VoiceControl
                             if (c.Aliases == null) c.Aliases = new List<string>();
                         }
 
+                        // 217: the quick-add keys moved, so a saved "add term" that still presses
+                        // Alt+Down would now press Studio's Focus Next Row instead.
+                        if (MigrateQuickAddKeystrokes(data.Commands) && data.DefaultsVersion >= CurrentDefaultsVersion)
+                            Save(data.Commands);
+
                         // File saved under an older defaults generation: add the
                         // defaults shipped since. Persist so the merge runs once
                         // per generation.
@@ -318,6 +323,30 @@ namespace Supervertaler.Trados.VoiceControl
                 .Where(d => savedVersion == 0 || d.AddedIn > savedVersion)
                 .Where(d => !d.AllForms().Any(taken.Contains))
                 .ToList();
+        }
+
+        /// <summary>
+        /// 217: turns a saved keystroke command that presses Alt+Down or Alt+Up (the quick-add
+        /// keys until 217, and what "add term" / "add project term" sent) into the internal
+        /// action that runs quick-add directly, whatever keys it is on. Pressing the old keys
+        /// would now reach Studio's Focus Next/Previous Row. True if anything changed.
+        /// </summary>
+        internal static bool MigrateQuickAddKeystrokes(List<VoiceCommand> commands)
+        {
+            bool changed = false;
+            foreach (var c in commands ?? new List<VoiceCommand>())
+            {
+                if (c == null || !string.Equals(c.ActionType, "keystroke", StringComparison.OrdinalIgnoreCase)) continue;
+                var key = (c.Action ?? "").Replace(" ", "").ToLowerInvariant();
+                string to = key == "alt+down" ? "quick_add_term" : key == "alt+up" ? "quick_add_project_term" : null;
+                if (to == null) continue;
+                c.ActionType = "internal";
+                c.Action = to;
+                if (c.Description != null)
+                    c.Description = c.Description.Replace("(Alt+Down)", "(Ctrl+Shift+Down)").Replace("(Alt+Up)", "(Ctrl+Shift+Up)");
+                changed = true;
+            }
+            return changed;
         }
 
         public static void Save(List<VoiceCommand> commands)

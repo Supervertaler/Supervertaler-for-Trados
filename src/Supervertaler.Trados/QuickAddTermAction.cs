@@ -16,7 +16,7 @@ namespace Supervertaler.Trados
 {
     /// <summary>
     /// Editor context menu action: "Quick-add term to write termbases".
-    /// Appears in the right-click context menu and responds to Ctrl+Alt+Shift+T.
+    /// Appears in the right-click context menu and responds to Ctrl+Shift+Down.
     /// Extracts selected source/target text and inserts the term directly,
     /// bypassing the Term Entry Editor for faster workflow.
     /// </summary>
@@ -27,7 +27,7 @@ namespace Supervertaler.Trados
     [ActionLayout(
         typeof(TranslationStudioDefaultContextMenus.EditorDocumentContextMenuLocation), 8,
         DisplayType.Default, "", false)]
-    [Shortcut(Keys.Alt | Keys.Down)]
+    [Shortcut(Keys.Control | Keys.Shift | Keys.Down)]   // was Alt+Down until 217; see Core/QuickAddKeys.cs
     public class QuickAddTermAction : AbstractAction
     {
         protected override void Execute()
@@ -142,7 +142,7 @@ namespace Supervertaler.Trados
                 }
 
                 // Get write termbase metadata for all configured write targets,
-                // excluding the project termbase – Alt+Up handles that exclusively.
+                // excluding the project termbase – Ctrl+Shift+Up handles that exclusively.
                 var writeTermbases = new List<TermbaseInfo>();
                 using (var reader = new TermbaseReader(settings.TermbasePath))
                 {

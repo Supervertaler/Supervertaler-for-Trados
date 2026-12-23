@@ -5007,7 +5007,7 @@ namespace Supervertaler.Trados
         /// <summary>
         /// Bridge delegate for POST /v1/add-term (MCP add_term). Inserts a term
         /// into the user's configured Write termbases via the same InsertTermBatch
-        /// path as the Alt+Down quick-add, then refreshes the TermLens index.
+        /// path as the Ctrl+Shift+Down quick-add, then refreshes the TermLens index.
         /// Marshals to the UI thread.
         /// </summary>
         private BridgeAddTermResponse BridgeAddTerm(BridgeAddTermRequest req)

@@ -19,7 +19,7 @@ namespace Supervertaler.Trados.Core
     /// NOT extract ordinary term pairs. An abbreviation is a strong objective
     /// anchor – someone bothered to abbreviate the term, which says
     /// unambiguously which span matters. Without one, "the most useful term" is
-    /// guesswork, and the translator already has Alt+Down and Ctrl+Alt+T, both of
+    /// guesswork, and the translator already has Ctrl+Shift+Down and Ctrl+Alt+T, both of
     /// which use their own selection exactly; guessing could only diverge from
     /// what they picked. When no abbreviation is found the caller falls back to
     /// those rather than offering a term nobody asked for.
