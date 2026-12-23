@@ -516,6 +516,9 @@ internal static class Check
         Scenario("none");
         r = Find(new { query = "tmx" });
         Ok(IsOk(r) && r.GetProperty("total").GetInt64() == 0 && Paths(r).Count == 0, "2.22 no matches: an empty list and a total of 0, not an error");
+        var note = r.GetProperty("note").GetString() ?? "";
+        Ok(note.Contains("were searched: " + _jobs + ".") && note.Contains("may still exist elsewhere"),
+            "2.44 no matches: the note names the folder searched and does not say the file does not exist");
         Scenario("countjunk");
         r = Find(new { query = "tmx", limit = 2 });
         Ok(Reason(r) == "bad_output" && !r.TryGetProperty("results", out _), "2.23 a count that is not a number: an error, the page is not returned either");
@@ -611,6 +614,12 @@ internal static class Check
         Ok(r.GetProperty("total").GetInt64() == 8 && Paths(r).Count == 5 && names.SequenceEqual(names.OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
            && Paths(r).Any(p => p.StartsWith(third)) && Paths(r).Any(p => p.StartsWith(_jobs)),
             "2.40 their results are put in one order, the first 5 kept, the totals added (8)");
+        Scenario("none");
+        note = Find(new { query = "tmx" }).GetProperty("note").GetString() ?? "";
+        Ok(note.Contains(_jobs) && note.Contains(third), "2.45 no matches in two allowed folders: the note names both");
+        Scenario("none");
+        note = Find(new { query = "tmx", folder = third }).GetProperty("note").GetString() ?? "";
+        Ok(note.Contains(third) && !note.Contains(_jobs), "2.46 no matches with 'folder' given: the note names only that folder");
         Scenario("gen:4");
         r = Find(new { query = "tmx", limit = 5, sort = "modified" });
         var dates = r.GetProperty("results").EnumerateArray().Select(x => x.GetProperty("modifiedUtc").GetString()!).ToList();

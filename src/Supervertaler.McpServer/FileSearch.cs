@@ -275,9 +275,16 @@ public static class FileSearch
             }),
             note = total > hits.Count
                 ? $"{hits.Count} of {total} matches shown. Narrow the query, or name a folder, to see the rest."
-                : null,
+                : total == 0 ? NothingFound(roots) : null,
         }, WriteOptions);
     }
+
+    /// <summary>An empty answer says where it looked, so that "not found" is not
+    /// passed on as "does not exist".</summary>
+    private static string NothingFound(IReadOnlyList<string> roots) =>
+        "No matches. Only these folders, and what is under them, were searched: "
+        + string.Join("; ", roots) + ". The file or folder may still exist elsewhere on this computer: "
+        + "tell the user which folders were searched, not that it does not exist.";
 
     private static string? Failure(EsRun run)
     {
