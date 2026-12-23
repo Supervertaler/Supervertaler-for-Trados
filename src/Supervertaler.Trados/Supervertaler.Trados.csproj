@@ -169,6 +169,8 @@
       <Private>false</Private>
     </Reference>
     <Reference Include="System.Net.Http" />
+    <!-- JavaScriptSerializer: the strict JSON check in AntigravityMcpSetup. Framework assembly, nothing shipped. -->
+    <Reference Include="System.Web.Extensions" />
     <Reference Include="System.IO.Compression" />
     <!-- ZipFile extraction for the voice-runtime installer (VoiceControl) -->
     <Reference Include="System.IO.Compression.FileSystem" />

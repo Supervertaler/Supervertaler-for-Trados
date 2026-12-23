@@ -147,30 +147,12 @@ namespace Supervertaler.Trados.Core
 
             try
             {
-                var hadServer = File.Exists(ServerExePath);
-                var outdated = hadServer && IsServerOutdated();
-
-                // Until 20.185 this only ever downloaded when the file was ABSENT,
-                // so anyone set up once kept that exe for ever — including past a
-                // bump in the exe's own protocol level, which the plugin could
-                // detect (ExeOutdated) but not act on.
-                if (!hadServer || outdated)
+                var server = await EnsureServerAsync(Say).ConfigureAwait(false);
+                result.Downloaded = server.Downloaded;
+                result.Updated = server.Updated;
+                if (server.Error != null)
                 {
-                    Say(hadServer ? "Updating the MCP server…" : "Downloading the MCP server…");
-                    var error = await DownloadServerAsync().ConfigureAwait(false);
-                    if (error != null)
-                    {
-                        result.Message = error;
-                        return result;
-                    }
-                    result.Downloaded = true;
-                    result.Updated = hadServer;
-                }
-
-                if (!File.Exists(ServerExePath))
-                {
-                    result.Message = "The server could not be downloaded. Check your internet "
-                                   + "connection, or install it by hand – see the documentation.";
+                    result.Message = server.Error;
                     return result;
                 }
 
@@ -195,6 +177,60 @@ namespace Supervertaler.Trados.Core
                         ? "\r\n\r\nYour original config was backed up to:\r\n" + result.BackupPath
                         : "");
                 return result;
+            }
+        }
+
+        /// <summary>What <see cref="EnsureServerAsync"/> did.</summary>
+        internal class ServerOutcome
+        {
+            /// <summary>Null when the server is on disk; otherwise what stopped it, for the user.</summary>
+            public string Error;
+            public bool Downloaded;
+            /// <summary>True when an existing server was replaced rather than first installed.</summary>
+            public bool Updated;
+        }
+
+        /// <summary>
+        /// Makes sure the server exe is in the data folder and not older than
+        /// this plugin. Shared by every setup that registers that exe (ChatGPT,
+        /// Antigravity): one copy on disk, one way of replacing it. Failures
+        /// come back on <see cref="ServerOutcome.Error"/>.
+        /// </summary>
+        internal static async Task<ServerOutcome> EnsureServerAsync(Action<string> say)
+        {
+            var outcome = new ServerOutcome();
+            try
+            {
+                var hadServer = File.Exists(ServerExePath);
+                var outdated = hadServer && IsServerOutdated();
+
+                // Until 20.185 this only ever downloaded when the file was ABSENT,
+                // so anyone set up once kept that exe for ever — including past a
+                // bump in the exe's own protocol level, which the plugin could
+                // detect (ExeOutdated) but not act on.
+                if (!hadServer || outdated)
+                {
+                    try { say?.Invoke(hadServer ? "Updating the MCP server…" : "Downloading the MCP server…"); } catch { }
+                    var error = await DownloadServerAsync().ConfigureAwait(false);
+                    if (error != null)
+                    {
+                        outcome.Error = error;
+                        return outcome;
+                    }
+                    outcome.Downloaded = true;
+                    outcome.Updated = hadServer;
+                }
+
+                if (!File.Exists(ServerExePath))
+                    outcome.Error = "The server could not be downloaded. Check your internet "
+                                  + "connection, or install it by hand – see the documentation.";
+                return outcome;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Log(LogCategory, $"Server check failed: {ex}");
+                outcome.Error = "The MCP server could not be downloaded: " + ex.Message;
+                return outcome;
             }
         }
 
@@ -291,9 +327,9 @@ namespace Supervertaler.Trados.Core
             {
                 DiagnosticLog.Log(LogCategory, $"Server replace failed: {ex}");
                 try { if (File.Exists(staged)) File.Delete(staged); } catch { }
-                return "The MCP server file is locked and could not be replaced. Quit ChatGPT from "
-                     + "the notification area (closing the window is not enough), then press this "
-                     + "button again. Your existing server keeps working in the meantime.";
+                return "The MCP server file is locked and could not be replaced. Quit the AI app that "
+                     + "is using it (ChatGPT: from the notification area, closing the window is not "
+                     + "enough), then press this button again. Your existing server keeps working in the meantime.";
             }
         }
 
