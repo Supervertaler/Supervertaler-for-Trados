@@ -9,15 +9,30 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [Held – for the release after 216] – not in 18.20.216 / 19.20.216
-
-> **Held.** What is under this heading is finished but is NOT part of 216. When the release after 216 is opened, move it under that release's heading and delete this one.
+## [18.20.217 / 19.20.217] – Unreleased
 
 ### Added
 
+- ★ **TermLens, EverTM Matches and the segment’s comments now share one Matches tab in the Supervertaler Assistant pane.** It is on in new installations, and Trados Studio offers it once to existing users. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. To go back, untick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart.
 - **An AI app connected through the MCP server can find your files and folders by name.** Tick **Allow file search** under Settings > AI Settings > External AI assistants (MCP) and list the folders it may search; it is off until you do. It needs the program Everything (voidtools) with its command line tool `es.exe`. File and folder names in those folders are sent to the AI provider you use; what is in the files is not, and nothing can be opened, changed or deleted.
 
-## [18.20.216 / 19.20.216] – Unreleased
+### Changed
+
+- **SuperSearch is a tab of the Supervertaler Assistant pane in new installations.** The tick box that moves it, **SuperSearch, as a tab**, is now under Settings > General > Supervertaler Assistant pane (the section was headed Panels). An existing installation keeps SuperSearch where it is.
+- **EverTM Matches now also shows matches from the project's Studio TMs, unless you switched this off.** **Also show matches from the project's Studio TMs** under the pane's Options is on by default; if you switched it off, it stays off. EverTM's own matches never wait for the Studio TMs.
+- **Connect AI assistant now sets Google Antigravity up in one click.** **Set up Antigravity** (Settings > AI Settings > Connect AI assistant…) downloads the MCP server, registers it in Antigravity's configuration and installs the skill; it used to install the skill only, leaving Antigravity without Supervertaler tools. Other servers in that file are kept and the file is backed up first. Restart Antigravity afterwards.
+- **Claude Opus 5.6 and Claude Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model lists.** Same prices: $4/$20 and $2/$10 per million tokens. Sonnet 5.6 is the default for a new installation. If you chose a 5.5 model, it stays chosen and keeps working; pick 5.6 from the list to switch. Anthropic keeps what you send to Opus 5.6 for 30 days, unless your organisation has agreed otherwise with Anthropic.
+
+### Fixed
+
+- **A term saved from a segment with a soft return now shows in TermLens.** Adding a two-line segment with Alt+Down or Alt+Up stored the line break in the term, so TermLens never showed it, and adding it again said it already existed. Line breaks, tabs and double spaces in a term are now stored as one space, and TermLens matches terms across a soft return.
+- **TermLens and check_terminology now find a term across a tab or line-break tag.** A tag between two words, such as a tab in a Word file or a soft return in other file types, joined the words, so a term spanning it was never found. The tag now counts as a space; bold or other formatting tags inside a term still do not split it.
+- **The Assistant's chat works again with GPT-6.2 Sol and GPT-6.3 Astra.** With an OpenAI key, every chat message to these models failed with "OpenAI did not accept the request", because OpenAI takes requests with look-up tools from them at a different address. Translation, proofreading and the other AI providers were not affected.
+- **SuperSearch's results are no longer cut off on screens with a high display scaling.** At 250%, for example, the rows, headings, status line and preview kept their height for a 100% screen while the text grew. They now follow the screen's scaling, in SuperSearch's own pane, on its tab in the Supervertaler Assistant, and in the windows for choosing files, TMs, termbases and web resources.
+- **SuperSearch's yellow highlight now covers the whole word it found.** It sat slightly too far left, so the word's last letter could fall outside it, most visibly on screens with a high display scaling.
+- **SuperSearch shows the first result's full text straight after a search.** The first row was selected, but the preview below the list stayed empty until you clicked a row.
+
+## [18.20.216 / 19.20.216] – 2026-12-18
 
 ### Added
 
@@ -25,12 +40,17 @@
 
 ### Changed
 
+- **Each section of the Settings dialogue has its own Help link.** A blue **? Help** at the right-hand end of a section heading, such as Privacy, Team folder or Diagnostics, opens the online documentation at the part that explains that section. The link beside **Studio customers…** has moved up to its heading, and three long notes on the General tab are shorter, with the detail in Help.
 - **A memory bank's name can start or end with an underscore.** **+ New memory bank…** and **Rename** in the Library tab used to remove an underscore at the start or end of the name you typed, so a bank such as `_draft-acme`, which sorts to the end of the list, had to be made in File Explorer. The underscore is now kept. `_shared` stays reserved for the shared bank.
+- **When an AI provider refuses a request, you now get a plain sentence instead of its raw error text.** Before: `Claude API error 400: {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low…"}}`. Now: “Anthropic refused the request because your account has no credit left. Add credit on the Billing page of the Claude Console (platform.claude.com/spending/billing), then try again.” A short Details line below it keeps the error number and request id for support. This applies to every provider, in the chat, Batch Operations, AutoPrompt, QuickLauncher and the Settings test button.
 
 ### Fixed
 
+- **The title bar's ? and F1 open the right Help page on every Settings tab.** On the GroupShare, Library, Licence and Backup tabs they opened the page of the tab beside it (Backup opened General settings). Each tab now opens its own page.
 - **The notice about the withdrawn free Qwen model gives the paid model's real price range.** The paid Qwen 3.8 on OpenRouter costs between $0.04 and $0.99 per million input tokens, depending on which provider serves the request; the notice said $0.45. Gemini 3.5 Flash-Lite through OpenRouter now shows its cost.
 - **A saved Gemini 3.5 Flash is no longer switched to Gemini 3.6 Flash.** In 215 the switch made it think at Google's default level, which cost more; it now keeps its minimal thinking level. Its cost is shown at Google's current rate.
+- **Settings > Termbases: the list's column headers and term counts are no longer cut off at high display scaling.** At 250% the headers read “Re...”, “W...”, “Pro...” and “Te...”, and a large count “13,...”. The tick-box columns and Terms now take their width from their text at any scaling, which also leaves more room for termbase names. The buttons above the list are level with the filter box.
+- **Settings > General: the Clear button of the team folder and the Move… button of the data folder are no longer cut off.** With the dialogue at its default width, the last button of each row ran past the edge of the tab, so Clear showed as “C”. The folder box now takes the width the buttons leave, at any dialogue size and display scaling.
 
 ## [18.20.215 / 19.20.215] – 2026-12-17
 

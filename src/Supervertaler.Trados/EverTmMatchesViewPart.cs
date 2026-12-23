@@ -104,9 +104,25 @@ namespace Supervertaler.Trados
 
         protected override IUIControl GetContentControl()
         {
-            EnsureControl();
-            return _control;
+            // 217: with the Matches tab in use the control sits in the Supervertaler Assistant, and this pane
+            // (which Studio always lists) shows a note saying so.
+            return MatchesTab.PaneContent("EverTM Matches", () => SharedControl);
         }
+
+        /// <summary>217, the Matches tab: the one EverTM Matches control, for the Supervertaler Assistant to host.</summary>
+        internal static EverTmMatchesControl SharedControl
+        {
+            get { EnsureControl(); return _control; }
+        }
+
+        bool _initialized;
+
+        /// <summary>
+        /// Runs Initialize() if Studio has not (it only does when the pane is first shown). With the Matches tab in
+        /// use this pane may never be shown, and without Initialize nothing would be looked up. Idempotent, like
+        /// TermLens's and the Assistant's. UI thread.
+        /// </summary>
+        public void EnsureInitialized() => Initialize();
 
         static void EnsureControl()
         {
@@ -116,6 +132,8 @@ namespace Supervertaler.Trados
 
         protected override void Initialize()
         {
+            if (_initialized) return;
+            _initialized = true;
             _instance = this;
             EnsureControl();
             _control.InsertRequested += (m, r) => Insert(m, r, fromPane: true);
@@ -126,7 +144,8 @@ namespace Supervertaler.Trados
             _control.UndoRequested += (s, e) => Undo();
             _control.VisibleChanged += (s, e) => { if (_control.Visible && _owed) LookUpActive(); };
             _control.Disposed += (s, e) => Shutdown();
-            TranslationResultsGuard.Watch(this, _control);
+            // Not with the Matches tab in use: this pane then shows only a note, and the Assistant is watched.
+            if (!MatchesTab.Active) TranslationResultsGuard.Watch(this, _control);
 
             _again = new System.Windows.Forms.Timer { Interval = 4000 };
             _again.Tick += (s, e) => { _again.Stop(); LookUpActive(again: true); };

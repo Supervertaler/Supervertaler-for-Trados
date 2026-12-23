@@ -98,7 +98,7 @@ namespace Supervertaler.Trados.Controls
             void AddSpan(Control c) { layout.Controls.Add(c, 0, row); layout.SetColumnSpan(c, 2); row++; }
             void AddField(string label, Control c) { layout.Controls.Add(FieldLabel(label), 0, row); layout.Controls.Add(c, 1, row); row++; }
 
-            AddSpan(Header("GroupShare server", first: true));
+            AddSpan(SettingsHelpLinks.HeadingRow(Header("GroupShare server", first: true), SettingsHelpLinks.GroupShareServer));
             AddSpan(Hint("Enter your GroupShare login once. SuperSearch uses it to search server-based\r\n"
                        + "translation memories. The password is encrypted (Windows DPAPI) and stored\r\n"
                        + "only on this machine. Leave all fields blank to remove the stored login."));

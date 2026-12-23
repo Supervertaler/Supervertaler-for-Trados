@@ -269,6 +269,53 @@ namespace Supervertaler.Trados
             }
         }
 
+        /// <summary>
+        /// 217, with "Show TermLens and EverTM Matches on a Matches tab" on (see
+        /// <see cref="Core.MatchesTab"/>): moves the one TermLens panel and the one
+        /// EverTM Matches control into a first tab of this pane, makes sure both
+        /// are running although their own panes may never be shown, and opens the
+        /// tab used last. With the setting off this does nothing at all.
+        ///
+        /// If the tab cannot be built, both go back to their own panes for this
+        /// session (<see cref="Core.MatchesTab.GiveBack"/>): the Assistant and
+        /// TermLens must both still work.
+        /// </summary>
+        private void HostMatchesTab()
+        {
+            if (!Core.MatchesTab.Active) return;
+
+            Controls.TermLensControl termLens = null;
+            try
+            {
+                termLens = TermLensEditorViewPart.SharedControl;
+                var tab = Core.MatchesTab.Build(TermLensEditorViewPart.SharedPanel, termLens,
+                    EverTmMatchesViewPart.SharedControl);
+                _control.Value.EnsureMatchesTab(tab);
+            }
+            catch (Exception ex)
+            {
+                try { _control.Value.RemoveMatchesTab(); } catch { }
+                Core.MatchesTab.GiveBack(termLens, ex.GetType().Name + ": " + ex.Message);
+                return;
+            }
+
+            // Studio runs a pane's Initialize only when the pane is first shown,
+            // and these two now show nothing but a note. TermLens is already
+            // forced at start-up (AppInitializer.ForceTermLensPane); EverTM
+            // Matches never was, because nothing but its own pane needed it.
+            try { Core.StudioEditor.Pane<TermLensEditorViewPart>()?.EnsureInitialized(); }
+            catch (Exception ex) { Core.DiagnosticLog.WriteAlways("Matches", "TermLens could not be started for the Matches tab: " + ex.Message); }
+            try { Core.StudioEditor.Pane<EverTmMatchesViewPart>()?.EnsureInitialized(); }
+            catch (Exception ex) { Core.DiagnosticLog.WriteAlways("Matches", "EverTM Matches could not be started for the Matches tab: " + ex.Message); }
+
+            // "Keep Translation Results behind Supervertaler's panes": this pane
+            // stands in for the two it took in, while its Matches tab shows.
+            Core.TranslationResultsGuard.Watch(this, _control.Value, () => _control.Value.MatchesTabSelected);
+
+            _control.Value.RememberTab(_settings.AssistantLastTab,
+                name => SettingsService.Update(s => s.AssistantLastTab = name));
+        }
+
         private void InitializeFullIfNeeded()
         {
             if (_fullyInitialized) return;
@@ -412,6 +459,9 @@ namespace Supervertaler.Trados
             {
                 _control.Value.EnsureSuperSearchTab(SuperSearchController.Shared.Control);
             }
+
+            // 217: optionally TermLens and EverTM Matches on a first tab, Matches.
+            HostMatchesTab();
 
             // Wire prompt logging
             LlmClient.PromptCompleted += OnPromptCompleted;
@@ -1121,14 +1171,24 @@ namespace Supervertaler.Trados
                     SafeInvoke(() =>
                     {
                         _control.Value.SetThinking(false);
+                        // A provider's refusal arrives in plain words with its own
+                        // details line (core ProviderErrorMessage): shown as it is.
+                        var refusal = ex as LlmApiException;
+                        if (refusal != null)
+                        {
+                            // AutoPrompt refused for its size: its own sentence,
+                            // which says what to do about a document.
+                            AddErrorMessage(
+                                capturedFeature == PromptLogFeature.PromptGeneration
+                                    && Core.AutoPromptSizeCheck.IsSizeRefusal(ex)
+                                    && refusal.Error != null
+                                ? Core.AutoPromptSizeCheck.SizeRefusalLead + "\n\nDetails: " + refusal.Error.Details
+                                : ex.Message);
+                            return;
+                        }
                         var inner = ex.InnerException?.Message;
                         var detail = inner != null ? $"\n\nInner: {inner}" : "";
-                        // AutoPrompt refused for its size: say so in plain words
-                        // first, then what the provider said.
-                        var lead = capturedFeature == PromptLogFeature.PromptGeneration
-                                && Core.AutoPromptSizeCheck.IsSizeRefusal(ex.Message)
-                            ? Core.AutoPromptSizeCheck.SizeRefusalLead + "\n\n" : "";
-                        AddErrorMessage($"{lead}Error: {ex.Message}{detail}");
+                        AddErrorMessage($"Error: {ex.Message}{detail}");
                     });
                 }
             });
@@ -2882,6 +2942,10 @@ namespace Supervertaler.Trados
             // needs the characters exactly as the document holds them.
             public string SourceRaw;
             public string TargetRaw;
+            // For check_terminology: a standalone tag (tab, line break) is a space
+            // here, where Source/Target drop it and glue the words either side.
+            public string SourceTerms;
+            public string TargetTerms;
             public string Status;
             public int SourceTagCount;
             public int TargetTagCount;
@@ -2968,6 +3032,8 @@ namespace Supervertaler.Trados
                         Target = target,
                         SourceRaw = sourceRaw,
                         TargetRaw = targetRaw,
+                        SourceTerms = Core.SegmentTagHandler.TermTextFromSerialized(sourceSer.SerializedText ?? ""),
+                        TargetTerms = targetSer != null ? Core.SegmentTagHandler.TermTextFromSerialized(targetSer.SerializedText ?? "") : "",
                         Status = (pair.Properties?.ConfirmationLevel
                             ?? Sdl.Core.Globalization.ConfirmationLevel.Unspecified).ToString(),
                         SourceTagCount = sourceSer.TagMap?.Count ?? 0,
@@ -3863,7 +3929,7 @@ namespace Supervertaler.Trados
                     {
                         if (e == null || !e.IsMultiTerm || string.IsNullOrWhiteSpace(e.SourceTerm))
                             continue;
-                        var key = e.SourceTerm.Trim();
+                        var key = TermMatcher.IndexKey(e.SourceTerm);
                         List<TermEntry> list;
                         if (!index.TryGetValue(key, out list))
                         {
@@ -3952,7 +4018,7 @@ namespace Supervertaler.Trados
                 {
                     // Word n-grams (1..5) of the source, looked up in the term index.
                     var words = System.Text.RegularExpressions.Regex
-                        .Split(s.Source, @"[^\p{L}\p{Nd}\-']+")
+                        .Split(s.SourceTerms ?? s.Source, @"[^\p{L}\p{Nd}\-']+")
                         .Where(w => w.Length > 0).ToArray();
                     var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -4021,8 +4087,9 @@ namespace Supervertaler.Trados
                             // Matched separately: TermFoundInTarget is a substring
                             // test, and as a substring "PE" is inside "permanent".
                             var targetAbbrs = entry.GetTargetAbbreviationVariants();
-                            bool found = expected.Any(x => TermFoundInTarget(s.Target, x))
-                                         || targetAbbrs.Any(a => AbbreviationFoundInTarget(s.Target, a));
+                            var targetTerms = s.TargetTerms ?? s.Target;
+                            bool found = expected.Any(x => TermFoundInTarget(targetTerms, x))
+                                         || targetAbbrs.Any(a => AbbreviationFoundInTarget(targetTerms, a));
                             // Reported as acceptable renderings alongside the term.
                             if (targetAbbrs.Length > 0) expected.AddRange(targetAbbrs);
                             if (!found)

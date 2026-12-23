@@ -137,6 +137,13 @@ namespace Supervertaler.Trados
                     fromSource ? fullSource : fullTarget, "TermLens \u2013 Non-Translatable");
                 if (sourceText == null) return;
 
+                // A selection across a soft return carries the line break; stored
+                // as it was, the term never matched its own segment and a second
+                // add said it was already there. Cleaned here, before the merge
+                // check and the index entry are built from it, the same way the
+                // database write cleans it.
+                sourceText = TermbaseReader.SanitizeTermWhitespace(sourceText) ?? "";
+
                 if (string.IsNullOrWhiteSpace(sourceText))
                 {
                     MessageBox.Show(

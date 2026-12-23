@@ -1400,6 +1400,65 @@ namespace Supervertaler.Trados.Core
             return TagPlaceholderPattern.Replace(text, "");
         }
 
+        private static readonly Regex StandalonePlaceholderPattern =
+            new Regex(@"<\s*t\s*\d+\s*/\s*>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        /// <summary>
+        /// Serialised text as terms are matched in it: a standalone tag
+        /// (<c>&lt;tN/&gt;</c>: a tab, a line-break placeholder, a field) stands
+        /// between two words and becomes a space; a paired tag is formatting and
+        /// goes, its text kept. <see cref="StripTagPlaceholders"/> removes both, so
+        /// "steering&lt;t1/&gt;arrangement" read "steeringarrangement" and the term
+        /// was never found.
+        /// </summary>
+        public static string TermTextFromSerialized(string serialized)
+        {
+            if (string.IsNullOrEmpty(serialized)) return serialized ?? "";
+            var text = StripTagPlaceholders(StandalonePlaceholderPattern.Replace(serialized, " "));
+            // Collapsed as Source and Target are, so a tag beside a space is one gap.
+            return Regex.Replace(text, @"\s+", " ").Trim();
+        }
+
+        /// <summary>
+        /// A segment's text as TermLens matches terms in it. Text inside paired
+        /// tags is kept as it reads ("&lt;b&gt;steer&lt;/b&gt;ing" is "steering"), a
+        /// standalone tag or locked content with no text is one space, so the
+        /// words either side of a tab or line-break tag stay two words, and text
+        /// deleted by tracked changes is left out.
+        /// </summary>
+        public static string TermText(ISegment segment)
+        {
+            if (segment == null) return "";
+            var sb = new StringBuilder();
+            AppendTermText(segment, sb);
+            return sb.ToString();
+        }
+
+        private static void AppendTermText(IAbstractMarkupDataContainer container, StringBuilder sb)
+        {
+            foreach (var item in container)
+            {
+                if (item is IText textItem)
+                    sb.Append(textItem.Properties?.Text);
+                else if (item is IRevisionMarker revision)
+                {
+                    if (revision.Properties?.RevisionType != RevisionType.Delete)
+                        AppendTermText(revision, sb);
+                }
+                else if (item is ILockedContent locked)
+                {
+                    // Locked text reads as text; locked content with none is a gap.
+                    var before = sb.Length;
+                    if (locked.Content != null) AppendTermText(locked.Content, sb);
+                    if (sb.Length == before) sb.Append(' ');
+                }
+                else if (item is IAbstractMarkupDataContainer nested)
+                    AppendTermText(nested, sb);   // tag pairs, comments: their text is the segment's
+                else if (item is IAbstractTag)
+                    sb.Append(' ');
+            }
+        }
+
         /// <summary>
         /// True when a serialised segment holds inline tags and no text but
         /// whitespace - email links, a field, an image: a segment Studio shows and

@@ -352,7 +352,7 @@ namespace Supervertaler.Trados.Controls
             int row = 0;
 
             // ===== AI Provider =====
-            Span(root, ref row, Header("AI Provider", first: true));
+            Span(root, ref row, SettingsHelpLinks.HeadingRow(Header("AI Provider", first: true), SettingsHelpLinks.AiProvider));
 
             _cmbProvider = FillCombo();
             foreach (var key in LlmModels.AllProviderKeys)
@@ -549,7 +549,7 @@ namespace Supervertaler.Trados.Controls
             Span(root, ref row, sepCustom);
             _customRows.Add(sepCustom);
 
-            var lblCustomHeader = Header("Custom OpenAI-Compatible Endpoint");
+            var lblCustomHeader = SettingsHelpLinks.HeadingRow(Header("Custom OpenAI-Compatible Endpoint"), SettingsHelpLinks.AiCustomEndpoint);
             Span(root, ref row, lblCustomHeader);
             _customRows.Add(lblCustomHeader);
 
@@ -642,7 +642,7 @@ namespace Supervertaler.Trados.Controls
             foreach (var c in _localServerRows) c.Visible = false;
 
             // ===== Machine translation (SuperBench contenders) =====
-            Span(root, ref row, Header("Machine translation (SuperBench)"));
+            Span(root, ref row, SettingsHelpLinks.HeadingRow(Header("Machine translation (SuperBench)"), SettingsHelpLinks.AiMachineTranslation));
             Span(root, ref row, new Label
             {
                 Text = SuperBenchRunner.OfferedEngineNames("and") + " can be SuperBench contenders. "
@@ -699,7 +699,7 @@ namespace Supervertaler.Trados.Controls
 
             // ===== AI context (Batch operations, Chat and QuickLauncher) =====
             _lblAiContextHeader = Header("Context layers (Batch operations, Chat and QuickLauncher)");
-            Span(root, ref row, _lblAiContextHeader);
+            Span(root, ref row, SettingsHelpLinks.HeadingRow(_lblAiContextHeader, SettingsHelpLinks.AiContextBatch));
 
             // "Include full document content in AI context" was one tick box here
             // until 208. It is now two, where they are used: on the Chat tab (Chat
@@ -892,7 +892,7 @@ namespace Supervertaler.Trados.Controls
 
             // ===== AI context (Chat and QuickLauncher only) =====
             _lblChatContextHeader = Header("Context layers (Chat and QuickLauncher)");
-            Span(root, ref row, _lblChatContextHeader);
+            Span(root, ref row, SettingsHelpLinks.HeadingRow(_lblChatContextHeader, SettingsHelpLinks.AiContextChat));
 
             _lblChatContextNote = new Label
             {
@@ -947,8 +947,7 @@ namespace Supervertaler.Trados.Controls
             Pair(root, ref row, _lblSurroundingSegments, _nudSurroundingSegments);
 
             // ===== External AI assistants (MCP) =====
-            var lblMcpHeader = Header("External AI assistants (MCP)");
-            Span(root, ref row, lblMcpHeader);
+            Span(root, ref row, SettingsHelpLinks.HeadingRow(Header("External AI assistants (MCP)"), SettingsHelpLinks.AiMcp));
 
             var lblMcpHint = new Label
             {
@@ -1250,7 +1249,7 @@ namespace Supervertaler.Trados.Controls
                     settings.OpenAiModel = modelId ?? LlmModels.DefaultOpenAiModelId;
                     break;
                 case LlmModels.ProviderClaude:
-                    settings.ClaudeModel = modelId ?? "claude-sonnet-5-5";
+                    settings.ClaudeModel = modelId ?? "claude-sonnet-5-6";
                     break;
                 case LlmModels.ProviderGemini:
                     settings.GeminiModel = modelId ?? LlmModels.DefaultModelId(LlmModels.ProviderGemini);
@@ -1265,7 +1264,7 @@ namespace Supervertaler.Trados.Controls
                     settings.DeepSeekModel = modelId ?? "deepseek-v4-pro";
                     break;
                 case LlmModels.ProviderOpenRouter:
-                    settings.OpenRouterModel = modelId ?? "anthropic/claude-sonnet-5.5";
+                    settings.OpenRouterModel = modelId ?? "anthropic/claude-sonnet-5.6";
                     break;
                 case LlmModels.ProviderOllama:
                     settings.OllamaModel = modelId ?? "translategemma:12b";

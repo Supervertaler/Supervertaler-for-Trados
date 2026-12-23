@@ -261,7 +261,7 @@ namespace Supervertaler.Trados.Core
             if (_termIndex == null || entry == null || string.IsNullOrWhiteSpace(entry.SourceTerm))
                 return;
 
-            var key = NormalizeScriptChars(entry.SourceTerm.Trim().ToLowerInvariant());
+            var key = IndexKey(entry.SourceTerm);
             var stripped = key.TrimEnd('.', '!', '?', ',', ';', ':');
 
             if (!_termIndex.TryGetValue(key, out var list))
@@ -284,7 +284,7 @@ namespace Supervertaler.Trados.Core
             // Index source abbreviation variant(s) as additional lookup keys
             foreach (var abbrVariant in entry.GetSourceAbbreviationVariants())
             {
-                var abbrKey = NormalizeScriptChars(abbrVariant.Trim().ToLowerInvariant());
+                var abbrKey = IndexKey(abbrVariant);
                 if (string.IsNullOrEmpty(abbrKey) || abbrKey == key) continue;
 
                 if (!_termIndex.TryGetValue(abbrKey, out var abbrList))
@@ -316,7 +316,7 @@ namespace Supervertaler.Trados.Core
                 {
                     if (syn == null || string.IsNullOrWhiteSpace(syn.Text)) continue;
 
-                    var synKey = NormalizeScriptChars(syn.Text.Trim().ToLowerInvariant());
+                    var synKey = IndexKey(syn.Text);
                     if (string.IsNullOrEmpty(synKey) || synKey == key) continue;
 
                     if (!_termIndex.TryGetValue(synKey, out var synList))
@@ -382,8 +382,8 @@ namespace Supervertaler.Trados.Core
                 entry.SourceSynonyms.Add(new SynonymEntry { Text = text, Language = "source" });
 
                 // New lookup key(s) for the synonym, pointing at the same entry
-                var key = NormalizeScriptChars(entry.SourceTerm.Trim().ToLowerInvariant());
-                var synKey = NormalizeScriptChars(text.ToLowerInvariant());
+                var key = IndexKey(entry.SourceTerm);
+                var synKey = IndexKey(text);
                 if (!string.IsNullOrEmpty(synKey) && synKey != key)
                 {
                     if (!_termIndex.TryGetValue(synKey, out var synList))
@@ -564,6 +564,56 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
+        /// Whitespace for matching and storing terms: anything .NET calls
+        /// whitespace (space, tab, CR, LF, the line and paragraph separators)
+        /// plus the Unicode space variants. A soft return inside a segment is
+        /// one of these, so it separates words exactly as a space does.
+        /// </summary>
+        internal static bool IsTermWhitespace(char c)
+            => char.IsWhiteSpace(c) || IsSpaceVariant(c);
+
+        /// <summary>
+        /// Every run of <see cref="IsTermWhitespace"/> characters becomes one
+        /// ordinary space, and the ends are trimmed. "A\r\nB", "A\tB" and
+        /// "A  B" all become "A B". Returns the input itself when there is
+        /// nothing to change, so the common case allocates nothing.
+        /// </summary>
+        internal static string CollapseWhitespace(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text ?? "";
+
+            bool clean = !IsTermWhitespace(text[0]) && !IsTermWhitespace(text[text.Length - 1]);
+            for (int i = 0; clean && i < text.Length; i++)
+            {
+                var c = text[i];
+                if (c == ' ') { if (text[i + 1] == ' ') clean = false; }   // ends are not spaces, so i+1 exists
+                else if (IsTermWhitespace(c)) clean = false;
+            }
+            if (clean) return text;
+
+            var sb = new StringBuilder(text.Length);
+            bool pending = false;
+            foreach (var c in text)
+            {
+                if (IsTermWhitespace(c)) { pending = sb.Length > 0; continue; }
+                if (pending) { sb.Append(' '); pending = false; }
+                sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The key a term is indexed and looked up under: whitespace collapsed
+        /// (<see cref="CollapseWhitespace"/>), lower case, script characters
+        /// folded (<see cref="NormalizeScriptChars"/>). Every place that builds
+        /// or probes the term index uses this, so a term stored with a line
+        /// break in it - which older builds did - still matches, and a stored
+        /// term and the segment text are always compared the same way.
+        /// </summary>
+        internal static string IndexKey(string term)
+            => NormalizeScriptChars(CollapseWhitespace(term ?? "").ToLowerInvariant());
+
+        /// <summary>
         /// Normalises characters that have visually-equivalent Unicode variants so terms
         /// like H₂O or mm² and multi-word phrases can be matched regardless of which
         /// variant the stored term or the segment text uses.
@@ -676,126 +726,156 @@ namespace Supervertaler.Trados.Core
         /// <summary>
         /// Tokenizes source text into a list of SegmentTokens with term matches populated.
         /// This is the main entry point – equivalent to Supervertaler's update_with_matches().
+        ///
+        /// <para>A line break in the segment (a soft return: LF, CR LF or a lone CR)
+        /// is whitespace to the matcher, exactly like a space, so a multi-word term
+        /// matches across it. Matching used to run line by line, and a term saved
+        /// from a two-line segment - a patent title, typically - could then never be
+        /// found in the very segment it came from. A break that no match spans is
+        /// still reported as a <see cref="SegmentToken.IsLineBreak"/> token.</para>
         /// </summary>
         public List<SegmentToken> Tokenize(string sourceText)
         {
+            var tokens = new List<SegmentToken>();
             if (string.IsNullOrEmpty(sourceText))
-                return new List<SegmentToken>();
+                return tokens;
 
             // Strip CAT tool tags for clean display
-            var displayText = TagPattern.Replace(sourceText, "").Trim();
+            var text = TagPattern.Replace(sourceText, "").Trim();
+            if (text.Length == 0)
+                return tokens;
 
-            var tokens = new List<SegmentToken>();
-
-            // Split by newlines, preserving line breaks
-            var lines = displayText.Split('\n');
-            for (int i = 0; i < lines.Length; i++)
+            int pos = 0;
+            foreach (var span in FindSpans(text))
             {
-                if (i > 0)
-                    tokens.Add(new SegmentToken { IsLineBreak = true });
-
-                var lineTokens = TokenizeLine(lines[i].Trim());
-                tokens.AddRange(lineTokens);
+                AddLineBreaks(text, pos, span.Start, tokens);
+                var token = new SegmentToken { Text = span.Text };
+                if (span.Entries != null)
+                    token.Matches = span.Entries;
+                if (span.AbbrIds != null && span.AbbrIds.Count > 0)
+                    token.AbbreviationMatchIds = span.AbbrIds;
+                tokens.Add(token);
+                pos = span.Start + span.Length;
             }
+            AddLineBreaks(text, pos, text.Length, tokens);
 
             return tokens;
         }
 
-        private List<SegmentToken> TokenizeLine(string line)
+        /// <summary>One word or matched term of a segment, at its own characters.</summary>
+        internal sealed class TermSpan
         {
-            if (string.IsNullOrWhiteSpace(line))
-                return new List<SegmentToken>();
+            /// <summary>Where the span starts in the text given to <see cref="FindSpans"/>.</summary>
+            public int Start { get; set; }
+            /// <summary>Its length there, line breaks inside a multi-word match included.</summary>
+            public int Length { get; set; }
+            /// <summary>What the panel shows: the segment's own characters, any
+            /// whitespace inside a multi-word match written as one space.</summary>
+            public string Text { get; set; }
+            public List<TermEntry> Entries { get; set; }
+            public HashSet<long> AbbrIds { get; set; }
+        }
 
-            // Track which character positions are "used" by multi-word matches
-            var usedPositions = new HashSet<int>();
-            var multiWordMatches = new List<(int start, int end, string text, List<TermEntry> entries)>();
+        /// <summary>
+        /// The words and matched terms of <paramref name="text"/> (tags already
+        /// stripped), in order. Start and Length always refer to
+        /// <paramref name="text"/> itself, even where the matching ran on a
+        /// whitespace-collapsed copy of it, so a match across a soft return still
+        /// lands on the right characters.
+        /// </summary>
+        internal List<TermSpan> FindSpans(string text)
+        {
+            var spans = new List<TermSpan>();
+            if (string.IsNullOrEmpty(text))
+                return spans;
 
-            // Pass 1: Find multi-word term matches (longest first)
+            // Pass 1: multi-word term matches (longest first). Marks what they cover.
+            var used = new bool[text.Length];
             if (_termIndex != null)
-            {
-                FindMultiWordMatches(line, usedPositions, multiWordMatches);
-            }
+                FindMultiWordMatches(text, used, spans);
 
-            // Pass 2: Extract all word positions
-            var wordPositions = new List<(int start, int end, string text)>();
-            foreach (Match m in WordPattern.Matches(line))
-            {
-                wordPositions.Add((m.Index, m.Index + m.Length, m.Value));
-            }
-
-            // Build final token list in order
-            var tokens = new List<SegmentToken>();
-            var allSpans = new List<(int start, int end, string text, List<TermEntry> entries, HashSet<long> abbrIds)>();
-
-            // Add multi-word matches (with abbreviation detection)
-            foreach (var mw in multiWordMatches)
-            {
-                var abbrIds = new HashSet<long>();
-                var matchKey = mw.text.Trim().ToLowerInvariant();
-                foreach (var entry in mw.entries)
-                {
-                    if (string.Equals(entry.SourceTerm.Trim(), matchKey, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    foreach (var variant in entry.GetSourceAbbreviationVariants())
-                    {
-                        if (string.Equals(variant.Trim(), matchKey, StringComparison.OrdinalIgnoreCase))
-                        {
-                            abbrIds.Add(entry.Id);
-                            break;
-                        }
-                    }
-                }
-                allSpans.Add((mw.start, mw.end, mw.text, mw.entries, abbrIds));
-            }
-
-            // Add single words not covered by multi-word matches
-            foreach (var (start, end, text) in wordPositions)
+            // Pass 2: single words not covered by a multi-word match. Whitespace is
+            // outside WordPattern's class, so a word never runs across a line break.
+            foreach (Match m in WordPattern.Matches(text))
             {
                 bool covered = false;
-                for (int pos = start; pos < end; pos++)
+                for (int p = m.Index; p < m.Index + m.Length; p++)
                 {
-                    if (usedPositions.Contains(pos))
-                    {
-                        covered = true;
-                        break;
-                    }
+                    if (used[p]) { covered = true; break; }
                 }
+                if (covered) continue;
 
-                if (!covered)
+                var (entries, abbrIds) = LookupTerm(m.Value);
+                // Suffix-tolerant fallback: a CJK token with no exact match
+                // (값으로) matches the longest term that is a prefix of it (값).
+                if ((entries == null || entries.Count == 0)
+                    && SuffixTolerant && ContainsCjk(m.Value))
                 {
-                    var (entries, abbrIds) = LookupTerm(text);
-                    // Suffix-tolerant fallback: a CJK token with no exact match
-                    // (값으로) matches the longest term that is a prefix of it (값).
-                    if ((entries == null || entries.Count == 0)
-                        && SuffixTolerant && ContainsCjk(text))
-                    {
-                        var pfx = LookupTermPrefix(text);
-                        entries = pfx.entries;
-                        abbrIds = pfx.abbrMatchIds;
-                    }
-                    allSpans.Add((start, end, text, entries, abbrIds));
+                    var pfx = LookupTermPrefix(m.Value);
+                    entries = pfx.entries;
+                    abbrIds = pfx.abbrMatchIds;
                 }
+                spans.Add(new TermSpan
+                {
+                    Start = m.Index, Length = m.Length, Text = m.Value,
+                    Entries = entries, AbbrIds = abbrIds
+                });
             }
 
-            // Sort by position
-            allSpans.Sort((a, b) => a.start.CompareTo(b.start));
-
-            foreach (var (start, end, text, entries, abbrIds) in allSpans)
-            {
-                var token = new SegmentToken { Text = text };
-                if (entries != null)
-                    token.Matches = entries;
-                if (abbrIds != null && abbrIds.Count > 0)
-                    token.AbbreviationMatchIds = abbrIds;
-                tokens.Add(token);
-            }
-
-            return tokens;
+            spans.Sort((a, b) => a.Start.CompareTo(b.Start));
+            return spans;
         }
 
-        private void FindMultiWordMatches(string line, HashSet<int> usedPositions,
-            List<(int start, int end, string text, List<TermEntry> entries)> matches)
+        /// <summary>One line-break token per break between <paramref name="from"/>
+        /// and <paramref name="to"/>: LF, CR LF (one break) or a lone CR.</summary>
+        private static void AddLineBreaks(string text, int from, int to, List<SegmentToken> tokens)
+        {
+            for (int i = from; i < to; i++)
+            {
+                var c = text[i];
+                if (c == '\n' || (c == '\r' && (i + 1 >= text.Length || text[i + 1] != '\n')))
+                    tokens.Add(new SegmentToken { IsLineBreak = true });
+            }
+        }
+
+        /// <summary>
+        /// <paramref name="text"/> written the way index keys are
+        /// (<see cref="IndexKey"/>): lower case, script characters folded, and
+        /// every run of whitespace - line breaks included - one space.
+        /// <paramref name="map"/>[i] is the index in <paramref name="text"/> of
+        /// character i of the result, so a match found in the result can be
+        /// reported at its own characters in the segment. Lower-casing and the
+        /// script fold are one character for one character; only the whitespace
+        /// collapse changes lengths, and the map absorbs that.
+        /// </summary>
+        internal static string BuildMatchText(string text, out int[] map)
+        {
+            var folded = NormalizeScriptChars((text ?? "").ToLowerInvariant());
+            var sb = new StringBuilder(folded.Length);
+            map = new int[folded.Length];
+            int n = 0;
+            bool prevSpace = false;
+            for (int i = 0; i < folded.Length; i++)
+            {
+                var c = folded[i];
+                if (IsTermWhitespace(c))
+                {
+                    if (prevSpace) continue;
+                    c = ' ';
+                    prevSpace = true;
+                }
+                else
+                {
+                    prevSpace = false;
+                }
+                sb.Append(c);
+                map[n++] = i;
+            }
+            if (n < map.Length) Array.Resize(ref map, n);
+            return sb.ToString();
+        }
+
+        private void FindMultiWordMatches(string text, bool[] used, List<TermSpan> spans)
         {
             if (_termIndex == null) return;
 
@@ -817,21 +897,25 @@ namespace Supervertaler.Trados.Core
                     .ToList();
             }
             var multiWordTerms = _multiWordTermsCache;
+            if (multiWordTerms.Count == 0) return;
 
-            // Normalise subscript/superscript so "H₂O solution" matches a key of "h2o solution"
-            var lineLower = NormalizeScriptChars(line.ToLowerInvariant());
+            // Keys are written by IndexKey, so the segment is searched in the same
+            // form: "H₂O solution" finds "h2o solution", and a soft return or a
+            // double space between two words finds the single space in the key.
+            int[] map;
+            var norm = BuildMatchText(text, out map);
 
             foreach (var term in multiWordTerms)
             {
                 var termLower = term.ToLowerInvariant();
                 int searchStart = 0;
 
-                while (searchStart < lineLower.Length)
+                while (searchStart < norm.Length)
                 {
-                    int idx = lineLower.IndexOf(termLower, searchStart, StringComparison.Ordinal);
+                    int idx = norm.IndexOf(termLower, searchStart, StringComparison.Ordinal);
                     if (idx < 0) break;
 
-                    int endIdx = idx + term.Length;
+                    int endIdx = idx + termLower.Length;
 
                     // Check word boundaries.
                     //
@@ -845,9 +929,9 @@ namespace Supervertaler.Trados.Core
                     // highlight: it showed the translator the opposite of what
                     // the document said. Reported 2026-09-19.
                     bool startBoundary = idx == 0
-                        || !(char.IsLetterOrDigit(lineLower[idx - 1]) || JoinsLeft(lineLower, idx - 1));
-                    bool endBoundary = endIdx >= lineLower.Length
-                        || !(char.IsLetterOrDigit(lineLower[endIdx]) || JoinsRight(lineLower, endIdx));
+                        || !(char.IsLetterOrDigit(norm[idx - 1]) || JoinsLeft(norm, idx - 1));
+                    bool endBoundary = endIdx >= norm.Length
+                        || !(char.IsLetterOrDigit(norm[endIdx]) || JoinsRight(norm, endIdx));
 
                     // Suffix-tolerant: allow the term's final CJK token to be a
                     // prefix of a longer segment token (제2 전압 값 ↦ 제2 전압 값으로).
@@ -855,25 +939,25 @@ namespace Supervertaler.Trados.Core
                     // the next whitespace so the displayed token stays intact.
                     int spanEnd = endIdx;
                     if (!endBoundary && SuffixTolerant
-                        && IsCjkChar(lineLower[endIdx])
-                        && endIdx > 0 && IsCjkChar(lineLower[endIdx - 1]))
+                        && IsCjkChar(norm[endIdx])
+                        && endIdx > 0 && IsCjkChar(norm[endIdx - 1]))
                     {
-                        while (spanEnd < lineLower.Length && !char.IsWhiteSpace(lineLower[spanEnd]))
+                        while (spanEnd < norm.Length && norm[spanEnd] != ' ')
                             spanEnd++;
                         endBoundary = true;
                     }
 
                     if (startBoundary && endBoundary)
                     {
-                        // Check no overlap with existing matches
+                        // Back to the segment's own characters.
+                        int start = map[idx];
+                        int termEnd = map[endIdx - 1] + 1;
+                        int end = map[spanEnd - 1] + 1;
+
                         bool overlaps = false;
-                        for (int p = idx; p < spanEnd; p++)
+                        for (int p = start; p < end; p++)
                         {
-                            if (usedPositions.Contains(p))
-                            {
-                                overlaps = true;
-                                break;
-                            }
+                            if (used[p]) { overlaps = true; break; }
                         }
 
                         if (!overlaps)
@@ -881,26 +965,26 @@ namespace Supervertaler.Trados.Core
                             var rawEntries = _termIndex[term];
                             // Term portion only — used for the case-sensitive /
                             // abbreviation comparison below (not the displayed span).
-                            var matchedText = line.Substring(idx, term.Length);
+                            var matchedText = CollapseWhitespace(text.Substring(start, termEnd - start));
 
-                            // Post-filter case-sensitive entries for multi-word matches
                             var filteredEntries = new List<TermEntry>(rawEntries.Count);
+                            var abbrIds = new HashSet<long>();
                             foreach (var entry in rawEntries)
                             {
                                 if (entry.CaseSensitive)
                                 {
-                                    // Normalise both sides so a space variant in either
-                                    // the stored term or the segment text (e.g. an IDML
-                                    // no-break space) doesn't fail the ordinal comparison.
+                                    // Both sides normalised, so a space variant or a
+                                    // line break in either the stored term or the
+                                    // segment doesn't fail the ordinal comparison.
                                     bool caseMatch = string.Equals(
-                                        NormalizeScriptChars(entry.SourceTerm.Trim()),
-                                        NormalizeScriptChars(matchedText.Trim()),
+                                        NormalizeScriptChars(CollapseWhitespace(entry.SourceTerm)),
+                                        NormalizeScriptChars(matchedText),
                                         StringComparison.Ordinal);
                                     if (!caseMatch)
                                     {
                                         foreach (var variant in entry.GetSourceAbbreviationVariants())
                                         {
-                                            if (string.Equals(variant.Trim(), matchedText.Trim(),
+                                            if (string.Equals(CollapseWhitespace(variant), matchedText,
                                                 StringComparison.Ordinal))
                                             {
                                                 caseMatch = true;
@@ -911,19 +995,37 @@ namespace Supervertaler.Trados.Core
                                     if (!caseMatch) continue;
                                 }
                                 filteredEntries.Add(entry);
+
+                                // Matched via an abbreviation rather than the term itself?
+                                if (string.Equals(CollapseWhitespace(entry.SourceTerm), matchedText,
+                                        StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                                foreach (var variant in entry.GetSourceAbbreviationVariants())
+                                {
+                                    if (string.Equals(CollapseWhitespace(variant), matchedText,
+                                            StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        abbrIds.Add(entry.Id);
+                                        break;
+                                    }
+                                }
                             }
 
                             if (filteredEntries.Count > 0)
                             {
                                 // Display span covers any attached particle so no
                                 // text is dropped from the rendered segment.
-                                var spanText = spanEnd == endIdx
-                                    ? matchedText
-                                    : line.Substring(idx, spanEnd - idx);
-                                matches.Add((idx, spanEnd, spanText, filteredEntries));
+                                spans.Add(new TermSpan
+                                {
+                                    Start = start,
+                                    Length = end - start,
+                                    Text = CollapseWhitespace(text.Substring(start, end - start)),
+                                    Entries = filteredEntries,
+                                    AbbrIds = abbrIds
+                                });
 
-                                for (int p = idx; p < spanEnd; p++)
-                                    usedPositions.Add(p);
+                                for (int p = start; p < end; p++)
+                                    used[p] = true;
                             }
                         }
                     }

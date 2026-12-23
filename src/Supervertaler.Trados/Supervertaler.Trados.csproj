@@ -39,8 +39,8 @@
        the token still resolves for IDE builds (which do not pass /p:...). Only
        the shared 20.87 tail is hand-bumped, via bump_version.py. -->
   <PropertyGroup>
-    <Version>$(TradosStudioVersion).20.216</Version>
-    <InformationalVersion>$(TradosStudioVersion).20.216</InformationalVersion>
+    <Version>$(TradosStudioVersion).20.217</Version>
+    <InformationalVersion>$(TradosStudioVersion).20.217</InformationalVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TradosStudioVersion)' == '18'">
@@ -169,6 +169,8 @@
       <Private>false</Private>
     </Reference>
     <Reference Include="System.Net.Http" />
+    <!-- JavaScriptSerializer: the strict JSON check in AntigravityMcpSetup. Framework assembly, nothing shipped. -->
+    <Reference Include="System.Web.Extensions" />
     <Reference Include="System.IO.Compression" />
     <!-- ZipFile extraction for the voice-runtime installer (VoiceControl) -->
     <Reference Include="System.IO.Compression.FileSystem" />

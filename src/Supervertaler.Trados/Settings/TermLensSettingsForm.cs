@@ -72,6 +72,7 @@ namespace Supervertaler.Trados.Settings
         private string _dataFolderMoveTarget; // where OK will copy the data folder; null = no move
         private bool _dataFolderSwitchOnly;   // the target already holds a data folder: switch, copy nothing
         private CheckBox _chkSuperSearchInTab;
+        private CheckBox _chkMatchesTab;   // 217: TermLens and EverTM Matches on a tab of the Assistant
         private CheckBox _chkStampProject, _chkStampClient;   // Studio TMs: stamp the project's name / client (off by default)
         private CheckBox _chkDiagnosticLogging;
         private NumericUpDown _nudFontSize;
@@ -196,12 +197,12 @@ namespace Supervertaler.Trados.Settings
             // --- General tab ---
             var generalPage = new TabPage("General") { BackColor = Color.White };
             BuildGeneralTab(generalPage);
-            _tabControl.TabPages.Add(generalPage);
+            AddTab(generalPage, HelpSystem.Topics.SettingsGeneral, "General Settings Help");
 
             // --- Termbases tab ---
             var termLensPage = new TabPage("Termbases") { BackColor = Color.White };
             BuildTermLensTab(termLensPage);
-            _tabControl.TabPages.Add(termLensPage);
+            AddTab(termLensPage, HelpSystem.Topics.SettingsTermLens, "TermLens Settings Help");
 
             // --- AI Settings tab ---
             var aiPage = new TabPage("AI Settings") { BackColor = Color.White };
@@ -211,13 +212,13 @@ namespace Supervertaler.Trados.Settings
             };
             _aiSettingsPanel.ExampleProjectRequested += OnExampleProjectRequested;
             aiPage.Controls.Add(_aiSettingsPanel);
-            _tabControl.TabPages.Add(aiPage);
+            AddTab(aiPage, HelpSystem.Topics.SettingsAi, "AI Settings Help");
 
             // --- GroupShare tab ---
             var groupSharePage = new TabPage("GroupShare") { BackColor = Color.White };
             _groupShareSettingsPanel = new GroupShareSettingsPanel { Dock = DockStyle.Fill };
             groupSharePage.Controls.Add(_groupShareSettingsPanel);
-            _tabControl.TabPages.Add(groupSharePage);
+            AddTab(groupSharePage, SettingsHelpLinks.GroupShareServer.Topic, "GroupShare Help");
 
             // --- Prompts tab ---
             var promptsPage = new TabPage("Library") { BackColor = Color.White };
@@ -228,18 +229,18 @@ namespace Supervertaler.Trados.Settings
             _promptManagerPanel.ActivePromptChanged += (s, newPath) =>
                 ActivePromptChanged?.Invoke(this, newPath);
             promptsPage.Controls.Add(_promptManagerPanel);
-            _tabControl.TabPages.Add(promptsPage);
+            AddTab(promptsPage, HelpSystem.Topics.SettingsPrompts, "Library Help");
 
             // --- Licence tab ---
             var licensePage = new TabPage("Licence") { BackColor = Color.White };
             var licensePanel = new LicensePanel { Dock = DockStyle.Fill };
             licensePage.Controls.Add(licensePanel);
-            _tabControl.TabPages.Add(licensePage);
+            AddTab(licensePage, HelpSystem.Topics.Licensing, "Licensing Help");
 
             // --- Backup tab ---
             var backupPage = new TabPage("Backup") { BackColor = Color.White };
             BuildBackupTab(backupPage);
-            _tabControl.TabPages.Add(backupPage);
+            AddTab(backupPage, HelpSystem.Topics.SettingsBackup, "Backup Help");
 
             Controls.AddRange(new Control[] { _tabControl, _btnOK, _btnCancel });
         }
@@ -342,6 +343,34 @@ namespace Supervertaler.Trados.Settings
             return f;
         }
 
+        /// <summary>
+        /// A row of one field and the buttons after it, in which the field takes
+        /// the width the buttons leave. Use it instead of FlowG for a path box
+        /// with buttons: a box of fixed width pushed its last button past the
+        /// edge of the tab, where it was cut off ("Clear" showed as "C").
+        /// </summary>
+        private TableLayoutPanel StretchRowG(Control field, params Control[] buttons)
+        {
+            var t = new TableLayoutPanel
+            {
+                ColumnCount = 1 + buttons.Length,
+                RowCount = 1,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = Padding.Empty
+            };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            field.Dock = DockStyle.Fill;
+            t.Controls.Add(field, 0, 0);
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                t.Controls.Add(buttons[i], i + 1, 0);
+            }
+            return t;
+        }
+
         private void SpanG(TableLayoutPanel t, ref int r, Control c)
         {
             t.Controls.Add(c, 0, r);
@@ -369,7 +398,7 @@ namespace Supervertaler.Trados.Settings
             var tips = new ToolTip();
 
             // ─── Appearance ───
-            SpanG(root, ref row, HeaderG("Appearance", first: true));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Appearance", first: true), SettingsHelpLinks.Appearance));
 
             _cboUiScale = new ComboBox
             {
@@ -414,23 +443,31 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Privacy ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Privacy"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Privacy"), SettingsHelpLinks.Privacy));
             _chkUsageStats = CheckG("Share anonymous usage statistics (no personal data)");
             tips.SetToolTip(_chkUsageStats,
                 "Sends a single anonymous ping on startup (plugin version, OS, Trados version, locale).\n" +
                 "No personal data, translation content, or termbase info is ever collected.");
             SpanG(root, ref row, _chkUsageStats);
 
-            // ─── Panels ───
+            // ─── Supervertaler Assistant pane ─── (headed "Panels" until 217: two tick boxes, each with the
+            // whole sentence and its own restart note; now one lead line and two short boxes under it)
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Panels"));
-            _chkSuperSearchInTab = CheckG("Show SuperSearch as a tab in the Supervertaler Assistant panel");
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Supervertaler Assistant pane"), SettingsHelpLinks.AssistantPane));
+            SpanG(root, ref row, FieldLabelG("Show in the Supervertaler Assistant pane (restart required):"));
+            _chkSuperSearchInTab = CheckG(Core.MatchesTab.SuperSearchSettingLabel, 1);
             tips.SetToolTip(_chkSuperSearchInTab,
-                "When on, SuperSearch is hosted as a 4th tab inside the Supervertaler Assistant\n" +
-                "panel instead of its own dockable panel. Requires a Trados restart, and an\n" +
-                "Assistant licence (without one, SuperSearch stays in its own panel).");
+                "When on, SuperSearch is a tab of the Supervertaler Assistant pane instead of a pane\n" +
+                "of its own. Requires a Trados restart, and a licence (without one, SuperSearch stays\n" +
+                "in its own pane).");
             SpanG(root, ref row, _chkSuperSearchInTab);
-            SpanG(root, ref row, NoteG("(restart required)"));
+            _chkMatchesTab = CheckG(Core.MatchesTab.SettingLabel, 1);
+            tips.SetToolTip(_chkMatchesTab,
+                "When on, TermLens and EverTM Matches are shown one above the other on a Matches tab,\n" +
+                "the first tab of the Supervertaler Assistant, with the segment's comments below them,\n" +
+                "instead of in panes of their own. Requires a Trados restart, and a licence\n" +
+                "(without one, both stay in their own panes).");
+            SpanG(root, ref row, _chkMatchesTab);
 
             Func<string, Button> mkSmallButton = (txt) => new Button
             {
@@ -444,7 +481,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Studio translation memories: stamp project and client (Michael, 11 Nov) ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Studio translation memories"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Studio translation memories"), SettingsHelpLinks.StudioTms));
             _chkStampProject = CheckG("Stamp the project's name on every unit Studio adds to the project's TMs");
             _chkStampClient = CheckG("Stamp the project's client (its Customer) too");
             tips.SetToolTip(_chkStampProject,
@@ -454,9 +491,9 @@ namespace Supervertaler.Trados.Settings
             SpanG(root, ref row, _chkStampProject);
             SpanG(root, ref row, _chkStampClient);
             var stampNote = NoteG(
-                "Studio stores a field only in a TM that has it: see which of this project's TMs do, and add it, with " +
-                "This project's TMs. A value you typed yourself is never changed. Projects that came in a package (or from " +
-                "GroupShare) are left alone unless you switch it on for that project there. EverTM's own choice is in its window.");
+                "Studio stores a field only in a TM that has it: This project's TMs shows which of this project's TMs do, " +
+                "and can add it. A value you typed yourself is never changed, and a project from a package or GroupShare " +
+                "is left alone.");
             stampNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, stampNote);
             var btnProjectTms = mkSmallButton("This project's TMs...");
@@ -469,11 +506,11 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Job profiles (step 2): apply a Studio project template to the open project; Studio's customer list ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Project templates"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Project templates"), SettingsHelpLinks.ProjectTemplates));
             var jobNote = NoteG(
-                "A Studio project template holds Studio's TMs, termbases and customer, and Supervertaler " +
-                "saves its project settings inside it (memory bank, prompts, termbases, client). Applying one to the open project sets " +
-                "Supervertaler's project settings and the project's customer, and adds the template's Studio TMs and termbases to the project's own. The Project templates window shows what each one holds, and what applying it would change before anything changes.");
+                "A Studio project template can hold Supervertaler's project settings too: the memory bank, prompts, " +
+                "client and termbase choices. The Project templates window shows what each template holds, and what " +
+                "applying it would change before anything changes.");
             jobNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, jobNote);
             var btnJobProfile = mkSmallButton("Project templates...");
@@ -490,12 +527,12 @@ namespace Supervertaler.Trados.Settings
             var btnCustomers = mkSmallButton("Studio customers...");
             tips.SetToolTip(btnCustomers, "Add, edit or remove Studio's customers, kept in alphabetical order.");
             btnCustomers.Click += (s, e) => { using (var dlg = new StudioCustomersDialog()) dlg.ShowDialog(this); };
-            SpanG(root, ref row, FlowG(btnJobProfile, btnCustomers, StudioCustomersDialog.HelpLink(HelpSystem.Topics.ProjectTemplates, "Project templates")));
+            SpanG(root, ref row, FlowG(btnJobProfile, btnCustomers));
 
             // ─── Data folder ───
             // Chosen by the first-run SetupDialog; Move… copies it elsewhere (on OK).
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Data folder"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Data folder"), SettingsHelpLinks.DataFolder));
             var dataFolder = Settings.UserDataPath.Root;
             var txtDataFolder = new TextBox
             {
@@ -522,7 +559,7 @@ namespace Supervertaler.Trados.Settings
             };
             var btnMoveDataFolder = mkSmallButton("Move…");
             btnMoveDataFolder.Click += (s, e) => ChooseDataFolderMove();
-            RowG(root, ref row, "Data folder:", FlowG(txtDataFolder, btnOpenDataFolder, btnMoveDataFolder));
+            RowG(root, ref row, "Data folder:", StretchRowG(txtDataFolder, btnOpenDataFolder, btnMoveDataFolder));
             var dataNote = NoteG(
                 "Your licence, settings, API keys and termbases are kept here, and so are your memory banks " +
                 "and prompts unless a team folder is set.");
@@ -546,7 +583,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Team folder ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Team folder"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Team folder"), SettingsHelpLinks.TeamFolder));
             var teamNote = NoteG(
                 "Share memory banks and the prompt library with colleagues: point everyone's team folder " +
                 "at the same folder on your file server. Your licence, settings, API keys and termbases " +
@@ -573,7 +610,7 @@ namespace Supervertaler.Trados.Settings
                 _txtTeamFolder.Text = "";
                 UpdateTeamUsageLogBox();
             };
-            RowG(root, ref row, "Team folder:", FlowG(_txtTeamFolder, btnTeamBrowse, btnTeamClear));
+            RowG(root, ref row, "Team folder:", StretchRowG(_txtTeamFolder, btnTeamBrowse, btnTeamClear));
             SpanG(root, ref row, NoteG("(restart required)"));
 
             var teamProblem = Supervertaler.Core.SupervertalerPaths.TeamFolderProblem;
@@ -597,13 +634,10 @@ namespace Supervertaler.Trados.Settings
             _chkTeamUsageLog = CheckG("Also write my AI usage and costs to the team folder");
             SpanG(root, ref row, _chkTeamUsageLog);
             var usageNote = NoteG(
-                "Off unless you tick it. Everyone who can open the team folder can then see, for each of your AI " +
-                "requests: your Windows user name and computer name, the date and time, the mode, the provider and " +
-                "model, the memory bank, the tokens and the estimated cost. Never written there: prompts, source or " +
-                "target text, chat, API keys, or the names of projects, files and clients. Your requests of this " +
-                "month so far are included; earlier months are not. The files go to the usage-logs folder in the " +
-                "team folder, one CSV file per person per month. Needs the token-usage log in AI Settings, which is " +
-                "on unless you switched it off.");
+                "Everyone who can open the team folder can then see who made each AI request (your Windows user name " +
+                "and computer name), when, in which mode, with which provider, model and memory bank, and the tokens " +
+                "and estimated cost. Prompts, text, API keys and the names of projects, files and clients are never " +
+                "written there. This month's requests so far are included.");
             usageNote.MaximumSize = new Size(UiScale.Pixels(520), 0);
             SpanG(root, ref row, usageNote);
             var usageStatus = Core.TeamUsageLog.StatusLine();
@@ -617,7 +651,7 @@ namespace Supervertaler.Trados.Settings
 
             // ─── Diagnostics ───
             SpanG(root, ref row, SeparatorG());
-            SpanG(root, ref row, HeaderG("Diagnostics"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Diagnostics"), SettingsHelpLinks.Diagnostics));
             _chkDiagnosticLogging = CheckG("Enable diagnostic logging");
             tips.SetToolTip(_chkDiagnosticLogging,
                 "Writes a detailed debug trace to a log file. Turn it on, reproduce the problem,\n" +
@@ -678,7 +712,7 @@ namespace Supervertaler.Trados.Settings
             var topGrid = NewFormGrid();
             int tr = 0;
 
-            SpanG(topGrid, ref tr, HeaderG("Database", first: true));
+            SpanG(topGrid, ref tr, SettingsHelpLinks.HeadingRow(HeaderG("Database", first: true), SettingsHelpLinks.TermbaseDatabase));
 
             _btnBrowse = new Button
             {
@@ -776,7 +810,9 @@ namespace Supervertaler.Trados.Settings
                 FlowDirection = FlowDirection.LeftToRight,
                 WrapContents = false,
                 Anchor = AnchorStyles.Right,
-                Margin = Padding.Empty
+                // Down a little, so the buttons' text is level with the label
+                // and the filter box's text (it sat 2 px higher at 100%).
+                Margin = new Padding(0, UiScale.Pixels(4), 0, 0)
             };
             tbButtonFlow.Controls.AddRange(new Control[]
             {
@@ -859,55 +895,53 @@ namespace Supervertaler.Trados.Settings
                 SelectionForeColor = Color.FromArgb(40, 40, 40)
             };
             // Columns
-            // DataGridView column widths are fixed pixels and do NOT participate
-            // in AutoScaleMode.Dpi scaling (the grid scales row heights and
-            // fonts but not explicit column widths). At 150% Windows display
-            // scaling the bold "Write" / "Read" / "Terms" headers in their
-            // 54/60-px columns clipped to "Wr..." / "Ter..." – widths bumped
-            // here to give comfortable headroom at any DPI.
+            // The tick-box columns and Terms get their width from their header
+            // text, measured by the grid in the header's own font
+            // (FitNarrowColumns) - so they are right at any display scaling.
+            // They used to have fixed widths in pixels (80, 80, 90, 56, 56, 80),
+            // which nothing scales: at 250% the headers read "Re...", "W...",
+            // "Pro..." and "Te...". Never give these a pixel Width again.
+            // MinimumWidth keeps a short header ("CS", "AI") easy to click.
+            // Not AutoSizeMode.ColumnHeader: with that the grid measures the
+            // headers again for every row added, 0.4 s at 1,000 termbases.
             var colRead = new DataGridViewCheckBoxColumn
             {
                 Name = "colRead",
                 HeaderText = "Read",
-                Width = 80,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Click header to select/deselect all"
             };
             var colWrite = new DataGridViewCheckBoxColumn
             {
                 Name = "colWrite",
                 HeaderText = "Write",
-                Width = 80,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Click header to select/deselect all"
             };
             var colProject = new DataGridViewCheckBoxColumn
             {
                 Name = "colProject",
                 HeaderText = "Project",
-                Width = 90,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Mark as project termbase (shown in pink). Click header to clear."
             };
             var colCS = new DataGridViewCheckBoxColumn
             {
                 Name = "colCS",
                 HeaderText = "CS",
-                Width = 56,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Case-sensitive matching for this termbase."
             };
             var colAi = new DataGridViewCheckBoxColumn
             {
                 Name = "colAi",
                 HeaderText = "AI",
-                Width = 56,
+                MinimumWidth = UiScale.Pixels(36),
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 ToolTipText = "Send this termbase's terms to the AI (Chat, AutoPrompt, batch operations). Click header to select/deselect all."
             };
             var colName = new DataGridViewTextBoxColumn
@@ -922,9 +956,7 @@ namespace Supervertaler.Trados.Settings
                 Name = "colTermCount",
                 HeaderText = "Terms",
                 ReadOnly = true,
-                Width = 80,
                 AutoSizeMode = DataGridViewAutoSizeColumnMode.None,
-                FillWeight = 1,
                 DefaultCellStyle = new DataGridViewCellStyle
                 {
                     Alignment = DataGridViewContentAlignment.MiddleRight
@@ -941,6 +973,9 @@ namespace Supervertaler.Trados.Settings
             {
                 colRead, colWrite, colProject, colCS, colAi, colName, colTermCount, colLanguages
             });
+            // If the list's fonts change later, fit again.
+            _dgvTermbases.FontChanged += (s, ev) => FitNarrowColumns();
+            _dgvTermbases.ColumnHeadersDefaultCellStyleChanged += (s, ev) => FitNarrowColumns();
 
             // Enforce radio-button behaviour on the Project column (only one can be project)
             _dgvTermbases.CellContentClick += OnGridCellContentClick;
@@ -1147,7 +1182,7 @@ namespace Supervertaler.Trados.Settings
             var root = NewFormGrid();
             int row = 0;
 
-            SpanG(root, ref row, HeaderG("Back up and restore your Supervertaler settings", first: true));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Back up and restore your Supervertaler settings", first: true), SettingsHelpLinks.BackupExportImport));
 
             SpanG(root, ref row, new Label
             {
@@ -1193,7 +1228,7 @@ namespace Supervertaler.Trados.Settings
             btnImport.Click += OnImportSettingsClick;
             PairG(root, ref row, btnImport, BackupHint("Restore settings from a previously exported file."));
 
-            SpanG(root, ref row, HeaderG("Settings file location:"));
+            SpanG(root, ref row, SettingsHelpLinks.HeadingRow(HeaderG("Settings file location:"), SettingsHelpLinks.BackupFileLocation));
 
             var txtPath = new TextBox
             {
@@ -1509,6 +1544,7 @@ namespace Supervertaler.Trados.Settings
             _chkTeamUsageLog.Checked = _settings.AiSettings != null && _settings.AiSettings.TeamUsageLog;
             UpdateTeamUsageLogBox();
             _chkSuperSearchInTab.Checked = _settings.SuperSearchInAssistantTab;
+            _chkMatchesTab.Checked = _settings.MatchesInAssistantTab;
             _chkStampProject.Checked = _settings.StampStudioTmProject;
             _chkStampClient.Checked = _settings.StampStudioTmClient;
             _chkDiagnosticLogging.Checked = _settings.DiagnosticLogging;
@@ -1738,8 +1774,45 @@ namespace Supervertaler.Trados.Settings
                 }
             }
 
+            FitNarrowColumns();
+
             // A filter typed before an import, add or remove still applies to the new list.
             ApplyTermbaseFilter();
+        }
+
+        /// <summary>
+        /// Sets the width of the tick-box columns and of Terms from their text,
+        /// in the fonts they are drawn in, so nothing is cut off to "Re..." or
+        /// "13,..." at any display scaling. Each tick-box column is as wide as its
+        /// header; Terms is as wide as its header or its widest count, whichever
+        /// is wider, and never narrower than a seven-digit count (1,234,567).
+        /// Termbase and Languages share what is left. Measured once per fill,
+        /// however long the list is: the digits of the font are equally wide, so
+        /// the longest count is the widest.
+        /// </summary>
+        private void FitNarrowColumns()
+        {
+            if (_dgvTermbases == null || _dgvTermbases.Columns["colTermCount"] == null) return;
+
+            var terms = _dgvTermbases.Columns["colTermCount"];
+            var widest = 1234567.ToString("N0");
+            foreach (DataGridViewRow row in _dgvTermbases.Rows)
+            {
+                var text = row.Cells[terms.Index].Value as string;
+                if (text != null && text.Length > widest.Length) widest = text;
+            }
+            var style = terms.InheritedStyle;
+            terms.MinimumWidth = TextRenderer.MeasureText(widest, style.Font ?? _dgvTermbases.Font,
+                Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width
+                + style.Padding.Horizontal + UiScale.Pixels(6);
+
+            // Not AutoResizeColumn: it does nothing until the list has a window
+            // handle, and the list is first filled before the dialogue is shown.
+            foreach (var name in new[] { "colRead", "colWrite", "colProject", "colCS", "colAi", "colTermCount" })
+            {
+                var col = _dgvTermbases.Columns[name];
+                col.Width = Math.Max(col.MinimumWidth, col.HeaderCell.PreferredSize.Width);
+            }
         }
 
         /// <summary>
@@ -2518,6 +2591,7 @@ namespace Supervertaler.Trados.Settings
                 _settings.AiSettings.TeamUsageLog = share;
             }
             _settings.SuperSearchInAssistantTab = _chkSuperSearchInTab.Checked;
+            _settings.MatchesInAssistantTab = _chkMatchesTab.Checked;
             _settings.StampStudioTmProject = _chkStampProject.Checked;
             _settings.StampStudioTmClient = _chkStampClient.Checked;
             bool diagWasOff = !Core.DiagnosticLog.Enabled;
@@ -2775,38 +2849,34 @@ namespace Supervertaler.Trados.Settings
             base.OnFormClosing(e);
         }
 
-        private string GetCurrentHelpTopic()
+        // Each tab's Help page and the name of its item in the title bar's ? menu,
+        // kept with the tab page itself. They used to be looked up by the tab's
+        // position, and a tab added in the middle (GroupShare) left every later
+        // tab opening its neighbour's page.
+        private readonly Dictionary<TabPage, KeyValuePair<string, string>> _tabHelp =
+            new Dictionary<TabPage, KeyValuePair<string, string>>();
+
+        private void AddTab(TabPage page, string helpTopic, string helpLabel)
         {
-            switch (_tabControl?.SelectedIndex)
-            {
-                case 0:  return HelpSystem.Topics.SettingsGeneral;
-                case 1:  return HelpSystem.Topics.SettingsTermLens;
-                case 2:  return HelpSystem.Topics.SettingsAi;
-                case 3:  return HelpSystem.Topics.SettingsPrompts;
-                case 4:  return HelpSystem.Topics.Licensing;
-                case 5:  return HelpSystem.Topics.SettingsBackup;
-                default: return HelpSystem.Topics.SettingsGeneral;
-            }
+            _tabHelp[page] = new KeyValuePair<string, string>(helpTopic, helpLabel);
+            _tabControl.TabPages.Add(page);
         }
 
-        private string GetCurrentHelpLabel()
+        private KeyValuePair<string, string> CurrentTabHelp()
         {
-            switch (_tabControl?.SelectedIndex)
-            {
-                case 0:  return "General Settings Help";
-                case 1:  return "TermLens Settings Help";
-                case 2:  return "AI Settings Help";
-                case 3:  return "Prompts Help";
-                case 4:  return "Licensing Help";
-                case 5:  return "Backup Help";
-                default: return "Settings Help";
-            }
+            KeyValuePair<string, string> help;
+            var page = _tabControl?.SelectedTab;
+            if (page != null && _tabHelp.TryGetValue(page, out help)) return help;
+            return new KeyValuePair<string, string>(HelpSystem.Topics.SettingsGeneral, "Settings Help");
         }
 
-        private void OnHelpButtonClicked(object sender, System.ComponentModel.CancelEventArgs e)
-        {
-            e.Cancel = true; // prevent the "What's This?" cursor
+        private string GetCurrentHelpTopic() => CurrentTabHelp().Key;
 
+        private string GetCurrentHelpLabel() => CurrentTabHelp().Value;
+
+        /// <summary>The title bar's ? menu for the tab that is showing: its Help page first, then About.</summary>
+        private ContextMenuStrip BuildHelpMenu()
+        {
             var topic = GetCurrentHelpTopic();
             var label = GetCurrentHelpLabel();
 
@@ -2819,6 +2889,14 @@ namespace Supervertaler.Trados.Settings
                 using (var dlg = new AboutDialog())
                     dlg.ShowDialog(this);
             });
+            return menu;
+        }
+
+        private void OnHelpButtonClicked(object sender, System.ComponentModel.CancelEventArgs e)
+        {
+            e.Cancel = true; // prevent the "What's This?" cursor
+
+            var menu = BuildHelpMenu();
 
             // Show near the title bar help button (top-right area)
             var btnLocation = new Point(ClientSize.Width - 60, 0);

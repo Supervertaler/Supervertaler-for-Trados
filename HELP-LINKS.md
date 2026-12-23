@@ -44,6 +44,7 @@ These are the topic constants defined in `HelpSystem.Topics` and the documentati
 | `TermbaseEditor` | [/trados/termbase-management/](https://docs.supervertaler.com/trados/termbase-management/) | TermbaseEditorDialog, NewTermbaseDialog |
 | `SettingsTermLens` | [/trados/settings/termlens/](https://docs.supervertaler.com/trados/settings/termlens/) | Settings dialog – TermLens tab |
 | `SettingsAi` | [/trados/settings/ai-settings/](https://docs.supervertaler.com/trados/settings/ai-settings/) | Settings dialog – AI Settings tab |
+| – (`SettingsHelpLinks.All`, 18 section links) | Page and heading per section of the Settings dialogue, e.g. [/trados/settings/general/#privacy](https://docs.supervertaler.com/trados/settings/general/#privacy). The table is in `Settings/SettingsHelpLinks.cs`; `tools\settings_help_links_test.ps1` checks every one against the Help repo's files | "? Help" on each section heading of the Settings dialogue (216) |
 | `PromptLogging` | [/trados/settings/ai-settings/#prompt-logging](https://docs.supervertaler.com/trados/settings/ai-settings/#prompt-logging) | Prompt-logging help link |
 | `SettingsPrompts` | [/trados/settings/prompts/](https://docs.supervertaler.com/trados/settings/prompts/) | Settings dialog – Prompts tab, PromptEditorDialog |
 | `SettingsBackup` | [/trados/settings/backup/](https://docs.supervertaler.com/trados/settings/backup/) | Settings dialog – Backup tab |

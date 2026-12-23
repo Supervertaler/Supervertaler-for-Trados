@@ -69,6 +69,12 @@ namespace Supervertaler.Trados.Controls
         // SuperSearchInAssistantTab setting is on)
         private TabPage _superSearchPage;
 
+        // Matches tab (optional, 217: added first by EnsureMatchesTab when the
+        // MatchesInAssistantTab setting is on), and the other fixed pages, so
+        // that no code depends on a tab's position in the strip.
+        private TabPage _matchesPage;
+        private TabPage _batchPage, _importExportPage, _reportsPage;
+
         // SuperMemory toolbar (inside Chat tab)
         private SuperMemoryToolbar _superMemoryToolbar;
 
@@ -249,12 +255,12 @@ namespace Supervertaler.Trados.Controls
             };
 
             // === Chat tab ===
-            var chatPage = new TabPage("Chat") { BackColor = Color.White };
+            var chatPage = new TabPage("Chat") { Name = "Chat", BackColor = Color.White };
             BuildChatTab(chatPage);
             _tabControl.TabPages.Add(chatPage);
 
             // === Batch Translate tab ===
-            var batchPage = new TabPage("Batch Operations") { BackColor = Color.White };
+            var batchPage = _batchPage = new TabPage("Batch Operations") { Name = "Batch Operations", BackColor = Color.White };
             _batchTranslateControl = new BatchTranslateControl
             {
                 Dock = DockStyle.Fill
@@ -267,13 +273,13 @@ namespace Supervertaler.Trados.Controls
             // and round-trip re-import. Sits between Batch Operations and
             // Reports because it's part of the same "do something with the
             // whole document" workflow family.
-            var importExportPage = new TabPage("Import/Export") { BackColor = Color.White };
+            var importExportPage = _importExportPage = new TabPage("Import/Export") { Name = "Import/Export", BackColor = Color.White };
             _importExportControl = new ImportExportControl { Dock = DockStyle.Fill };
             importExportPage.Controls.Add(_importExportControl);
             _tabControl.TabPages.Add(importExportPage);
 
             // === Reports tab ===
-            var reportsPage = new TabPage("Reports") { BackColor = Color.White };
+            var reportsPage = _reportsPage = new TabPage("Reports") { Name = "Reports", BackColor = Color.White };
             _reportsControl = new ReportsControl { Dock = DockStyle.Fill };
             reportsPage.Controls.Add(_reportsControl);
             _tabControl.TabPages.Add(reportsPage);
@@ -942,8 +948,12 @@ namespace Supervertaler.Trados.Controls
         {
             string topic;
             string label;
-            switch (_tabControl.SelectedIndex)
+            switch (SelectedTabNumber())
             {
+                case -1:
+                    topic = HelpSystem.Topics.MatchesTab;
+                    label = "Matches tab Help";
+                    break;
                 case 1:
                     if (_batchTranslateControl.IsClipboardMode)
                     {
@@ -991,7 +1001,7 @@ namespace Supervertaler.Trados.Controls
             menu.Items.Add(label, null, (s, ev) =>
                 HelpSystem.OpenHelp(topic));
             // Add SuperMemory help on Chat tab (where the toolbar lives)
-            if (_tabControl.SelectedIndex == 0)
+            if (SelectedTabNumber() == 0)
             {
                 menu.Items.Add("SuperMemory Help", null, (s, ev) =>
                     HelpSystem.OpenHelp(HelpSystem.Topics.SuperMemory));
@@ -1016,8 +1026,9 @@ namespace Supervertaler.Trados.Controls
             if (keyData == Keys.F1)
             {
                 string topic;
-                switch (_tabControl.SelectedIndex)
+                switch (SelectedTabNumber())
                 {
+                    case -1: topic = HelpSystem.Topics.MatchesTab; break;
                     case 1: topic = _batchTranslateControl.IsClipboardMode
                                 ? HelpSystem.Topics.ClipboardMode
                                 : _batchTranslateControl.CurrentMode == BatchMode.Proofread
@@ -2336,7 +2347,7 @@ namespace Supervertaler.Trados.Controls
             if (string.IsNullOrWhiteSpace(text)) return false;
 
             // Switch to the Chat tab so the response is visible
-            _tabControl.SelectedIndex = 0;
+            _tabControl.SelectedTab = _chatPage;
 
             _pendingDisplayText = displayText;
             _pendingMaxTokens = maxTokens;
@@ -2411,7 +2422,7 @@ namespace Supervertaler.Trados.Controls
         {
             if (_superSearchPage != null || control == null) return;
 
-            _superSearchPage = new TabPage("SuperSearch") { BackColor = Color.White };
+            _superSearchPage = new TabPage("SuperSearch") { Name = "SuperSearch", BackColor = Color.White };
             control.Dock = DockStyle.Fill;
             _superSearchPage.Controls.Add(control);
             _tabControl.TabPages.Add(_superSearchPage);
@@ -2425,6 +2436,102 @@ namespace Supervertaler.Trados.Controls
             if (_superSearchPage != null)
                 _tabControl.SelectedTab = _superSearchPage;
         }
+
+        // ─── Matches tab (optional host, 217) ──────────────────────
+
+        /// <summary>
+        /// The selected tab as the number the help code has always switched on:
+        /// Chat 0, Batch Operations 1, Import/Export 2, Reports 3, SuperSearch 4,
+        /// and -1 for the Matches tab. By page, not by position: the Matches tab
+        /// is added in front of Chat, which moves every other tab one along.
+        /// </summary>
+        private int SelectedTabNumber()
+        {
+            var page = _tabControl.SelectedTab;
+            if (page == null || page == _chatPage) return 0;
+            if (page == _matchesPage) return -1;
+            if (page == _batchPage) return 1;
+            if (page == _importExportPage) return 2;
+            if (page == _reportsPage) return 3;
+            if (page == _superSearchPage) return 4;
+            return 0;
+        }
+
+        /// <summary>
+        /// Adds the Matches tab as the FIRST tab, before Chat, holding TermLens,
+        /// EverTM Matches and the segment's comments (<see cref="MatchesTabControl"/>).
+        /// Idempotent. Called by the ViewPart when the <c>MatchesInAssistantTab</c>
+        /// setting is on. Chat stays the selected tab; <see cref="RememberTab"/>
+        /// then opens the tab used last.
+        /// </summary>
+        public void EnsureMatchesTab(MatchesTabControl content)
+        {
+            if (_matchesPage != null || content == null) return;
+
+            var page = new TabPage("Matches") { Name = "Matches", BackColor = Color.White };
+            content.Dock = DockStyle.Fill;
+            page.Controls.Add(content);
+
+            // The pages are taken out and put back behind the new one, rather
+            // than TabPages.Insert(0, ...): Insert only works once the tab
+            // control has a window, and this runs before the pane is shown.
+            var selected = _tabControl.SelectedTab;
+            var pages = new TabPage[_tabControl.TabPages.Count];
+            for (int i = 0; i < pages.Length; i++) pages[i] = _tabControl.TabPages[i];
+            _tabControl.SuspendLayout();
+            try
+            {
+                _tabControl.TabPages.Clear();
+                _tabControl.TabPages.Add(page);
+                _tabControl.TabPages.AddRange(pages);
+                _matchesPage = page;
+                if (selected != null) _tabControl.SelectedTab = selected;
+            }
+            finally
+            {
+                _tabControl.ResumeLayout(true);
+            }
+        }
+
+        /// <summary>Takes the Matches tab away again without disposing what it held (the tab could not be set up).</summary>
+        public void RemoveMatchesTab()
+        {
+            var page = _matchesPage;
+            if (page == null) return;
+            _matchesPage = null;
+            page.Controls.Clear();
+            _tabControl.TabPages.Remove(page);
+            page.Dispose();
+        }
+
+        /// <summary>Whether the Matches tab exists and is the tab showing.</summary>
+        public bool MatchesTabSelected => _matchesPage != null && _tabControl.SelectedTab == _matchesPage;
+
+        private Action<string> _tabChosen;
+
+        /// <summary>
+        /// Opens the tab that was showing last (<paramref name="lastTab"/>: a tab's
+        /// name, e.g. "Matches"; unknown or null: the Matches tab, else Chat), and
+        /// from now on reports every change of tab to <paramref name="tabChosen"/>
+        /// so that it can be saved. Once.
+        /// </summary>
+        public void RememberTab(string lastTab, Action<string> tabChosen)
+        {
+            if (_tabChosen != null || tabChosen == null) return;
+            TabPage open = null;
+            foreach (TabPage p in _tabControl.TabPages)
+                if (string.Equals(p.Name, lastTab, StringComparison.OrdinalIgnoreCase)) open = p;
+            _tabControl.SelectedTab = open ?? _matchesPage ?? _chatPage;
+            _tabChosen = tabChosen;
+            _tabControl.SelectedIndexChanged += (s, e) =>
+            {
+                var name = _tabControl.SelectedTab?.Name;
+                if (!string.IsNullOrEmpty(name)) _tabChosen(name);
+            };
+        }
+
+        /// <summary>The name of the tab showing ("Chat", "Matches", ...).</summary>
+        public string SelectedTabName => _tabControl.SelectedTab?.Name;
 
         // ─── License gating ────────────────────────────────────────
 
