@@ -3,8 +3,8 @@
 
 Publishes src/Supervertaler.McpServer as a self-contained single-file
 win-x64 exe and packs it into dist/Supervertaler-MCP-Server.mcpb, which
-users install by double-clicking (or dragging into Claude Desktop's
-Settings > Extensions). MCPB spec: https://github.com/anthropics/mcpb
+users install from inside Claude Desktop (Extensions > Advanced settings >
+Install extension; Windows often has no program linked to .mcpb). MCPB spec: https://github.com/anthropics/mcpb
 
 Usage:
     python tools/build_mcpb.py [--version 0.1.0]
@@ -105,7 +105,7 @@ def main() -> int:
     size_mb = out.stat().st_size / (1024 * 1024)
     print(f"Done: {out}  ({size_mb:.1f} MB, server exe "
           f"{exe.stat().st_size / (1024 * 1024):.1f} MB uncompressed)")
-    print("Install: double-click the .mcpb, or Claude Desktop > Settings > Extensions.")
+    print("Install: Claude Desktop > Settings > Desktop app > Extensions > Manage > Advanced settings > Install extension")
 
     # Plain exe zip for AI apps without an extension format (ChatGPT desktop
     # etc.): users unzip it somewhere permanent and point the app's MCP
