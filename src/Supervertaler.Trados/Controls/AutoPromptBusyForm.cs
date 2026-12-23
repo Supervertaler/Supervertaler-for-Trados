@@ -2,6 +2,7 @@
 using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Supervertaler.Trados.Core;
 
 namespace Supervertaler.Trados.Controls
 {
@@ -37,25 +38,45 @@ namespace Supervertaler.Trados.Controls
             MinimizeBox = false;
             ControlBox = false;      // no X – closes itself when the call returns
             ShowInTaskbar = false;
-            ClientSize = new Size(360, 92);
+            Font = new Font("Segoe UI", 9f);
+
+            // The window sizes itself to its message, which wraps at the content
+            // width: the callers' messages differ in length and the text grows
+            // with Windows display scaling. (It was a fixed 360 x 92 pixels, so
+            // at 250% most of the message was cut off.)
+            AutoScaleMode = AutoScaleMode.None;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            int width = DialogScale.Pixels(380);
 
             var label = new Label
             {
                 Text = string.IsNullOrEmpty(message) ? "Reading the document to detect its context…" : message,
-                Location = new Point(16, 18),
-                Size = new Size(328, 20),
-                AutoSize = false,
+                AutoSize = true,
+                MaximumSize = new Size(width, 0),
+                Margin = new Padding(0, 0, 0, DialogScale.Pixels(10)),
             };
             var bar = new ProgressBar
             {
-                Location = new Point(16, 46),
-                Size = new Size(328, 18),
+                Size = new Size(width, DialogScale.Pixels(18)),
+                Margin = Padding.Empty,
                 Style = ProgressBarStyle.Marquee,
                 MarqueeAnimationSpeed = 30,
             };
 
-            Controls.Add(label);
-            Controls.Add(bar);
+            var layout = new TableLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                ColumnCount = 1,
+                RowCount = 2,
+                Location = Point.Empty,
+                Margin = Padding.Empty,
+                Padding = new Padding(DialogScale.Pixels(16)),
+            };
+            layout.Controls.Add(label, 0, 0);
+            layout.Controls.Add(bar, 0, 1);
+            Controls.Add(layout);
 
             // Run the async call once the window is on screen; close on completion.
             Shown += async (s, e) =>

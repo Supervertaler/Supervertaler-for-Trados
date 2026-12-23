@@ -222,6 +222,12 @@ $Cases = @{
         $c.Variant = 'nl-NL>en-GB'; $c.Created = [DateTime]::UtcNow.AddDays(-3); $c.CreatedBy = 'PC\user'
         $t.GetConstructors()[0].Invoke(@($c, 'nl-NL', 'en-GB')) }
     # The built-in example project, as Help > Open example project shows it.
+    'AutoPromptBusyForm' = { param($t)
+        # A call that never answers: with one that does, the window closes itself.
+        $script:busyCall = New-Object 'System.Threading.Tasks.TaskCompletionSource[string]'
+        $work = [Func[Threading.Tasks.Task[string]]] { $script:busyCall.Task }
+        $msg = 'Reading the segment to extract the term pair and its abbreviation' + [char]0x2026
+        $t.GetConstructors()[0].Invoke(@($work, 'Add term with abbreviation', $msg)) }
     'ExampleProjectDialog' = { param($t)
         $data = $plugin.GetType('Supervertaler.Trados.Core.ExampleProject', $true).GetMethod('Load', $Any).Invoke($null, @())
         $t.GetConstructors($Any)[0].Invoke(@($data, 'Dutch', $true, 'English')) }
