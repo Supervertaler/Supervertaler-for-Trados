@@ -3267,7 +3267,9 @@ namespace Supervertaler.Trados
             try
             {
                 var sourceSegment = _activeDocument.ActiveSegmentPair.Source;
-                var sourceText = GetPlainText(sourceSegment);
+                // TermText, not GetPlainText: a tab or line-break TAG between two
+                // words must stay a gap, or the term across it is never found.
+                var sourceText = Core.SegmentTagHandler.TermText(sourceSegment);
 
                 // If we have fallback providers (API-based), search them for this segment
                 // and merge results into the index before updating the display
@@ -3342,7 +3344,7 @@ namespace Supervertaler.Trados
             try
             {
                 var pair = _activeDocument?.ActiveSegmentPair;
-                var text = pair != null ? GetPlainText(pair.Source) : "";
+                var text = pair != null ? Core.SegmentTagHandler.TermText(pair.Source) : "";
                 _control.Value.UpdateSegment(text);
                 RenderActiveComments();   // 211
                 // Keep the dockable TermPicker pane in step with the panel.

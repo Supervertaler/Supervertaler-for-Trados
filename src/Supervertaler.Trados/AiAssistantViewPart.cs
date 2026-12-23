@@ -2892,6 +2892,10 @@ namespace Supervertaler.Trados
             // needs the characters exactly as the document holds them.
             public string SourceRaw;
             public string TargetRaw;
+            // For check_terminology: a standalone tag (tab, line break) is a space
+            // here, where Source/Target drop it and glue the words either side.
+            public string SourceTerms;
+            public string TargetTerms;
             public string Status;
             public int SourceTagCount;
             public int TargetTagCount;
@@ -2978,6 +2982,8 @@ namespace Supervertaler.Trados
                         Target = target,
                         SourceRaw = sourceRaw,
                         TargetRaw = targetRaw,
+                        SourceTerms = Core.SegmentTagHandler.TermTextFromSerialized(sourceSer.SerializedText ?? ""),
+                        TargetTerms = targetSer != null ? Core.SegmentTagHandler.TermTextFromSerialized(targetSer.SerializedText ?? "") : "",
                         Status = (pair.Properties?.ConfirmationLevel
                             ?? Sdl.Core.Globalization.ConfirmationLevel.Unspecified).ToString(),
                         SourceTagCount = sourceSer.TagMap?.Count ?? 0,
@@ -3873,7 +3879,7 @@ namespace Supervertaler.Trados
                     {
                         if (e == null || !e.IsMultiTerm || string.IsNullOrWhiteSpace(e.SourceTerm))
                             continue;
-                        var key = e.SourceTerm.Trim();
+                        var key = TermMatcher.IndexKey(e.SourceTerm);
                         List<TermEntry> list;
                         if (!index.TryGetValue(key, out list))
                         {
@@ -3962,7 +3968,7 @@ namespace Supervertaler.Trados
                 {
                     // Word n-grams (1..5) of the source, looked up in the term index.
                     var words = System.Text.RegularExpressions.Regex
-                        .Split(s.Source, @"[^\p{L}\p{Nd}\-']+")
+                        .Split(s.SourceTerms ?? s.Source, @"[^\p{L}\p{Nd}\-']+")
                         .Where(w => w.Length > 0).ToArray();
                     var reported = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -4031,8 +4037,9 @@ namespace Supervertaler.Trados
                             // Matched separately: TermFoundInTarget is a substring
                             // test, and as a substring "PE" is inside "permanent".
                             var targetAbbrs = entry.GetTargetAbbreviationVariants();
-                            bool found = expected.Any(x => TermFoundInTarget(s.Target, x))
-                                         || targetAbbrs.Any(a => AbbreviationFoundInTarget(s.Target, a));
+                            var targetTerms = s.TargetTerms ?? s.Target;
+                            bool found = expected.Any(x => TermFoundInTarget(targetTerms, x))
+                                         || targetAbbrs.Any(a => AbbreviationFoundInTarget(targetTerms, a));
                             // Reported as acceptable renderings alongside the term.
                             if (targetAbbrs.Length > 0) expected.AddRange(targetAbbrs);
                             if (!found)

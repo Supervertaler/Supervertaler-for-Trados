@@ -376,7 +376,7 @@ namespace Supervertaler.Trados.Core
             if (_connection == null || string.IsNullOrWhiteSpace(searchTerm))
                 return results;
 
-            var normalised = searchTerm.Trim();
+            var normalised = SanitizeTermWhitespace(searchTerm);
 
             var ntCol = _hasNonTranslatableColumn ? ", t.is_nontranslatable" : "";
             var uuidCol = _hasTermUuidColumn ? ", t.term_uuid" : "";
@@ -395,12 +395,12 @@ namespace Supervertaler.Trados.Core
                        {urlCol}
                 FROM termbase_terms t
                 LEFT JOIN termbases tb ON CAST(t.termbase_id AS INTEGER) = tb.id
-                WHERE (LOWER(TRIM(t.source_term)) = LOWER(@term)
-                    OR LOWER(RTRIM(TRIM(t.source_term), '.!?,;:')) = LOWER(@term)
-                    OR LOWER(@term) = LOWER(RTRIM(TRIM(t.source_term), '.!?,;:'))
-                    OR LOWER(TRIM(t.target_term)) = LOWER(@term)
-                    OR LOWER(RTRIM(TRIM(t.target_term), '.!?,;:')) = LOWER(@term)
-                    OR LOWER(@term) = LOWER(RTRIM(TRIM(t.target_term), '.!?,;:')))
+                WHERE (LOWER({TSrcWs}) = LOWER(@term)
+                    OR LOWER(RTRIM({TSrcWs}, '.!?,;:')) = LOWER(@term)
+                    OR LOWER(@term) = LOWER(RTRIM({TSrcWs}, '.!?,;:'))
+                    OR LOWER({TTgtWs}) = LOWER(@term)
+                    OR LOWER(RTRIM({TTgtWs}, '.!?,;:')) = LOWER(@term)
+                    OR LOWER(@term) = LOWER(RTRIM({TTgtWs}, '.!?,;:')))
                 ORDER BY ranking ASC, t.source_term ASC";
 
             using (var cmd = new SqliteCommand(sql, _connection))
@@ -774,7 +774,7 @@ namespace Supervertaler.Trados.Core
                         entry.SourceSynonyms.Add(new SynonymEntry { Text = synText, Language = "source" });
                 }
 
-                var key = TermMatcher.NormalizeScriptChars(entry.SourceTerm.Trim().ToLowerInvariant());
+                var key = TermMatcher.IndexKey(entry.SourceTerm);
 
                 // Also index with trailing punctuation stripped
                 var stripped = key.TrimEnd('.', '!', '?', ',', ';', ':');
@@ -795,7 +795,7 @@ namespace Supervertaler.Trados.Core
                 {
                     foreach (var synText in srcSynsForIndex)
                     {
-                        var synKey = TermMatcher.NormalizeScriptChars(synText.Trim().ToLowerInvariant());
+                        var synKey = TermMatcher.IndexKey(synText);
                         if (string.IsNullOrEmpty(synKey) || synKey == key) continue;
 
                         if (!index.ContainsKey(synKey))
@@ -815,7 +815,7 @@ namespace Supervertaler.Trados.Core
                 // Index source abbreviation variant(s) as additional keys
                 foreach (var abbrVariant in entry.GetSourceAbbreviationVariants())
                 {
-                    var abbrKey = TermMatcher.NormalizeScriptChars(abbrVariant.Trim().ToLowerInvariant());
+                    var abbrKey = TermMatcher.IndexKey(abbrVariant);
                     if (string.IsNullOrEmpty(abbrKey) || abbrKey == key) continue;
 
                     if (!index.ContainsKey(abbrKey))
@@ -1352,9 +1352,83 @@ namespace Supervertaler.Trados.Core
         private static readonly char[] TermTrailingPunct = { '.', ',', ';', ':', '!', '?' };
 
         /// <summary>
-        /// Folds Unicode space variants (no-break space, narrow no-break space,
-        /// en/em/thin spaces, ideographic space – see TermMatcher.IsSpaceVariant)
-        /// and tabs to a plain ASCII space, removes zero-width characters
+        /// SQL for a stored term column the way the duplicate checks compare it:
+        /// CR, LF, tab and no-break space read as a space, runs of spaces
+        /// collapsed (up to sixteen), ends trimmed. Terms are stored clean
+        /// (<see cref="SanitizeTermWhitespace"/>), but before 217 a selection's
+        /// soft return was stored as a line break, so an older row can still hold
+        /// one. Compared raw, such a row and the same term typed with a space were
+        /// two different terms to the duplicate check while TermLens
+        /// (<see cref="TermMatcher.IndexKey"/>) showed them as one.
+        ///
+        /// <para>Cost matters: these checks scan the termbase row by row (the
+        /// CAST on termbase_id rules out an index), once per term added, so an
+        /// import of N terms runs N scans. The REPLACE chain therefore runs only
+        /// for a row holding a line break, the one thing older builds let
+        /// through (tabs, no-break spaces and double spaces were already folded
+        /// on every write before 217), and two instr() probes decide that.
+        /// Without the guard a 20,000-term import took about seven minutes;
+        /// probing for all five characters, or one GLOB, still doubled it.</para>
+        /// </summary>
+        internal static string WsSql(string column)
+        {
+            var x = column;
+            foreach (var code in new[] { 13, 10, 9, 160 })
+                x = "REPLACE(" + x + ", char(" + code + "), ' ')";
+            for (int i = 0; i < 4; i++)
+                x = "REPLACE(" + x + ", '  ', ' ')";
+            return "(CASE WHEN instr(" + column + ", char(10)) OR instr(" + column + ", char(13))"
+                 + " THEN TRIM(" + x + ") ELSE TRIM(" + column + ") END)";
+        }
+
+        private static readonly string SrcWs = WsSql("source_term");
+        private static readonly string TgtWs = WsSql("target_term");
+        private static readonly string SynWs = WsSql("synonym_text");
+        private static readonly string TSrcWs = WsSql("t.source_term");
+        private static readonly string TTgtWs = WsSql("t.target_term");
+
+        /// <summary>
+        /// A source/target pair as the duplicate checks compare it, for checking
+        /// many rows in memory (<see cref="ImportRows"/>): whitespace collapsed
+        /// as <see cref="WsSql"/> does it, and lower-cased the way SQLite's
+        /// LOWER() does it - ASCII letters only - so this and the SQL checks
+        /// call the same pairs duplicates.
+        /// </summary>
+        internal static string DuplicateKey(string source, string target)
+            => SqlLower(TermMatcher.CollapseWhitespace(source ?? "")) + "\u0001"
+             + SqlLower(TermMatcher.CollapseWhitespace(target ?? ""));
+
+        private static string SqlLower(string text)
+        {
+            var chars = text.ToCharArray();
+            for (int i = 0; i < chars.Length; i++)
+                if (chars[i] >= 'A' && chars[i] <= 'Z') chars[i] = (char)(chars[i] + 32);
+            return new string(chars);
+        }
+
+        /// <summary>Every stored pair of one termbase as <see cref="DuplicateKey"/> writes it.</summary>
+        private static HashSet<string> ReadDuplicateKeys(SqliteConnection conn, SqliteTransaction tx, long termbaseId)
+        {
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            using (var cmd = new SqliteCommand(
+                "SELECT source_term, target_term FROM termbase_terms WHERE CAST(termbase_id AS INTEGER) = @tbId",
+                conn, tx))
+            {
+                cmd.Parameters.AddWithValue("@tbId", termbaseId);
+                using (var r = cmd.ExecuteReader())
+                {
+                    while (r.Read())
+                        keys.Add(DuplicateKey(r.IsDBNull(0) ? "" : r.GetString(0), r.IsDBNull(1) ? "" : r.GetString(1)));
+                }
+            }
+            return keys;
+        }
+
+        /// <summary>
+        /// Folds every kind of whitespace - line breaks (a soft return picked up
+        /// with a selection), tabs and the Unicode space variants (no-break
+        /// space, narrow no-break space, en/em/thin spaces, ideographic space –
+        /// see TermMatcher.IsTermWhitespace) - to a plain ASCII space, removes zero-width characters
         /// (ZWSP U+200B, word joiner U+2060, BOM U+FEFF), collapses runs of
         /// spaces and trims. Terms picked up from editor selections can carry
         /// these invisible characters (IDML-derived segments are a common
@@ -1372,7 +1446,7 @@ namespace Supervertaler.Trados.Core
                 if (c == '\u200B' || c == '\u2060' || c == '\uFEFF')
                     continue; // zero-width – drop entirely
 
-                var ch = (c == '\t' || TermMatcher.IsSpaceVariant(c)) ? ' ' : c;
+                var ch = TermMatcher.IsTermWhitespace(c) ? ' ' : c;
                 if (ch == ' ')
                 {
                     if (prevSpace) continue; // collapse runs
@@ -1475,15 +1549,18 @@ namespace Supervertaler.Trados.Core
                 // source=A target=B is detected when the user tries to add B→A too.
                 // Handles the case where the same concept was previously stored with
                 // source/target swapped (e.g. due to a direction-mismatched termbase).
-                const string checkSql = @"
+                string checkSql = $@"
                     SELECT id FROM termbase_terms
                     WHERE CAST(termbase_id AS INTEGER) = @tbId
+                      -- One evaluation of the source column per row; the pair test
+                      -- below runs only for the few rows that pass it.
+                      AND LOWER({SrcWs}) IN (LOWER(@source), LOWER(@target))
                       AND (
-                        (LOWER(TRIM(source_term)) = LOWER(@source)
-                         AND LOWER(TRIM(target_term)) = LOWER(@target))
+                        (LOWER({SrcWs}) = LOWER(@source)
+                         AND LOWER({TgtWs}) = LOWER(@target))
                         OR
-                        (LOWER(TRIM(source_term)) = LOWER(@target)
-                         AND LOWER(TRIM(target_term)) = LOWER(@source))
+                        (LOWER({SrcWs}) = LOWER(@target)
+                         AND LOWER({TgtWs}) = LOWER(@source))
                       )
                     LIMIT 1";
 
@@ -1600,6 +1677,12 @@ namespace Supervertaler.Trados.Core
 
                 using (var tx = conn.BeginTransaction())
                 {
+                    // The termbase's pairs, read once. Checking each row with a
+                    // query scanned the whole termbase once per row: about a
+                    // minute for a 20,000-term import, and growing with the
+                    // square of its size.
+                    var existingPairs = ReadDuplicateKeys(conn, tx, termbaseId);
+
                     foreach (var row in rows)
                     {
                         if (row == null) continue;
@@ -1613,25 +1696,20 @@ namespace Supervertaler.Trados.Core
                             source = NormalizeTermForSave(source);
                             target = NormalizeTermForSave(target);
                         }
-
-                        // Bidirectional duplicate check (mirrors InsertTerm).
-                        using (var check = new SqliteCommand(@"
-                            SELECT id FROM termbase_terms
-                            WHERE CAST(termbase_id AS INTEGER) = @tbId
-                              AND (
-                                (LOWER(TRIM(source_term)) = LOWER(@source)
-                                 AND LOWER(TRIM(target_term)) = LOWER(@target))
-                                OR
-                                (LOWER(TRIM(source_term)) = LOWER(@target)
-                                 AND LOWER(TRIM(target_term)) = LOWER(@source))
-                              )
-                            LIMIT 1", conn, tx))
+                        else
                         {
-                            check.Parameters.AddWithValue("@tbId", termbaseId);
-                            check.Parameters.AddWithValue("@source", source);
-                            check.Parameters.AddWithValue("@target", target);
-                            if (check.ExecuteScalar() != null) { result.Duplicates++; continue; }
+                            source = SanitizeTermWhitespace(source);
+                            target = SanitizeTermWhitespace(target);
                         }
+
+                        // Bidirectional duplicate check, compared as InsertTerm compares.
+                        if (existingPairs.Contains(DuplicateKey(source, target))
+                            || existingPairs.Contains(DuplicateKey(target, source)))
+                        {
+                            result.Duplicates++;
+                            continue;
+                        }
+                        existingPairs.Add(DuplicateKey(source, target));
 
                         long termId;
                         using (var cmd = new SqliteCommand(@"
@@ -1957,17 +2035,20 @@ namespace Supervertaler.Trados.Core
                     // in the reverse direction (e.g. from an older buggy insert)
                     // counts as a duplicate and must not be added a second time.
                     // MigrateSchema above guarantees the abbreviation columns exist.
-                    const string checkSql = @"
+                    string checkSql = $@"
                         SELECT id, source_term, target_term,
                                source_abbreviation, target_abbreviation
                         FROM termbase_terms
                         WHERE CAST(termbase_id AS INTEGER) = @tbId
+                          -- One evaluation of the source column per row; the pair test
+                          -- below runs only for the few rows that pass it.
+                          AND LOWER({SrcWs}) IN (LOWER(@source), LOWER(@target))
                           AND (
-                            (LOWER(TRIM(source_term)) = LOWER(@source)
-                             AND LOWER(TRIM(target_term)) = LOWER(@target))
+                            (LOWER({SrcWs}) = LOWER(@source)
+                             AND LOWER({TgtWs}) = LOWER(@target))
                             OR
-                            (LOWER(TRIM(source_term)) = LOWER(@target)
-                             AND LOWER(TRIM(target_term)) = LOWER(@source))
+                            (LOWER({SrcWs}) = LOWER(@target)
+                             AND LOWER({TgtWs}) = LOWER(@source))
                           )
                         LIMIT 1";
 
@@ -2096,10 +2177,10 @@ namespace Supervertaler.Trados.Core
 
                 using (var txn = conn.BeginTransaction())
                 {
-                    const string checkSql = @"
+                    string checkSql = $@"
                         SELECT id FROM termbase_terms
                         WHERE CAST(termbase_id AS INTEGER) = @tbId
-                          AND LOWER(TRIM(source_term)) = LOWER(@source)
+                          AND LOWER({SrcWs}) = LOWER(@source)
                         LIMIT 1";
 
                     const string sql = @"
@@ -2114,7 +2195,9 @@ namespace Supervertaler.Trados.Core
 
                     foreach (var term in terms)
                     {
-                        var trimmed = term.Trim();
+                        // Whitespace cleaned like every other write; the trailing
+                        // punctuation of a non-translatable ("Inc.") is kept.
+                        var trimmed = SanitizeTermWhitespace(term ?? "") ?? "";
                         if (string.IsNullOrEmpty(trimmed)) continue;
 
                         // Skip if this term already exists in the termbase (by source term, since NT has source = target)
@@ -2189,13 +2272,13 @@ namespace Supervertaler.Trados.Core
                 MigrateSchema(conn);
 
                 // Check for duplicate: another entry with the same source+target in the same termbase
-                const string dupSql = @"
+                string dupSql = $@"
                     SELECT COUNT(*) FROM termbase_terms
                     WHERE id <> @id
                       AND CAST(termbase_id AS INTEGER) = (
                           SELECT CAST(termbase_id AS INTEGER) FROM termbase_terms WHERE id = @id)
-                      AND LOWER(TRIM(source_term)) = LOWER(@source)
-                      AND LOWER(TRIM(target_term)) = LOWER(@target)";
+                      AND LOWER({SrcWs}) = LOWER(@source)
+                      AND LOWER({TgtWs}) = LOWER(@target)";
 
                 using (var dup = new SqliteCommand(dupSql, conn))
                 {
@@ -3012,11 +3095,11 @@ namespace Supervertaler.Trados.Core
                         else
                         {
                             // Check for duplicate by source+target (case-insensitive) – skip if exists
-                            using (var dup = new SqliteCommand(@"
+                            using (var dup = new SqliteCommand($@"
                                 SELECT id FROM termbase_terms
                                 WHERE CAST(termbase_id AS INTEGER) = @tbId
-                                  AND LOWER(TRIM(source_term)) = LOWER(@src)
-                                  AND LOWER(TRIM(target_term)) = LOWER(@tgt)
+                                  AND LOWER({SrcWs}) = LOWER(@src)
+                                  AND LOWER({TgtWs}) = LOWER(@tgt)
                                 LIMIT 1", conn, tx))
                             {
                                 dup.Parameters.AddWithValue("@tbId", termbaseId);
@@ -4133,11 +4216,11 @@ namespace Supervertaler.Trados.Core
                 }
 
                 // Check if synonym already exists (case-insensitive)
-                using (var checkCmd = new SqliteCommand(@"
+                using (var checkCmd = new SqliteCommand($@"
                     SELECT COUNT(*) FROM termbase_synonyms
                     WHERE term_id = @termId
                       AND language = @lang
-                      AND LOWER(TRIM(synonym_text)) = LOWER(@text)", conn))
+                      AND LOWER({SynWs}) = LOWER(@text)", conn))
                 {
                     checkCmd.Parameters.AddWithValue("@termId", termId);
                     checkCmd.Parameters.AddWithValue("@lang", language);
