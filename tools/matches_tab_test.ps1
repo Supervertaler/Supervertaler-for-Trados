@@ -882,6 +882,7 @@ try {
             }
             $dlg.StartPosition = 'Manual'; $dlg.Location = New-Object Drawing.Point(-9000, -9000)
             $dlg.Show(); Pump
+            if ($k -ne 1.0) { . (Join-Path $PSScriptRoot 'uncap_window.ps1'); Uncap-Window $dlg }
             $buttons = @(); $labels = @(); $boxes = @(); $stack = @($dlg)
             while ($stack.Count) { $c = $stack[0]; $stack = @($stack | Select-Object -Skip 1); foreach ($kid in $c.Controls) { $stack += $kid
                 if ($kid -is [Windows.Forms.Button]) { $buttons += $kid } elseif ($kid -is [Windows.Forms.CheckBox]) { $boxes += $kid } elseif ($kid -is [Windows.Forms.Label]) { $labels += $kid } } }

@@ -250,8 +250,8 @@ try {
     function L { $l = [Activator]::CreateInstance($listType); foreach ($m in $args) { $l.Add($m) }; , $l }
     function Send($list, [bool]$accepts) { , $forModel.Invoke($null, [object[]]@($list, $accepts)) }
 
-    $q = Q '[Asked while segment 4 of 54 was active]
-Check the bolt.' @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null 'Schroefdraad means screw thread.')) 'segment 4 of 54'
+    # The line break ChatPrompt puts after the tag, not this file's own (CRLF in a Windows checkout).
+    $q = Q "[Asked while segment 4 of 54 was active]`nCheck the bolt." @((Doc 'report.pdf' $pdfBytes $null), (Doc 'terms.docx' $null 'Schroefdraad means screw thread.')) 'segment 4 of 54'
     $out = Send (L $q) $true
     Check ($out[0].Content -match '^\[Asked while segment 4 of 54 was active\]\n\[Attached file: terms.docx\]\nSchroefdraad' -and $out[0].Content -match 'Check the bolt\.$') "text in front of the question, after its segment tag"
     Check (@($out[0].Documents).Count -eq 1 -and $out[0].Documents[0].FileName -eq 'report.pdf' -and $out[0].Documents[0].Data.Length -eq $pdfBytes.Length) "the PDF stays a file for a model that reads PDFs"

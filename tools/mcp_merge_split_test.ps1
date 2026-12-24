@@ -16,7 +16,8 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\mcp_merge_split_test.ps1
 #
-# Runs every build found under src\Supervertaler.Trados\bin\Studio1x\Debug against
+# With -Dll runs that build only (and -StudioDir only that Studio). Without it, runs
+# every build found under src\Supervertaler.Trados\bin\Studio1x (Debug, else Release) against
 # its Studio (Studio 2026 also against the 2026 beta). 32-bit builds run in the
 # 32-bit PowerShell. No Studio is started; nothing outside a temp folder is written.
 #
@@ -35,15 +36,28 @@ $Root = [IO.Path]::GetFullPath($Root)
 if ($Root -like 'D:\Supervertaler*' -or $Root.Length -lt 10) { throw "Refusing to use $Root as the test root." }
 
 if (-not $Child) {
-    $runs = @()
-    foreach ($v in 19, 18, 17) {
-        $d = Join-Path $repo "src\Supervertaler.Trados\bin\Studio$v\Debug\Supervertaler.Trados.dll"
-        if (-not (Test-Path -LiteralPath $d)) { continue }
-        $dirs = if ($v -eq 19) { @('C:\Program Files\Trados\Trados Studio\Studio19', 'C:\Program Files\Trados\Trados Studio\Studio19Beta') }
-                else { @("C:\Program Files (x86)\Trados\Trados Studio\Studio$v") }
-        foreach ($s in $dirs) { if (Test-Path -LiteralPath (Join-Path $s 'Sdl.TranslationStudio.Editor.dll')) { $runs += ,@($d, $s) } }
+    # -Dll: that build only. Without it: every version's Debug build, or its Release build when there is no Debug one.
+    $builds = @()
+    if ($Dll) {
+        if (-not (Test-Path -LiteralPath $Dll)) { throw "No plugin build at $Dll" }
+        $Dll = (Resolve-Path -LiteralPath $Dll).Path
+        if ($Dll -notmatch '\\Studio(17|18|19)\\') { throw "Cannot tell the Studio version from $Dll (expected ...\Studio19\...)" }
+        $builds += ,@([int]$Matches[1], $Dll)
+    } else {
+        foreach ($v in 19, 18, 17) { foreach ($c in 'Debug', 'Release') {
+            $d = Join-Path $repo "src\Supervertaler.Trados\bin\Studio$v\$c\Supervertaler.Trados.dll"
+            if (Test-Path -LiteralPath $d) { $builds += ,@($v, $d); break }
+        } }
     }
-    if ($runs.Count -eq 0) { Write-Host "RESULT: FAILED (no Debug build with an installed Studio)"; exit 1 }
+    $runs = @()
+    foreach ($b in $builds) {
+        $v = $b[0]
+        $dirs = if ($StudioDir) { @($StudioDir) }
+                elseif ($v -eq 19) { @('C:\Program Files\Trados\Trados Studio\Studio19', 'C:\Program Files\Trados\Trados Studio\Studio19Beta') }
+                else { @("C:\Program Files (x86)\Trados\Trados Studio\Studio$v") }
+        foreach ($s in $dirs) { if (Test-Path -LiteralPath (Join-Path $s 'Sdl.TranslationStudio.Editor.dll')) { $runs += ,@($b[1], $s) } }
+    }
+    if ($runs.Count -eq 0) { Write-Host "RESULT: FAILED (no build with an installed Studio)"; exit 1 }
 
     $protected = @('D:\Supervertaler\settings\api-keys.json', (Join-Path $env:APPDATA 'Supervertaler\config.json'),
                    'D:\Supervertaler\resources\supervertaler.db')

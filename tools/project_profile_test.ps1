@@ -190,7 +190,7 @@ public static class ProjectProfileTest {
             var ps = Sidecar();
             var g = new ProjectProfileValues { TranslatePromptPath = "Translate/Gone.md", ProofreadPromptPath = "Proofread/Gone.md" };
             Overlay(ps, g, Local());
-            Check(ps.GetBatchPrompt(false) == "Translate/Gone.md" && ps.GetBatchPrompt(true) == "Proofread/Gone.md",
+            Check(ps.GetBatchPrompt(Supervertaler.Trados.Models.BatchMode.Translate) == "Translate/Gone.md" && ps.GetBatchPrompt(Supervertaler.Trados.Models.BatchMode.Proofread) == "Proofread/Gone.md",
                 "both prompts as stored (the Batch list shows the mode's default for a missing file: batch_prompt_pick_test H)");
             var back = ProjectProfile.FromSidecar(ps, g, Local(), null);
             Check(back.TranslatePromptPath == "Translate/Gone.md" && back.ProofreadPromptPath == "Proofread/Gone.md", "a save keeps them");

@@ -371,7 +371,24 @@ public static class ProofreadSegmentTest
         Console.WriteLine((ok ? "PASS  " : "FAIL  ") + what);
     }
     static string Flat(string s) { return (s ?? "(null)").Replace("\r", "").Replace("\n", " | "); }
-    static object Call(Type t, string name, params object[] args) { return t.GetMethod(name, Any).Invoke(null, args); }
+    // The one method of that name whose parameters take these arguments: some have
+    // an overload for a number and one for its text (SegmentProofread.Lead).
+    static object Call(Type t, string name, params object[] args)
+    {
+        var fits = t.GetMethods(Any).Where(m => m.Name == name && Takes(m.GetParameters(), args)).ToList();
+        if (fits.Count != 1) throw new MissingMethodException(fits.Count + " methods " + t.Name + "." + name + " take these " + args.Length + " arguments");
+        return fits[0].Invoke(null, args);
+    }
+    static bool Takes(ParameterInfo[] ps, object[] args)
+    {
+        if (ps.Length != args.Length) return false;
+        for (int i = 0; i < ps.Length; i++)
+        {
+            var t = ps[i].ParameterType;
+            if (args[i] == null ? t.IsValueType && Nullable.GetUnderlyingType(t) == null : !t.IsInstanceOfType(args[i])) return false;
+        }
+        return true;
+    }
     static void Set(object o, string field, object value) { o.GetType().GetField(field, Any).SetValue(o, value); }
     static object Get(object o, string field) { return o.GetType().GetField(field, Any).GetValue(o); }
 

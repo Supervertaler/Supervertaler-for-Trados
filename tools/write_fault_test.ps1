@@ -240,7 +240,7 @@ public static class WriteFaultTest
     const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     static int Pass, Fail;
     static Assembly P;
-    static MethodInfo ProcessChecked, TryAddTcComment, AddCommentChecked;
+    static MethodInfo TryAddTcComment, AddCommentChecked;
     static IDocumentItemFactory F;
     static IPropertiesFactory PF;
     static string LogPath;
@@ -303,6 +303,29 @@ public static class WriteFaultTest
         catch (TargetInvocationException ex) { return ex.InnerException; }
     }
 
+    // SegmentWriteCheck.ProcessChecked with its arguments matched by NAME, so an
+    // optional parameter added later gets its own default, as in the callers that
+    // do not pass it. A parameter renamed or removed stops the test with its name.
+    static object ProcessCheckedByName(object doc, object pair, string undoName, Action<ISegmentPair, CancelEventArgs> edit,
+        bool comments, bool wordLevel, Action<Exception> faultAfterWrite, bool overTextOnly)
+    {
+        var m = P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true).GetMethod("ProcessChecked", Any);
+        if (m == null) throw new Exception("the build has no SegmentWriteCheck.ProcessChecked");
+        var given = new Dictionary<string, object> {
+            { "doc", doc }, { "pair", pair }, { "undoName", undoName }, { "edit", edit }, { "comments", comments },
+            { "wordLevel", wordLevel }, { "faultAfterWrite", faultAfterWrite }, { "overTextOnly", overTextOnly } };
+        var ps = m.GetParameters();
+        var args = new object[ps.Length];
+        for (int i = 0; i < ps.Length; i++)
+        {
+            if (given.TryGetValue(ps[i].Name, out args[i])) given.Remove(ps[i].Name);
+            else if (ps[i].IsOptional) args[i] = ps[i].DefaultValue;
+            else throw new Exception("ProcessChecked has a new required parameter: " + ps[i].Name);
+        }
+        if (given.Count > 0) throw new Exception("ProcessChecked no longer has: " + string.Join(", ", given.Keys));
+        return m.Invoke(null, args);
+    }
+
     // The plugin's own ProcessChecked, with an edit that sets the target's text.
     static Outcome Write(FakeDocument d, ISegmentPair pair, string text, Action<ISegmentPair> edit = null)
     {
@@ -314,7 +337,7 @@ public static class WriteFaultTest
             sp.Target.Add(T(text));
         };
         Action<Exception> told = ex => o.Told.Add(ex);
-        try { ProcessChecked.Invoke(null, new object[] { d, pair, "Supervertaler", e, false, false, told, false }); }
+        try { ProcessCheckedByName(d, pair, "Supervertaler", e, false, false, told, false); }
         catch (TargetInvocationException ex) { o.Thrown = ex.InnerException; }
         return o;
     }
@@ -328,9 +351,9 @@ public static class WriteFaultTest
         P = Assembly.LoadFrom(pluginPath);
         LogPath = logPath;
         var swc = P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true);
-        ProcessChecked = swc.GetMethod("ProcessChecked", Any);
-        Check(ProcessChecked != null && ProcessChecked.GetParameters().Length == 8, "the build has ProcessChecked with the faultAfterWrite and overTextOnly parameters");
-        if (ProcessChecked == null || ProcessChecked.GetParameters().Length != 8) return 1;
+        var names = swc.GetMethod("ProcessChecked", Any).GetParameters().Select(p => p.Name).ToList();
+        Check(names.Contains("faultAfterWrite") && names.Contains("overTextOnly"), "the build has ProcessChecked with the faultAfterWrite and overTextOnly parameters");
+        if (Fail > 0) return 1;
         TryAddTcComment = P.GetType("Supervertaler.Trados.AiAssistantViewPart", true).GetMethod("TryAddTcComment", Any);
         F = (IDocumentItemFactory)Activator.CreateInstance(Type.GetType(
             "Sdl.FileTypeSupport.Framework.Bilingual.DocumentItemFactory, Sdl.FileTypeSupport.Framework.Implementation", true));

@@ -28,7 +28,7 @@
 #      shows a window (open_project too); the request/response JSON; the gate on
 #      the new endpoints; the tool registry (mcp-tools.json); open_project's notes.
 #
-# Writes nothing to disk. Windows it creates are at (-5000,-5000), never
+# Writes only to a data folder of its own under %TEMP%, deleted at the end. Windows it creates are at (-5000,-5000), never
 # activated, and closed before it ends.
 param(
     [string]$Dll = (Join-Path (Split-Path -Parent $PSScriptRoot) "src\Supervertaler.Trados\bin\Studio19\Debug\Supervertaler.Trados.dll")
@@ -163,6 +163,11 @@ public static class FakeUi
 '@
 [DttResolver]::Register(@((Split-Path $Dll), $studio))
 $plugin = [Reflection.Assembly]::LoadFrom($Dll)
+# Its own data folder: without Studio the plugin notes in its diagnostic log that
+# the editor cannot be reached, and that line went into the real log.
+$dataRoot = Join-Path $env:TEMP ("sv-document-tools-test-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+New-Item -ItemType Directory -Path $dataRoot | Out-Null
+$plugin.GetType('Supervertaler.Core.SupervertalerPaths', $true).GetMethod('Set').Invoke($null, @([string]$dataRoot)) | Out-Null
 $Static = [Reflection.BindingFlags]'Public,NonPublic,Static'
 $Inst = [Reflection.BindingFlags]'Public,NonPublic,Instance'
 function T([string]$n) { $plugin.GetType($n, $true) }
@@ -593,6 +598,8 @@ Check ($mNB.Invoke($null, @('THE TRANSLATABLE FILE X IS NOT A BILINGUAL FILE')) 
 Check ($mNB.Invoke($null, @('The project is in use by another user.')) -eq '' -and $mNB.Invoke($null, @('')) -eq '' -and $mNB.Invoke($null, @([string]$null)) -eq '') 'N3 any other message, or none: no hint'
 
 [FakeUi]::Stop()
+Check (Test-Path -LiteralPath (Join-Path $dataRoot 'trados\logs\diagnostic.log')) "Z the plugin's log lines went to the test's own data folder"
+try { Remove-Item -LiteralPath $dataRoot -Recurse -Force -ErrorAction Stop } catch { Write-Host "note: could not delete $dataRoot" }
 Write-Host ""
 Write-Host "$($checks - $fails)/$checks passed"
 if ($fails -gt 0) { exit 1 }
