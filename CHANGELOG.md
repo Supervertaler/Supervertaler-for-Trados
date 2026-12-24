@@ -11,6 +11,10 @@
 
 ## [18.20.218 / 19.20.218] – Unreleased
 
+### Fixed
+
+- **Three windows are no longer cut off on screens with a high display scaling, such as 250%.** On the Reports tab, the segment number no longer covers half of each finding's tick box. In Edit in EverTM, a message at the bottom is shown whole, also when it needs two lines. In Import termbase, the lists of languages and termbases keep their bottom edge.
+
 ## [18.20.217 / 19.20.217] – 2026-12-24
 
 ### Added

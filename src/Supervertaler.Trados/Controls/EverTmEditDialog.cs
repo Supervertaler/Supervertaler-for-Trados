@@ -24,7 +24,8 @@ namespace Supervertaler.Trados.Controls
     {
         readonly RichTextBox _source, _target;
         readonly Dictionary<string, TextBox> _fields = new Dictionary<string, TextBox>(StringComparer.Ordinal);
-        readonly Label _problem = new Label { AutoSize = false, Dock = DockStyle.Fill, ForeColor = Color.FromArgb(190, 30, 30), TextAlign = ContentAlignment.MiddleLeft };
+        // Wraps in its column and makes the button row taller when it needs a second line.
+        readonly Label _problem = new Label { AutoSize = true, Anchor = AnchorStyles.Left | AnchorStyles.Right, ForeColor = Color.FromArgb(190, 30, 30), TextAlign = ContentAlignment.MiddleLeft };
         readonly List<(string marker, string raw)> _sourceTags, _targetTags;
         readonly VaultCandidate _shown;
         static readonly Color MarkerColor = Color.FromArgb(120, 120, 120);
@@ -83,13 +84,14 @@ namespace Supervertaler.Trados.Controls
                 Dock = DockStyle.Top, Height = 48, Padding = new Padding(12, 8, 12, 0), ForeColor = Color.FromArgb(70, 70, 70),
                 Text = "Changes EverTM only: never your Studio TMs or files. Every copy of this translation becomes the edited one, and the old text won't come back from an import. Several values: separate them with \";\".",
             };
-            var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 44, ColumnCount = 3, Padding = new Padding(12, 6, 12, 8) };
+            var bottom = new TableLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(0, 44), ColumnCount = 3, Padding = new Padding(12, 6, 12, 8) };
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bottom.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            var save = new Button { Text = "Save", AutoSize = true };
-            var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+            var save = new Button { Text = "Save", AutoSize = true, Anchor = AnchorStyles.Right };
+            var cancel = new Button { Text = "Cancel", AutoSize = true, Anchor = AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             save.Click += (s, e) => Save();
+            bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             bottom.Controls.Add(_problem, 0, 0);
             bottom.Controls.Add(save, 1, 0);
             bottom.Controls.Add(cancel, 2, 0);

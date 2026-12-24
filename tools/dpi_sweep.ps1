@@ -221,7 +221,10 @@ $Cases = @{
         $c = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Core.SuperVault.VaultCandidate', $true))
         $c.Id = '1'; $c.SourceRaw = 'Inbouwcontactdoos voor vloeren, wanden en tafelbladen.'; $c.TargetRaw = 'Built-in receptacle for floors, walls and tabletops.'
         $c.Variant = 'nl-NL>en-GB'; $c.Created = [DateTime]::UtcNow.AddDays(-3); $c.CreatedBy = 'PC\user'
-        $t.GetConstructors()[0].Invoke(@($c, 'nl-NL', 'en-GB')) }
+        $f = $t.GetConstructors()[0].Invoke(@($c, 'nl-NL', 'en-GB'))
+        # With a message that needs two lines: until 218 it was cut off at 250%.
+        $t.GetField('_problem', $Any).GetValue($f).Text = 'Target: Formatting marker ' + ((1..24) -join ', ') + ' is missing: put the text back around it, or Cancel.'
+        $f }
     # The built-in example project, as Help > Open example project shows it.
     'AutoPromptBusyForm' = { param($t)
         # A call that never answers: with one that does, the window closes itself.

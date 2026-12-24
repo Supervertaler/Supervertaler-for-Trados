@@ -145,11 +145,21 @@ namespace Supervertaler.Trados.Controls
                 Margin = new Padding(0, 0, 0, DialogScale.Pixels(8))
             });
 
+            // A combo box says it needs less height than Windows gives it at high
+            // scaling (40 px, then 49, at 250%) until its window exists, and the
+            // row kept the first figure and cut the bottom edge off. So its window
+            // is made, in the dialogue's font, before it goes into its row.
+            ComboBox List(Padding margin, bool enabled = true)
+            {
+                var c = new ComboBox { Font = Font, Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = enabled, Margin = margin };
+                c.CreateControl();
+                return c;
+            }
             // ---- Languages (auto-detected from the file) ----
             root.Controls.Add(Caption("Store as source:", 0));
             root.Controls.Add(Caption("Store as target:", 0));
-            _cboSource = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
-            _cboTarget = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(0) };
+            _cboSource = List(new Padding(0, 0, DialogScale.Pixels(8), 0));
+            _cboTarget = List(new Padding(0));
             _cboSource.SelectedIndexChanged += (s, e) => { UpdateCodeLabels(); UpdateExample(); UpdatePreview(); };
             _cboTarget.SelectedIndexChanged += (s, e) => { UpdateCodeLabels(); UpdateExample(); UpdatePreview(); };
             root.Controls.Add(_cboSource);
@@ -191,7 +201,7 @@ namespace Supervertaler.Trados.Controls
             _txtNewName = new TextBox { Dock = DockStyle.Fill, Text = UniqueName(_tb.Name), BackColor = Color.FromArgb(250, 250, 250), Margin = new Padding(0, DialogScale.Pixels(2), 0, DialogScale.Pixels(2)) };
             _rdoNew.CheckedChanged += (s, e) => UpdateDestinationEnabled();
             _rdoExisting = new RadioButton { Text = "Import into:", AutoSize = true, Enabled = _existing.Count > 0, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, DialogScale.Pixels(8), 0) };
-            _cboExisting = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, Enabled = false, Margin = new Padding(0, DialogScale.Pixels(2), 0, DialogScale.Pixels(2)) };
+            _cboExisting = List(new Padding(0, DialogScale.Pixels(2), 0, DialogScale.Pixels(2)), enabled: false);
             _rdoExisting.CheckedChanged += (s, e) => UpdateDestinationEnabled();
             foreach (var tbi in _existing)
                 _cboExisting.Items.Add($"{tbi.Name}  ({tbi.SourceLang} → {tbi.TargetLang})");

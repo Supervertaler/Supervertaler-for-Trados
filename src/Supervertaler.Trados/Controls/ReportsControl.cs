@@ -699,7 +699,7 @@ namespace Supervertaler.Trados.Controls
         private int CardHeaderBottom(IDeviceContext dc)
         {
             var btn = ApplyButtonSize();
-            return Math.Max(6 + SegLabelHeight(), 3 + btn.Height) + CardBlockGap;
+            return Math.Max(6 + Math.Max(SegLabelHeight(), CardTickSize().Height), 3 + btn.Height) + CardBlockGap;
         }
 
         private int _segLabelHeight;
@@ -716,6 +716,26 @@ namespace Supervertaler.Trados.Controls
             }
             return _segLabelHeight;
         }
+
+        private Size _cardTickSize;
+
+        /// <summary>The cards' tick box: the size it says it needs, which grows
+        /// with the display scaling (13 px at 100%, over 30 at 250%).</summary>
+        private Size CardTickSize()
+        {
+            if (_cardTickSize.IsEmpty)
+            {
+                using (var probe = new CheckBox { AutoSize = true })
+                    _cardTickSize = probe.GetPreferredSize(Size.Empty);
+            }
+            return _cardTickSize;
+        }
+
+        /// <summary>Where a card's segment number starts: clear of the tick box.
+        /// Until 218 it was always 26 px, under half the box at 250%.</summary>
+        private int SegLabelLeft() => Math.Max(26, CardTickLeft + CardTickSize().Width + 3);
+
+        private const int CardTickLeft = 8;
 
         private Size _applyButtonSize;
 
@@ -1057,7 +1077,7 @@ namespace Supervertaler.Trados.Controls
             var chk = new CheckBox
             {
                 AutoSize = true,
-                Location = new Point(8, 6),
+                Location = new Point(CardTickLeft, 6),
                 BackColor = Color.Transparent,
                 Cursor = Cursors.Hand,
                 Tag = "chk"
@@ -1066,7 +1086,7 @@ namespace Supervertaler.Trados.Controls
             {
                 Font = CardSegNumFont,
                 ForeColor = TextColor,
-                Location = new Point(26, 6),
+                Location = new Point(SegLabelLeft(), 6),
                 AutoSize = false,
                 AutoEllipsis = true,
                 Tag = "seg"
@@ -1164,7 +1184,7 @@ namespace Supervertaler.Trados.Controls
                     c.Text = "\u26A0 Segment " + label;
                     // Up to the Apply button, or the card's edge: a long file
                     // name is cut with an ellipsis, and the tooltip gives it whole.
-                    int room = cardWidth - 26 - 8 - (info.CanApply ? ApplyButtonSize().Width + 8 : 0);
+                    int room = cardWidth - SegLabelLeft() - 8 - (info.CanApply ? ApplyButtonSize().Width + 8 : 0);
                     var pref = c.GetPreferredSize(Size.Empty);
                     c.Size = new Size(Math.Max(0, Math.Min(pref.Width, room)), SegLabelHeight());
                     _footerTip.SetToolTip(c, pref.Width > room ? "Segment " + issue.Label : null);
@@ -1173,7 +1193,7 @@ namespace Supervertaler.Trados.Controls
                 {
                     var b = (Button)c;
                     b.Size = ApplyButtonSize();
-                    b.Location = new Point(Math.Max(26 + 8, cardWidth - b.Width - 8), 3);
+                    b.Location = new Point(Math.Max(SegLabelLeft() + 8, cardWidth - b.Width - 8), 3);
                     b.Enabled = !_applying;
                     b.Visible = info.CanApply;
                 }
