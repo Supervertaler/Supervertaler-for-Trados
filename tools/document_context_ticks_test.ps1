@@ -95,6 +95,14 @@ $private = [System.Reflection.BindingFlags]'Instance,NonPublic'
 $label = 'Include full document content in AI context'
 $hosts = @()
 function AllControls($c) { foreach ($k in $c.Controls) { $k; AllControls $k } }
+# Where a control is on the tab, whatever row or panel it sits in (the rows are nested layout panels since 213).
+function On($tab, $c) { $tab.RectangleToClient($c.RectangleToScreen($c.ClientRectangle)) }
+# The visible controls a user sees (not the panels that only hold others) that lie over $box.
+function Over($tab, $box) {
+    $b = On $tab $box
+    @(AllControls $tab | Where-Object { $_ -ne $box -and $_.Visible -and $_.Width -gt 0 -and $_.Height -gt 0 -and
+        $_ -isnot [System.Windows.Forms.Panel] -and (On $tab $_).IntersectsWith($b) })
+}
 
 try {
     $settingsType = $asm.GetType('Supervertaler.Trados.Settings.TermLensSettings', $true)
@@ -123,15 +131,17 @@ try {
     $rbTranslate = $batchType.GetField('_rbTranslate', $private).GetValue($batch)
     Check ($null -ne $box -and $box.Visible) "there is a tick box and it is visible"
     Check ($box.Text -eq $label) "it reads '$label' ($($box.Text))"
-    Check ($box.Top -ge $sendTm.Bottom -and $box.Top - $sendTm.Bottom -le 12 -and $box.Left -eq $sendTm.Left) "directly under 'Send TM matches to the AI', aligned with it"
-    Check ($box.Bottom -le $retry.Top) "and above 'Retry segments left empty', not on top of it"
-    Check ($box.Right -le $batch.ClientSize.Width) "inside the tab ($($box.Right) of $($batch.ClientSize.Width))"
-    $over = @($batch.Controls | Where-Object { $_ -ne $box -and $_.Visible -and $_.Bounds.IntersectsWith($box.Bounds) })
+    $b = On $batch $box; $s = On $batch $sendTm
+    Check ($b.Top -ge $s.Bottom -and $b.Top - $s.Bottom -le 12 -and $b.Left -eq $s.Left) "directly under 'Send TM matches to the AI', aligned with it"
+    Check ($b.Bottom -le (On $batch $retry).Top) "and above 'Retry segments left empty', not on top of it"
+    Check ($b.Right -le $batch.ClientSize.Width) "inside the tab ($($b.Right) of $($batch.ClientSize.Width))"
+    $over = @(Over $batch $box)
     Check ($over.Count -eq 0) "no other control of the tab overlaps it in Translate mode ($($over.Count))"
     $rbProofread.Checked = $true; [System.Windows.Forms.Application]::DoEvents()
-    Check ($box.Visible -and -not $sendTm.Visible -and $targetOnly.Visible) "Proofread mode: still visible (Send TM matches is not)"
-    $over = @($batch.Controls | Where-Object { $_ -ne $box -and $_.Visible -and $_.Bounds.IntersectsWith($box.Bounds) })
-    Check ($over.Count -eq 0 -and $box.Top -ge $targetOnly.Bottom) "and under 'Translation only (no source)', overlapping nothing ($($over.Count))"
+    # Send TM matches stays too since 214: Proofread and Revise can send the TM's matches.
+    Check ($box.Visible -and $sendTm.Visible -and $targetOnly.Visible) "Proofread mode: still visible, with Send TM matches and Translation only"
+    $over = @(Over $batch $box)
+    Check ($over.Count -eq 0 -and (On $batch $box).Top -ge (On $batch $targetOnly).Bottom) "and under 'Translation only (no source)', overlapping nothing ($($over.Count))"
     $rbTranslate.Checked = $true; [System.Windows.Forms.Application]::DoEvents()
 
     $script:batchChanges = 0

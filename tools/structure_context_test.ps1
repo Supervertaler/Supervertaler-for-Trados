@@ -190,18 +190,27 @@ Check ($Sentinel.GetField('StripPattern').GetValue($null) -eq '^\[#[^\]]*\]\s*')
 
 # ---- the rule in the system prompt --------------------------------------------------------
 $build = $Prompt.GetMethod('BuildSystemPrompt', $Static)
-function Sys($mode) {
-    $m = [Enum]::Parse($ModeT, $mode)
-    return $build.Invoke($null, @('Dutch', 'English', $null, $null, $null, $null, 500, $true, $null, $m))
+# Arguments by name; whatever is not given gets the parameter's own default.
+function Build([hashtable]$given) {
+    $ps = $build.GetParameters()
+    foreach ($k in $given.Keys) { if (@($ps | Where-Object { $_.Name -eq $k }).Count -ne 1) { throw "BuildSystemPrompt no longer has a parameter '$k'" } }
+    $a = New-Object 'object[]' $ps.Count
+    for ($i = 0; $i -lt $ps.Count; $i++) {
+        if ($given.ContainsKey($ps[$i].Name)) { $a[$i] = $given[$ps[$i].Name] }
+        elseif ($ps[$i].IsOptional) { $a[$i] = $ps[$i].DefaultValue }
+        else { throw "BuildSystemPrompt has a new required parameter '$($ps[$i].Name)'" }
+    }
+    return $build.Invoke($null, $a)
 }
+function Sys($mode) { Build @{ sourceLang = 'Dutch'; targetLang = 'English'; structureContext = [Enum]::Parse($ModeT, $mode) } }
 $off = Sys 'Off'; $markers = Sys 'Markers'; $unavailable = Sys 'Unavailable'
-$legacy = $build.Invoke($null, @('Dutch', 'English', $null, $null, $null, $null, 500, $true, $null, [Enum]::Parse($ModeT, 'Off')))
+$legacy = Build @{ sourceLang = 'Dutch'; targetLang = 'English' }
 Check ($off -notmatch 'DOCUMENT STRUCTURE') 'Off: no structure section'
-Check ($off -eq $legacy) 'Off: byte-identical to the pre-#109 prompt'
+Check ($off -eq $legacy) 'Off: byte-identical to a call that does not mention structure'
 Check ($markers -match '# DOCUMENT STRUCTURE' -and $markers.Contains($Sentinel.GetField('PreambleRule').GetValue($null))) 'Markers: the preamble rule ships'
 Check ($unavailable.Contains($Sentinel.GetField('FallbackRule').GetValue($null)) -and -not $unavailable.Contains('[#')) 'Unavailable: the fallback rule ships, no sentinel mentioned'
 Check ($markers.IndexOf('# DOCUMENT STRUCTURE') -lt $markers.Length) 'rule sits in the plugin preamble, ahead of any custom prompt'
-$withCustom = $build.Invoke($null, @('Dutch', 'English', 'MY OWN PROMPT', $null, $null, $null, 500, $true, $null, [Enum]::Parse($ModeT, 'Markers')))
+$withCustom = Build @{ sourceLang = 'Dutch'; targetLang = 'English'; customPromptContent = 'MY OWN PROMPT'; structureContext = [Enum]::Parse($ModeT, 'Markers') }
 Check ($withCustom.IndexOf('# DOCUMENT STRUCTURE') -lt $withCustom.IndexOf('MY OWN PROMPT')) 'rule precedes the user prompt, so it reaches prompts the plugin did not write'
 
 # ---- a real file, when one is at hand -------------------------------------------------------

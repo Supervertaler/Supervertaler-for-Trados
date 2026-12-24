@@ -95,6 +95,7 @@ if ($DpiAware) {
 $tag = if ($DpiAware -or $Simulate) { '@HI' } else { '@LO' }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+. (Join-Path $PSScriptRoot 'uncap_window.ps1')
 # A dialog built with empty arguments can throw from a timer or Load handler. Left to
 # WinForms that pops up ".NET Framework: unhandled exception" on the user's screen
 # (it did, 2 Dec 2026). Swallow it here: the sweep reports layout, not behaviour.
@@ -338,7 +339,7 @@ foreach ($t in $types) {
             foreach ($c in $stack) { if ($c -is [Windows.Forms.ComboBox] -and $pass -eq 0) { $h = $c.Height; $c.Height = $h + 1; $c.Height = $h } }
             for ($i = $stack.Count - 1; $i -ge 0; $i--) { $stack[$i].PerformLayout() }
             [Windows.Forms.Application]::DoEvents()
-        } }
+        }; Uncap-Window $form }
         Emit $name "STATUS built"
         $client = $form.ClientRectangle
 

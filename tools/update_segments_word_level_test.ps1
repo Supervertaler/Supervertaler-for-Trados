@@ -1060,6 +1060,29 @@ public static class WordLevelWriteTest
             + sw2.ElapsedMilliseconds + " ms; coarse by design above the diff's size limit)");
     }
 
+    // SegmentWriteCheck.ProcessChecked with its arguments matched by NAME, so an
+    // optional parameter added later gets its own default, as in the callers that
+    // do not pass it. A parameter renamed or removed stops the test with its name.
+    static object ProcessCheckedByName(object doc, object pair, string undoName, Action<ISegmentPair, CancelEventArgs> edit,
+        bool comments, bool wordLevel, Action<Exception> faultAfterWrite, bool overTextOnly)
+    {
+        var m = P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true).GetMethod("ProcessChecked", Any);
+        if (m == null) throw new Exception("the build has no SegmentWriteCheck.ProcessChecked");
+        var given = new Dictionary<string, object> {
+            { "doc", doc }, { "pair", pair }, { "undoName", undoName }, { "edit", edit }, { "comments", comments },
+            { "wordLevel", wordLevel }, { "faultAfterWrite", faultAfterWrite }, { "overTextOnly", overTextOnly } };
+        var ps = m.GetParameters();
+        var args = new object[ps.Length];
+        for (int i = 0; i < ps.Length; i++)
+        {
+            if (given.TryGetValue(ps[i].Name, out args[i])) given.Remove(ps[i].Name);
+            else if (ps[i].IsOptional) args[i] = ps[i].DefaultValue;
+            else throw new Exception("ProcessChecked has a new required parameter: " + ps[i].Name);
+        }
+        if (given.Count > 0) throw new Exception("ProcessChecked no longer has: " + string.Join(", ", given.Keys));
+        return m.Invoke(null, args);
+    }
+
     // ── E: find_and_replace and SuperSearch's Replace ─────────────────
     sealed class Replaced { public string Mode, Note; public Exception Error; }
     static Replaced Replace(FakeDocument d, string find, string with)
@@ -1070,8 +1093,7 @@ public static class WordLevelWriteTest
         var r = new Replaced();
         try
         {
-            var o = P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true).GetMethod("ProcessChecked", Any)
-                .Invoke(null, new object[] { d, d.Pairs[0], "Supervertaler MCP", edit, false, true, null, false });
+            var o = ProcessCheckedByName(d, d.Pairs[0], "Supervertaler MCP", edit, false, true, null, false);
             if (o != null)
             {
                 r.Mode = (string)o.GetType().GetField("RevisionMode").GetValue(o);
@@ -1118,8 +1140,7 @@ public static class WordLevelWriteTest
         var r = new Replaced();
         try
         {
-            var o = P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true).GetMethod("ProcessChecked", Any)
-                .Invoke(null, new object[] { d, d.Pairs[0], "Supervertaler", edit, false, true, null, overTextOnly });
+            var o = ProcessCheckedByName(d, d.Pairs[0], "Supervertaler", edit, false, true, null, overTextOnly);
             if (o != null)
             {
                 r.Mode = (string)o.GetType().GetField("RevisionMode").GetValue(o);
@@ -1181,8 +1202,7 @@ public static class WordLevelWriteTest
             wrap.Invoke(null, new object[] { sp.Target, on, 1, text, Severity.Medium });
         try
         {
-            P.GetType("Supervertaler.Trados.Core.SegmentWriteCheck", true).GetMethod("ProcessChecked", Any)
-                .Invoke(null, new object[] { d, d.Pairs[0], "Supervertaler MCP", edit, true, false, null, false });
+            ProcessCheckedByName(d, d.Pairs[0], "Supervertaler MCP", edit, true, false, null, false);
             return null;
         }
         catch (TargetInvocationException ex) { return ex.InnerException; }
