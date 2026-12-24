@@ -326,10 +326,16 @@ namespace Supervertaler.Trados.VoiceControl
         }
 
         /// <summary>
-        /// 217: turns a saved keystroke command that presses Alt+Down or Alt+Up (the quick-add
-        /// keys until 217, and what "add term" / "add project term" sent) into the internal
-        /// action that runs quick-add directly, whatever keys it is on. Pressing the old keys
-        /// would now reach Studio's Focus Next/Previous Row. True if anything changed.
+        /// 217: turns the built-in "add term" / "add project term" commands, as saved before 217
+        /// (a keystroke pressing Alt+Down / Alt+Up, the quick-add keys until then), into the
+        /// internal action that runs quick-add directly, whatever keys it is on. Pressing the old
+        /// keys would now reach Studio's Focus Next/Previous Row. True if anything changed.
+        ///
+        /// <para>Only those two: a command is taken for the built-in one by its phrase or by the
+        /// built-in description, and the key must be the one that command pressed. A command the
+        /// translator made to press Alt+Down (Studio's own Focus Next Row) is left alone, at
+        /// this load and every later one; a migrated command no longer matches, so this changes
+        /// a file once.</para>
         /// </summary>
         internal static bool MigrateQuickAddKeystrokes(List<VoiceCommand> commands)
         {
@@ -338,16 +344,27 @@ namespace Supervertaler.Trados.VoiceControl
             {
                 if (c == null || !string.Equals(c.ActionType, "keystroke", StringComparison.OrdinalIgnoreCase)) continue;
                 var key = (c.Action ?? "").Replace(" ", "").ToLowerInvariant();
-                string to = key == "alt+down" ? "quick_add_term" : key == "alt+up" ? "quick_add_project_term" : null;
+                var phrase = (c.Phrase ?? "").Trim();
+                string to = null;
+                if (key == "alt+down" && (phrase.Equals("add term", StringComparison.OrdinalIgnoreCase) ||
+                                          c.Description == OldWriteDescription))
+                    to = "quick_add_term";
+                else if (key == "alt+up" && (phrase.Equals("add project term", StringComparison.OrdinalIgnoreCase) ||
+                                             c.Description == OldProjectDescription))
+                    to = "quick_add_project_term";
                 if (to == null) continue;
                 c.ActionType = "internal";
                 c.Action = to;
-                if (c.Description != null)
-                    c.Description = c.Description.Replace("(Alt+Down)", "(Ctrl+Shift+Down)").Replace("(Alt+Up)", "(Ctrl+Shift+Up)");
+                if (c.Description == OldWriteDescription) c.Description = "Quick-add selection to the write termbases (Ctrl+Shift+Down)";
+                else if (c.Description == OldProjectDescription) c.Description = "Quick-add selection to the project termbase (Ctrl+Shift+Up)";
                 changed = true;
             }
             return changed;
         }
+
+        // The built-in descriptions before 217.
+        private const string OldWriteDescription = "Quick-add selection to the write termbases (Alt+Down)";
+        private const string OldProjectDescription = "Quick-add selection to the project termbase (Alt+Up)";
 
         public static void Save(List<VoiceCommand> commands)
         {

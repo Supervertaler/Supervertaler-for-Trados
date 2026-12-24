@@ -23,7 +23,7 @@ namespace Supervertaler.Trados.Core
     /// plugins' manifests at every start, so the new defaults reach everyone who never changed the quick-add keys,
     /// existing users included, not just new installs. Someone who did change them keeps their own keys.</para>
     ///
-    /// <para><b>What this does</b> (<see cref="OfferOnce"/>): once, at start-up, reads the four bindings and, if
+    /// <para><b>What this does</b> (<see cref="OfferOnce"/>): once per Studio version, computer and Windows user, at start-up, reads the four bindings and, if
     /// quick-add is blocked, offers to clear Studio's two; if the user is still on Alt+Down / Alt+Up, suggests the new
     /// keys and offers to switch. It changes nothing unless the user clicks the button, and only those four bindings.
     /// It does exactly what Options › Keyboard Shortcuts › OK does: <c>IActionService.UpdateShortcuts</c> in Studio
@@ -47,8 +47,36 @@ namespace Supervertaler.Trados.Core
         internal const string StudioNextRowContentId = "SelectNextRowContentAction";
         internal const string StudioPreviousRowContentId = "SelectPreviousRowContentAction";
 
-        /// <summary>Id in <see cref="AnnouncementState"/> (announcements.json in the settings folder).</summary>
-        internal const string OfferId = "quick-add-keys-217";
+        /// <summary>
+        /// Start of the id recorded in <see cref="AnnouncementState"/> once the offer has been made; see
+        /// <see cref="OfferIdFor"/>.
+        /// </summary>
+        internal const string OfferIdPrefix = "quick-add-keys-217";
+
+        /// <summary>
+        /// The id recorded for one Studio version, on one computer, for one Windows user: where key bindings live.
+        /// announcements.json is in the settings folder, which Studio 2022, 2024 and 2026 share and which may be synced
+        /// between computers, so a single id would let the first Studio to start use up the offer for all the others,
+        /// leaving quick-add dead on their keys with no word said. The computer and user go in as a short hash, so the
+        /// synced file names neither. "quick-add-keys-217-s19-1a2b3c4d".
+        /// </summary>
+        internal static string OfferIdFor(int studioMajor, string machine, string user)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                var bytes = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(
+                    (machine ?? "").ToUpperInvariant() + "\\" + (user ?? "").ToUpperInvariant()));
+                var hash = string.Concat(bytes.Take(4).Select(x => x.ToString("x2")));
+                return OfferIdPrefix + "-s" + studioMajor + "-" + hash;
+            }
+        }
+
+        /// <summary>
+        /// <see cref="OfferIdFor"/> here. The plugin's major version is the Studio it was built for (17 = 2022,
+        /// 18 = 2024, 19 = 2026), and each Studio loads only its own build.
+        /// </summary>
+        internal static string OfferId =>
+            OfferIdFor(typeof(QuickAddKeys).Assembly.GetName().Version.Major, Environment.MachineName, Environment.UserName);
 
         internal enum Situation
         {
@@ -131,9 +159,27 @@ namespace Supervertaler.Trados.Core
         }
 
         internal static readonly string NotDone =
-            "Supervertaler could not change the Trados shortcuts, so nothing has changed.\n\n" +
+            "Supervertaler could not change the Trados shortcuts, so nothing has changed.\n\n" + ManualSteps;
+
+        /// <summary>After a failed change that could not be fully undone: what quick-add is on now, as Studio reports it.</summary>
+        internal static string PartlyDone(Bindings now) =>
+            "Supervertaler could change only some of the Trados shortcuts. Quick-add to your write termbases is now on " +
+            Describe(now?.Write) + ", quick-add to the project termbase on " + Describe(now?.Project) + ".\n\n" + ManualSteps;
+
+        private const string ManualSteps =
             "To do it yourself: open " + OptionsPlace + ", search for Select Next Row Content and Select Previous " +
-            "Row Content, and delete their shortcuts.";
+            "Row Content, delete their shortcuts, and check the two quick-add shortcuts under Supervertaler for Trados.";
+
+        /// <summary>The message after Apply: Done, NotDone or PartlyDone, chosen by what Studio reports now.</summary>
+        internal static string Outcome(bool ok, Bindings before, Bindings now) =>
+            ok ? Done(now) : Same(before, now) ? NotDone : PartlyDone(now);
+
+        internal static bool Same(Bindings a, Bindings b) =>
+            a != null && b != null && SameKeys(a.Write, b.Write) && SameKeys(a.Project, b.Project) &&
+            SameKeys(a.StudioNext, b.StudioNext) && SameKeys(a.StudioPrevious, b.StudioPrevious);
+
+        private static bool SameKeys(Keys[] a, Keys[] b) =>
+            a != null && b != null && a.OrderBy(k => k).SequenceEqual(b.OrderBy(k => k));
 
         internal static string HelpUrl => "https://docs.supervertaler.com/" + HelpSystem.Topics.KeyboardShortcuts;
 
@@ -143,26 +189,29 @@ namespace Supervertaler.Trados.Core
                 : new AnnouncementDialog(BlockedIntro, BlockedMessage, HelpUrl, LinkLabel, Decline, BlockedAccept);
 
         /// <summary>
-        /// At start-up, once ever, after the other notices: tells a user whose quick-add is blocked or still on the old
+        /// At start-up, once per Studio version, computer and Windows user (<see cref="OfferId"/>), after the other notices: tells a user whose quick-add is blocked or still on the old
         /// keys, and offers to fix it with one click. Never throws, never holds up the start.
         /// </summary>
         public static void OfferOnce(Control anchor)
         {
             try
             {
-                if (AnnouncementState.HasBeenShown(OfferId)) return;
+                var offerId = OfferId;
+                if (AnnouncementState.HasBeenShown(offerId)) return;
                 StartupNotices.Enqueue(anchor, "quick-add-keys", owner =>
                 {
                     // On the UI thread, with Studio up: where Studio's action service is meant to be used.
                     var studio = StudioActions.Find(out var why);
-                    var situation = studio == null ? Situation.Unknown : Classify(studio.Read());
+                    var before = studio?.Read();
+                    var situation = studio == null ? Situation.Unknown : Classify(before);
                     if (situation == Situation.Unknown)
                     {
                         Log("not checked: " + (studio == null ? why : "a binding could not be read") + ". Nothing shown.");
                         return;
                     }
                     // Recorded before it is shown, so closing it by any means, or Studio closing meanwhile, ends it.
-                    AnnouncementState.MarkShown(OfferId);
+                    // Also when there is nothing to say: this Studio, here, is in order, and only a user changes it.
+                    AnnouncementState.MarkShown(offerId);
                     if (situation == Situation.Nothing) return;
 
                     using (var dlg = CreateDialog(situation))
@@ -175,7 +224,9 @@ namespace Supervertaler.Trados.Core
                     }
                     bool ok = Apply(studio, situation);
                     Log("offered (" + situation + "), accepted: " + (ok ? "done." : "the change did not take."));
-                    MessageBox.Show(owner, ok ? Done(studio.Read()) : NotDone, "Supervertaler for Trados", MessageBoxButtons.OK,
+                    Bindings now = null;
+                    try { now = studio.Read(); } catch { }
+                    MessageBox.Show(owner, Outcome(ok, before, now), "Supervertaler for Trados", MessageBoxButtons.OK,
                         ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
                 });
             }
@@ -183,35 +234,62 @@ namespace Supervertaler.Trados.Core
         }
 
         /// <summary>
-        /// Frees the new keys (Studio's two actions lose them; their other keys, if any, stay) and, for
+        /// Frees the new keys (Studio's two actions lose them; their other keys, if any, stay) and then, for
         /// <see cref="Situation.OldKeys"/>, moves the quick-add actions onto them. Then reads everything back: true only
         /// if quick-add now works on both new keys.
+        ///
+        /// <para>Studio's keys go first, so a failure part-way leaves quick-add where it was rather than on keys Studio
+        /// still holds. And a failure, a throw or a change that did not take, puts every binding changed so far back
+        /// as it was, newest first, each on its own; what that achieved is for the caller to read back
+        /// (<see cref="Outcome"/>).</para>
         /// </summary>
         internal static bool Apply(StudioActions studio, Situation situation)
         {
+            var changed = new System.Collections.Generic.List<Tuple<string, Keys[]>>();   // id, keys before
             try
             {
                 var b = studio.Read();
-                if (situation == Situation.OldKeys)
+                void Change(string id, Keys[] was, Keys[] to)
                 {
-                    studio.Set(WriteActionId, new[] { NewWriteKeys });
-                    studio.Set(ProjectActionId, new[] { NewProjectKeys });
+                    changed.Add(Tuple.Create(id, was));
+                    studio.Set(id, to);
                 }
                 if (Has(b.StudioNext, NewWriteKeys))
-                    studio.Set(StudioNextRowContentId, b.StudioNext.Where(k => k != NewWriteKeys).ToArray());
+                    Change(StudioNextRowContentId, b.StudioNext, b.StudioNext.Where(k => k != NewWriteKeys).ToArray());
                 if (Has(b.StudioPrevious, NewProjectKeys))
-                    studio.Set(StudioPreviousRowContentId, b.StudioPrevious.Where(k => k != NewProjectKeys).ToArray());
+                    Change(StudioPreviousRowContentId, b.StudioPrevious, b.StudioPrevious.Where(k => k != NewProjectKeys).ToArray());
+                if (situation == Situation.OldKeys)
+                {
+                    Change(WriteActionId, b.Write, new[] { NewWriteKeys });
+                    Change(ProjectActionId, b.Project, new[] { NewProjectKeys });
+                }
 
                 var after = studio.Read();
                 var now = Classify(after);
-                if (situation == Situation.OldKeys)
-                    return now == Situation.Nothing && Has(after.Write, NewWriteKeys) && Has(after.Project, NewProjectKeys);
-                return now != Situation.Blocked && now != Situation.Unknown;
+                bool ok = situation == Situation.OldKeys
+                    ? now == Situation.Nothing && Has(after.Write, NewWriteKeys) && Has(after.Project, NewProjectKeys)
+                    : now != Situation.Blocked && now != Situation.Unknown;
+                if (!ok)
+                {
+                    Log("change did not take (" + now + "); putting the bindings back.");
+                    Restore(studio, changed);
+                }
+                return ok;
             }
             catch (Exception ex)
             {
-                Log("change failed: " + Inner(ex).Message);
+                Log("change failed: " + Inner(ex).Message + "; putting the bindings back.");
+                Restore(studio, changed);
                 return false;
+            }
+        }
+
+        private static void Restore(StudioActions studio, System.Collections.Generic.List<Tuple<string, Keys[]>> changed)
+        {
+            for (int i = changed.Count - 1; i >= 0; i--)
+            {
+                try { studio.Set(changed[i].Item1, changed[i].Item2); }
+                catch (Exception ex) { Log("could not put " + changed[i].Item1 + " back: " + Inner(ex).Message); }
             }
         }
 

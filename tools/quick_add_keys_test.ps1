@@ -10,13 +10,16 @@
 #     still on Alt, mixed, own keys, a Studio action with a second key, unreadable bindings);
 #  C  the reflection, against stand-ins with the 2024/2026 shape (IActionService.GetShortcuts /
 #     UpdateShortcuts) and the 2022 shape (IActionInfo.Shortcuts): read, free the keys, switch,
-#     a Studio action's other keys kept, and the failure paths (Studio refuses the change; an action
-#     id Studio does not have; members missing);
+#     a Studio action's other keys kept, and the failure paths (Studio refuses the change; a failure at
+#     each of the four changes, which must all be put back; the undo failing too; a change Studio drops
+#     silently; an action id Studio does not have; members missing);
 #  D  the real Studio types (Sdl.Desktop.Platform.dll of the Studio this build is for) have what the
 #     reflection looks for, and which API it would use;
+#  S  the offer is recorded per Studio version, computer and Windows user (the settings folder is shared by
+#     every Studio and may be synced), under a hash rather than the computer's name;
 #  E  outside Studio there is no action service: the notice is neither shown nor recorded;
-#  F  voice: "add term" / "add project term" run the actions directly, and a saved command file that
-#     still presses Alt+Down / Alt+Up is moved over once;
+#  F  voice: "add term" / "add project term" run the actions directly; the built-in commands as saved
+#     before 217 are moved over once, and the user's own commands on Alt+Down / Alt+Up are left alone;
 #  G  both notices at 100%, 125% and 250% (simulated) and at the main screen's real scaling: buttons
 #     and text whole. Pictures go into -Pictures (default .dev\quick-add-keys, gitignored).
 #
@@ -53,7 +56,7 @@ if (-not $Case) {
     New-Item -ItemType Directory -Force -Path $Root, $Pictures | Out-Null
     $runs = @(
         @('-Case', 'defaults'), @('-Case', 'classify'), @('-Case', 'reflection'), @('-Case', 'realtypes'),
-        @('-Case', 'outside'), @('-Case', 'voice'),
+        @('-Case', 'scope'), @('-Case', 'outside'), @('-Case', 'voice'),
         @('-Case', 'dialog', '-Simulate', '100'), @('-Case', 'dialog', '-Simulate', '125'), @('-Case', 'dialog', '-Simulate', '250'), @('-Case', 'dialog', '-DpiAware')
     )
     $total = 0; $failed = 0; $bad = $false
@@ -212,22 +215,35 @@ namespace QakFake
     public interface IInfo22 { string Id { get; } Keys[] Shortcuts { get; set; } }
     public interface IService22 { IEnumerable Actions { get; } }
     public interface INoWay { IEnumerable Actions { get; } }
+    // Every change through either API counts as one call: FailAt makes call n throw (FailFrom: n and every later
+    // one, so the undo fails too), IgnoreId makes changes to that action vanish without a word.
+    public static class Fault
+    {
+        public static bool Refuse; public static int FailAt; public static bool FailFrom; public static int Calls; public static string IgnoreId;
+        public static void Reset() { Refuse = false; FailAt = 0; FailFrom = false; Calls = 0; IgnoreId = null; }
+        public static bool Hit(string id)
+        {
+            if (Refuse) throw new InvalidOperationException("refused");
+            Calls++;
+            if (FailAt > 0 && (Calls == FailAt || (FailFrom && Calls > FailAt))) throw new InvalidOperationException("refused at call " + Calls);
+            return id != IgnoreId;
+        }
+    }
     public class Info : IInfo, IInfo22
     {
-        public static bool Refuse;
         Keys[] _keys = new Keys[0];
         public string Id { get; set; }
-        public Keys[] Shortcuts { get { return _keys; } set { if (Refuse) throw new InvalidOperationException("refused"); _keys = value; } }
+        public void SetRaw(Keys[] k) { _keys = k; }
+        public Keys[] Shortcuts { get { return _keys; } set { if (Fault.Hit(Id)) _keys = value; } }
     }
     public class Service : IService, IService22, INoWay
     {
         public List<Info> List = new List<Info>();
-        public bool Refuse;
         public int Updates;
         public IEnumerable Actions { get { return List; } }
         public Keys[] GetShortcuts(string id) { return List.First(i => i.Id == id).Shortcuts; }
-        public void UpdateShortcuts(IInfo info, Keys[] keys) { if (Refuse) throw new InvalidOperationException("refused"); Updates++; ((Info)info).Shortcuts = keys; }
-        public Info Add(string id, params Keys[] keys) { var i = new Info { Id = id, Shortcuts = keys }; List.Add(i); return i; }
+        public void UpdateShortcuts(IInfo info, Keys[] keys) { bool take = Fault.Hit(info.Id); Updates++; if (take) ((Info)info).SetRaw(keys); }
+        public Info Add(string id, params Keys[] keys) { var i = new Info { Id = id }; i.SetRaw(keys); List.Add(i); return i; }
     }
 }
 '@
@@ -241,6 +257,7 @@ namespace QakFake
         }
         function Apply($sa, [string]$sit) { [bool]$QT.GetMethod('Apply', $Any).Invoke($null, @($sa, (Sit $sit))) }
         function Read($sa) { $ActT.GetMethod('Read').Invoke($sa, @()) }
+        function Outcome([bool]$ok, $b, $n) { [string]$QT.GetMethod('Outcome', $Any).Invoke($null, @($ok, $b, $n)) }
         function KeysOf($svc, [string]$id) { ($svc.List | Where-Object { $_.Id -eq $id }).Shortcuts }
         # A null piped on runs the block once, so drop nulls (an empty key list reads back as null).
         function Same($a, $s) { $b = KL $s; ((@($a) | Where-Object { $_ -ne $null } | ForEach-Object { [int]$_ }) -join ',') -eq ((@($b) | Where-Object { $_ -ne $null } | ForEach-Object { [int]$_ }) -join ',') }
@@ -280,10 +297,46 @@ namespace QakFake
             # Studio refuses the change.
             $svc = New-Service 'Ctrl+Shift+Down' 'Ctrl+Shift+Up' 'Ctrl+Shift+Down' 'Ctrl+Shift+Up'
             $f = Get-Actions $svc $shape[1] $shape[2]
-            $svc.Refuse = $true; [QakFake.Info]::Refuse = $true
+            [QakFake.Fault]::Reset(); [QakFake.Fault]::Refuse = $true
             $ok = Apply $f.Actions 'Blocked'
-            $svc.Refuse = $false; [QakFake.Info]::Refuse = $false
+            [QakFake.Fault]::Reset()
             Check (-not $ok -and (Same (KeysOf $svc $IdN) 'Ctrl+Shift+Down')) "C11 ${name}: Studio refuses: reported as not done, nothing claimed"
+
+            # A failure at each change in turn: everything changed so far is put back, and the message says nothing changed.
+            # Order: Studio's next, Studio's previous, then (Switch only) quick-add write, quick-add project.
+            foreach ($fc in @(@('Blocked', 'Ctrl+Shift+Down', 'Ctrl+Shift+Up', 2), @('OldKeys', 'Alt+Down', 'Alt+Up', 4))) {
+                for ($n = 1; $n -le $fc[3]; $n++) {
+                    $svc = New-Service $fc[1] $fc[2] 'Ctrl+Shift+Down|F11' 'Ctrl+Shift+Up'
+                    $f = Get-Actions $svc $shape[1] $shape[2]
+                    $before = Read $f.Actions
+                    [QakFake.Fault]::Reset(); [QakFake.Fault]::FailAt = $n
+                    $ok = Apply $f.Actions $fc[0]
+                    [QakFake.Fault]::Reset()
+                    $now = Read $f.Actions
+                    $msg = Outcome $ok $before $now
+                    $back = (Same (KeysOf $svc $IdW) $fc[1]) -and (Same (KeysOf $svc $IdP) $fc[2]) -and (Same (KeysOf $svc $IdN) 'Ctrl+Shift+Down|F11') -and (Same (KeysOf $svc $IdV) 'Ctrl+Shift+Up')
+                    Check (-not $ok -and $back -and $msg -eq [string]$QT.GetField('NotDone', $Any).GetValue($null)) "C16 ${name}: $($fc[0]), change $n of $($fc[3]) fails: all four put back, 'nothing has changed' is true"
+                }
+            }
+            # The undo fails too, from the write action on: Studio's keys are free, quick-add stays on Alt (never on keys
+            # Studio holds), and the message says what quick-add is on now.
+            $svc = New-Service 'Alt+Down' 'Alt+Up' 'Ctrl+Shift+Down' 'Ctrl+Shift+Up'
+            $f = Get-Actions $svc $shape[1] $shape[2]
+            $before = Read $f.Actions
+            [QakFake.Fault]::Reset(); [QakFake.Fault]::FailAt = 3; [QakFake.Fault]::FailFrom = $true
+            $ok = Apply $f.Actions 'OldKeys'
+            [QakFake.Fault]::Reset()
+            $now = Read $f.Actions
+            $msg = Outcome $ok $before $now
+            Check (-not $ok -and (Same (KeysOf $svc $IdW) 'Alt+Down') -and (Same (KeysOf $svc $IdP) 'Alt+Up') -and (Classify $now) -ne 'Blocked') "C17 ${name}: undo fails as well: quick-add still works, on Alt+Down / Alt+Up"
+            Check ($msg -like 'Supervertaler could change only some*' -and $msg -like '*Alt+Down*' -and $msg -like '*Alt+Up*') "C18 ${name}: and the message says so, with the keys quick-add is on: $($msg.Substring(0, [Math]::Min(90, $msg.Length)))..."
+            # A change that does not take, without an error: put back as well.
+            $svc = New-Service 'Alt+Down' 'Alt+Up' 'Ctrl+Shift+Down' 'Ctrl+Shift+Up'
+            $f = Get-Actions $svc $shape[1] $shape[2]
+            [QakFake.Fault]::Reset(); [QakFake.Fault]::IgnoreId = $IdP
+            $ok = Apply $f.Actions 'OldKeys'
+            [QakFake.Fault]::Reset()
+            Check (-not $ok -and (Same (KeysOf $svc $IdW) 'Alt+Down') -and (Same (KeysOf $svc $IdN) 'Ctrl+Shift+Down')) "C19 ${name}: a change Studio silently drops: reported as not done, the rest put back"
 
             # An action id Studio does not have.
             $svc = New-Service 'Ctrl+Shift+Down' 'Ctrl+Shift+Up' 'Ctrl+Shift+Down' 'Ctrl+Shift+Up'
@@ -323,6 +376,30 @@ namespace QakFake
         }
     }
 
+    'scope' {
+        Write-Host "--- S: where the offer is recorded"
+        function Id([int]$s, [string]$m, [string]$u) { [string]$QT.GetMethod('OfferIdFor', $Any).Invoke($null, @($s, $m, $u)) }
+        $a18 = Id 18 'LAPTOP-A' 'mb'; $a19 = Id 19 'LAPTOP-A' 'mb'; $b18 = Id 18 'LAPTOP-B' 'mb'; $o18 = Id 18 'LAPTOP-A' 'someone'
+        Check ($a18 -ne $a19 -and $a18 -ne $b18 -and $a18 -ne $o18) "S1 a different id per Studio version, computer and Windows user ($a18, $a19, $b18)"
+        Check ($a18 -eq (Id 18 'laptop-a' 'MB')) "S2 the same place gives the same id (case does not matter)"
+        Check ($a18 -like 'quick-add-keys-217-s18-*' -and $a18 -notmatch 'laptop' -and $a18.Length -le 40) "S3 the computer and user go in as a short hash, not by name"
+        $here = [string]$QT.GetProperty('OfferId', $Any).GetValue($null)
+        $major = if ($is19) { 19 } elseif ($is17) { 17 } else { 18 }
+        Check ($here -eq (Id $major $env:COMPUTERNAME $env:USERNAME)) "S4 this build records under Studio $major on this computer ($here)"
+        [void](Use-DataRoot 'scope')
+        $AS = T 'Supervertaler.Trados.Settings.AnnouncementState'
+        function Shown([string]$id) { [bool]$AS.GetMethod('HasBeenShown', $Any).Invoke($null, @($id)) }
+        function Mark([string]$id) { $AS.GetMethod('MarkShown', $Any).Invoke($null, @($id)) | Out-Null }
+        Mark $a18
+        Check (-not (Shown $a19)) "S5 shown in Studio 2024 is still offered in Studio 2026 on the same computer"
+        Check (-not (Shown $b18)) "S6 shown on computer A is still offered on computer B (synced settings folder)"
+        Check (Shown $a18) "S7 shown once in a place is not offered there again"
+        Mark $a18
+        $file = Get-ChildItem -Path (Join-Path $Root 'scope') -Recurse -Filter 'announcements.json' | Select-Object -First 1
+        $text = if ($file) { Get-Content -LiteralPath $file.FullName -Raw } else { '' }
+        Check ($file -and ([regex]::Matches($text, [regex]::Escape($a18))).Count -eq 1 -and $text -notmatch 'LAPTOP') "S8 recorded once, and the synced file names no computer"
+    }
+
     'outside' {
         Write-Host "--- E: outside Studio"
         [void](Use-DataRoot 'outside')
@@ -339,7 +416,7 @@ namespace QakFake
         for ($i = 0; $i -lt 10; $i++) { Pump; Start-Sleep -Milliseconds 30 }
         $text = if (Test-Path $log) { Get-Content $log -Raw } else { '' }
         Check ($text -match '\[QuickAddKeys\] not checked') "E2 the check ran and logged that it could not check"
-        $shown = [bool](T 'Supervertaler.Trados.Settings.AnnouncementState').GetMethod('HasBeenShown', $Any).Invoke($null, @([string](C 'OfferId')))
+        $shown = [bool](T 'Supervertaler.Trados.Settings.AnnouncementState').GetMethod('HasBeenShown', $Any).Invoke($null, @([string]$QT.GetProperty('OfferId', $Any).GetValue($null)))
         Check (-not $shown) "E3 nothing recorded, so it is tried again at the next start"
         Check ([Windows.Forms.Application]::OpenForms.Count -eq 1) "E4 no dialogue opened"
         $form.Close(); $form.Dispose()
@@ -365,6 +442,8 @@ namespace QakFake
         $json = '{"commands":[' +
             '{"phrase":"add term","aliases":["new term"],"action_type":"keystroke","action":"alt+down","description":"Quick-add selection to the write termbases (Alt+Down)","category":"termlens","enabled":true},' +
             '{"phrase":"glossary up","aliases":[],"action_type":"keystroke","action":"Alt + Up","description":"my own","category":"termlens","enabled":true},' +
+            '{"phrase":"project glossary","aliases":[],"action_type":"keystroke","action":"alt+up","description":"Quick-add selection to the project termbase (Alt+Up)","category":"termlens","enabled":true},' +
+            '{"phrase":"add project term","aliases":[],"action_type":"keystroke","action":"alt+down","description":"odd","category":"termlens","enabled":true},' +
             '{"phrase":"undo that","aliases":[],"action_type":"keystroke","action":"ctrl+z","description":"Undo","category":"editing","enabled":true},' +
             '{"phrase":"previous row","aliases":[],"action_type":"keystroke","action":"alt+shift+up","description":"rows","category":"editing","enabled":true}' +
             '],"defaults_version":' + $version + '}'
@@ -375,10 +454,14 @@ namespace QakFake
         $l3 = $loaded | Where-Object { $_.Phrase -eq 'undo that' }
         $l4 = $loaded | Where-Object { $_.Phrase -eq 'previous row' }
         Check ($l1.ActionType -eq 'internal' -and $l1.Action -eq 'quick_add_term' -and $l1.Description -like '*(Ctrl+Shift+Down)') "F4 a saved 'add term' that pressed Alt+Down now runs quick-add (description updated)"
-        Check ($l2.ActionType -eq 'internal' -and $l2.Action -eq 'quick_add_project_term' -and $l2.Description -eq 'my own') "F5 the user's own command on 'Alt + Up' too, their description kept"
+        $l5 = $loaded | Where-Object { $_.Phrase -eq 'project glossary' }
+        $l6 = $loaded | Where-Object { $_.Phrase -eq 'add project term' }
+        Check ($l2.ActionType -eq 'keystroke' -and $l2.Action -eq 'Alt + Up') "F5 the user's own command pressing Alt+Up (Studio's Focus Previous Row) is left alone"
+        Check ($l5.ActionType -eq 'internal' -and $l5.Action -eq 'quick_add_project_term' -and $l5.Description -like '*(Ctrl+Shift+Up)') "F5b the built-in project command under a new phrase (known by its description) is moved"
+        Check ($l6.ActionType -eq 'keystroke' -and $l6.Action -eq 'alt+down') "F5c 'add project term' pressing the OTHER key is not the built-in one: left alone"
         Check ($l3.Action -eq 'ctrl+z' -and $l4.Action -eq 'alt+shift+up' -and $l4.ActionType -eq 'keystroke') "F6 other keystrokes untouched (Alt+Shift+Up is not Alt+Up)"
         $onDisk = [IO.File]::ReadAllText($path)
-        Check ($onDisk -match 'quick_add_term' -and $onDisk -notmatch '"alt\+down"') "F7 saved, so it happens once"
+        Check ($onDisk -match 'quick_add_term' -and $onDisk -notmatch '\(Alt\+(Down|Up)\)') "F7 saved, so it happens once"
         $before = (Get-Item $path).LastWriteTimeUtc; Start-Sleep -Milliseconds 1100
         [void]$SetT.GetMethod('Load', $Any).Invoke($null, @())
         Check ((Get-Item $path).LastWriteTimeUtc -eq $before) "F8 the next load finds nothing to change and does not write"
