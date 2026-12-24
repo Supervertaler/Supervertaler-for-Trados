@@ -152,6 +152,8 @@ function Use-DataRoot([string]$name) {
 }
 
 try {
+    # Every part, before anything runs: Apply writes to the log, which is in the data folder.
+    [void](Use-DataRoot "case-$Case")
     switch ($Case) {
 
     'defaults' {
