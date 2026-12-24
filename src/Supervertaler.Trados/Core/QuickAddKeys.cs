@@ -117,26 +117,27 @@ namespace Supervertaler.Trados.Core
 
         // ─── The notice ───────────────────────────────────────────────
 
-        internal const string BlockedIntro = "Quick-add shortcuts: one step left";
-        internal const string BlockedMessage =
-            "Ctrl+Shift+Down adds the terms you have selected in the source and target to your write termbases, and " +
-            "Ctrl+Shift+Up adds them to the project termbase. (Until version 217 these were Alt+Down and Alt+Up.)\n\n" +
-            "Trados Studio uses the same two keys for Select Next Row Content and Select Previous Row Content, and " +
-            "Trados wins, so for now they do nothing for Supervertaler. Click Free the keys and Supervertaler removes " +
-            "those two Trados shortcuts. They only extend a text selection into the next or previous row; " +
-            "Alt+Shift+Down and Alt+Shift+Up still select whole rows.\n\n" +
-            "To do it yourself, or to undo it later: " + OptionsPlace + ".";
+        /// <summary>Both notices open with this: what quick-add is, before what changed about it.</summary>
+        private const string WhatChanged =
+            "Quick-add puts a term in your termbase without opening a window: select the term in the source and its " +
+            "translation in the target, then press a shortcut. From version 217 it has new shortcuts:\n\n" +
+            "Ctrl+Shift+Down (was Alt+Down): to your write termbases\n" +
+            "Ctrl+Shift+Up (was Alt+Up): to the project termbase\n\n";
+
+        internal const string BlockedIntro = "New shortcuts for adding terms";
+        internal const string BlockedMessage = WhatChanged +
+            "They don\u2019t work yet, because Trados Studio uses the same keys for Select Next Row Content and Select " +
+            "Previous Row Content, which extend a text selection into the next or previous row. Click Free the keys to " +
+            "remove those two Trados shortcuts.\n\n" +
+            "To undo it later: " + OptionsPlace + ".";
         internal const string BlockedAccept = "Free the keys";
 
-        internal const string OldKeysIntro = "New shortcuts for quick-add";
-        internal const string OldKeysMessage =
-            "Quick-add has new default shortcuts: Ctrl+Shift+Down adds the selected terms to your write termbases, " +
-            "and Ctrl+Shift+Up adds them to the project termbase. When you select terms with Ctrl and the arrow keys, " +
-            "your fingers are already in place, and there is no Alt key to find.\n\n" +
-            "You are still on Alt+Down and Alt+Up, and you are welcome to stay there. To try the new keys, click " +
-            "Switch to the new keys: Supervertaler moves both shortcuts and removes the two Trados shortcuts on the same keys " +
-            "(Select Next Row Content and Select Previous Row Content).\n\n" +
-            "You can change any of them back under " + OptionsPlace + ".";
+        internal const string OldKeysIntro = "New shortcuts for adding terms";
+        internal const string OldKeysMessage = WhatChanged +
+            "You are still on Alt+Down and Alt+Up, and you are welcome to stay there. The new keys are handier if you " +
+            "select terms with Ctrl and the arrow keys. Click Switch to the new keys to move both shortcuts and remove " +
+            "the two Trados shortcuts on the same keys (Select Next Row Content and Select Previous Row Content).\n\n" +
+            "To undo it later: " + OptionsPlace + ".";
         internal const string OldKeysAccept = "Switch to the new keys";
         internal const string OldKeysDecline = "Keep my keys";
 
