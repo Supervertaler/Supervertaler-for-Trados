@@ -115,25 +115,25 @@ try {
     Write-Host "1 Below the threshold nothing is asked"
     Check ($threshold -eq 100000) "the threshold is 100,000 estimated input tokens ($threshold)"
     Check ($null -eq (For2 4200 61000 (MakePrompt ($threshold - 1)) 'claude' 'claude-fable-5-2')) "one token below: no message, even on the dearest model"
-    Check ($null -eq (For2 4200 61000 (New-Object string('x', ($threshold * 4 - 4))) 'claude' 'claude-opus-5-5')) "399,996 characters: no message"
+    Check ($null -eq (For2 4200 61000 (New-Object string('x', ($threshold * 4 - 4))) 'claude' 'claude-opus-5-6')) "399,996 characters: no message"
     Check ($null -eq (For2 12 300 'A short document.' 'openai' 'gpt-6.1-sol')) "an ordinary document: no message"
-    Check ($null -eq (Message2 4200 61000 ($threshold - 1) 'Claude Opus 5.5' $false ([decimal]1.2))) "from the numbers, one below: no message"
+    Check ($null -eq (Message2 4200 61000 ($threshold - 1) 'Claude Opus 5.6' $false ([decimal]1.2))) "from the numbers, one below: no message"
     Check (-not [bool]$mAsks.Invoke($null, @([int]($threshold - 1))) -and [bool]$mAsks.Invoke($null, @([int]$threshold))) "Asks: no at 99,999, yes at 100,000"
 
     Write-Host "2 At the threshold: segments, words, tokens, the model's name and a cost"
-    $at = [string](For2 4200 61000 (MakePrompt $threshold) 'claude' 'claude-opus-5-5')
-    $costAt = Expected 'claude-opus-5-5' $threshold
+    $at = [string](For2 4200 61000 (MakePrompt $threshold) 'claude' 'claude-opus-5-6')
+    $costAt = Expected 'claude-opus-5-6' $threshold
     Check ($at.Length -gt 0) "exactly 100,000 tokens: there is a message"
     Check ($at.Contains("$(N 4200) segments")) "it gives the segments ($(N 4200))"
     Check ($at.Contains("($(N 61000) words)")) "it gives the words ($(N 61000))"
     Check ($at.Contains("about $(N 100000) tokens")) "it gives the tokens (about $(N 100000))"
-    Check ($at.Contains("with Claude Opus 5.5.") -and -not $at.Contains('claude-opus-5-5')) "it names the model as Claude Opus 5.5, not by its id"
+    Check ($at.Contains("with Claude Opus 5.6.") -and -not $at.Contains('claude-opus-5-6')) "it names the model as Claude Opus 5.6, not by its id"
     Check ($costAt -gt 0 -and $at.Contains("Estimated cost: $(Dollars $costAt) with")) "the cost is the price list's: $(Dollars $costAt)"
     Check ($at.Contains("a reply of about $(N $reply) tokens") -and $at.Contains('This is an estimate')) "it says the cost is an estimate, and what reply it counts"
     Check ($at.Contains('AutoPrompt reads all of it')) "it says AutoPrompt reads the whole document"
     Check ($at.EndsWith('Generate the prompt anyway?')) "it ends with the question"
     Check ([string]$check.GetField('Title').GetValue($null) -eq ("Large document " + [char]0x2013 + " AutoPrompt")) "the title is 'Large document - AutoPrompt' with the dash of the other two boxes"
-    $three = [string](For2 4200 61000 (New-Object string('x', ($threshold * 4 - 3))) 'claude' 'claude-opus-5-5')
+    $three = [string](For2 4200 61000 (New-Object string('x', ($threshold * 4 - 3))) 'claude' 'claude-opus-5-6')
     Check ($three.Length -gt 0) "399,997 characters round up to 100,000 tokens: asked"
 
     Write-Host "3 Above it: the token figure is rounded, the cost follows the model"
@@ -148,8 +148,8 @@ try {
     Check ($dearCost -gt $cheapCost -and (Dollars $dearCost) -ne (Dollars $cheapCost) -and -not $cheap.Contains((Dollars $dearCost))) "the two costs differ, the dearer model the higher"
     $viaEstimator = [decimal]$estimator.GetMethod('EstimateCost').Invoke($null, [object[]]@($dearId, [int]$tokens, [int]$reply))
     Check ($viaEstimator -eq $dearCost) "the same figure TokenEstimator.EstimateCost gives ($viaEstimator)"
-    $routed = [string](For2 9000 120000 (MakePrompt $tokens) 'openrouter' 'anthropic/claude-opus-5.5')
-    Check ($routed.Contains("$(Dollars (Expected 'anthropic/claude-opus-5.5' $tokens)) with Claude Opus 5.5.")) "a model reached through OpenRouter is priced and named too"
+    $routed = [string](For2 9000 120000 (MakePrompt $tokens) 'openrouter' 'anthropic/claude-opus-5.6')
+    Check ($routed.Contains("$(Dollars (Expected 'anthropic/claude-opus-5.6' $tokens)) with Claude Opus 5.6.")) "a model reached through OpenRouter is priced and named too"
     $tiny = [string](Message2 9000 120000 $tokens 'Acme Small' $false ([decimal]0.004))
     Check ($tiny.Contains('Estimated cost: less than $0.01 with Acme Small.')) "a cost under one cent is 'less than `$0.01', not `$0.00"
 
@@ -159,11 +159,11 @@ try {
     Check ($unknown.Contains('The cost is not known: acme-model-1 is not in the price list.')) "it says the cost is not known, and for which model"
     Check (-not $unknown.Contains('$')) "there is no dollar figure in it"
     Check ($unknown.Contains("$(N 9000) segments") -and $unknown.Contains("about $(N 131000) tokens") -and $unknown.EndsWith('Generate the prompt anyway?')) "the size and the question are still there"
-    $unknownCloud = [string](For2 9000 120000 (MakePrompt $tokens) 'mistral' 'mistral-large-latest')
-    if ($null -eq (Rates 'mistral-large-latest')) {
+    $unknownCloud = [string](For2 9000 120000 (MakePrompt $tokens) 'mistral' 'mistral-large')
+    if ($null -eq (Rates 'mistral-large')) {
         Check ($unknownCloud.Contains('The cost is not known: Mistral Large is not in the price list.') -and -not $unknownCloud.Contains('$')) "a listed model without a price is named by its display name, with no figure"
     } else {
-        Check ($unknownCloud.Contains("$(Dollars (Expected 'mistral-large-latest' $tokens)) with Mistral Large.")) "Mistral Large is priced from the list"
+        Check ($unknownCloud.Contains("$(Dollars (Expected 'mistral-large' $tokens)) with Mistral Large.")) "Mistral Large is priced from the list"
     }
 
     Write-Host "5 A model on the translator's own computer"

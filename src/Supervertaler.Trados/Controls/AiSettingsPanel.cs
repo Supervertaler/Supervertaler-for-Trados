@@ -1483,8 +1483,8 @@ namespace Supervertaler.Trados.Controls
                             select = cmb.Items.Count - 1;
                     }
                     // Chosen and still offered by the provider, but not in the short
-                    // list (fetched, with "Show all models" off): keep it in view.
-                    if (select == 0 && !string.IsNullOrEmpty(chosen) && _fetchedSource.IsListedModel(providerKey, chosen))
+                    // list (superseded, or fetched with "Show all models" off): keep it in view.
+                    if (select == 0 && !string.IsNullOrEmpty(chosen) && _fetchedSource.IsUsableModel(providerKey, chosen))
                     {
                         cmb.Items.Add(new TaskModelItem(chosen, chosen));
                         select = cmb.Items.Count - 1;

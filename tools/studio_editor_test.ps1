@@ -52,6 +52,10 @@ Check (-not ($probe.GetReferencedAssemblies() | Where-Object { $_.Name -eq 'Sdl.
 })
 
 $plugin = [Reflection.Assembly]::LoadFrom($Dll)
+# Never the real data folder: the code under test writes to the diagnostic log.
+$svData = Join-Path $env:TEMP 'sv-studio-editor-log'
+New-Item -ItemType Directory -Force -Path $svData | Out-Null
+$plugin.GetType('Supervertaler.Core.SupervertalerPaths', $true).GetMethod('Set', [Reflection.BindingFlags]'Public,NonPublic,Static').Invoke($null, @([string]$svData)) | Out-Null
 $se = $plugin.GetType('Supervertaler.Trados.Core.StudioEditor', $true)
 $Static = [Reflection.BindingFlags]'NonPublic,Static'
 $findResolve = $se.GetMethod('FindResolve', $Static)

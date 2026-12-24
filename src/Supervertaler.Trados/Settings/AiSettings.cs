@@ -662,10 +662,21 @@ namespace Supervertaler.Trados.Settings
         }
 
         /// <summary>
+        /// True when a model saved for a task can still be used: it is listed, or it
+        /// was superseded and only left the short list. A superseded model stays in
+        /// the price list because it still answers (see LlmModels); one the provider
+        /// shut down is moved on by <see cref="MoveOffRetiredModels"/> instead. Asking
+        /// the lists alone dropped a chosen Opus 5.5 the day 5.6 took its place.
+        /// </summary>
+        public bool IsUsableModel(string providerKey, string modelId) =>
+            IsListedModel(providerKey, modelId)
+            || (!string.IsNullOrEmpty(modelId) && PricingTable.TryGet(modelId, out _));
+
+        /// <summary>
         /// The model a request of this kind goes to, for the active provider: the
         /// one chosen for the task, or the Translation model when none was chosen,
-        /// when the provider has no models per task, or when the chosen one is no
-        /// longer in the provider's lists. A provider retires models; a stale id
+        /// when the provider has no models per task, or when the chosen one can no
+        /// longer be used (<see cref="IsUsableModel"/>). A provider retires models; a stale id
         /// must never fail a request, nor quietly become some other cheap model.
         /// Stateless: reads the settings, changes nothing.
         /// </summary>
@@ -676,7 +687,7 @@ namespace Supervertaler.Trados.Settings
             var provider = SelectedProvider ?? LlmModels.ProviderOpenAi;
             if (!HasTaskModels(provider)) return main;
             var chosen = GetTaskModelChoice(provider, task);
-            return chosen.Length > 0 && IsListedModel(provider, chosen) ? chosen : main;
+            return chosen.Length > 0 && IsUsableModel(provider, chosen) ? chosen : main;
         }
 
         /// <summary>

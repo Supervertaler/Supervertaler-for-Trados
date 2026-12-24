@@ -650,7 +650,7 @@ public static class ProofreadSegmentTest
             task = Task.Run(() => (Task)View.GetMethod("ProofreadSegmentRun", Any).Invoke(null, new object[] { job, d, done }));
         }, null);
         var sw = Stopwatch.StartNew();
-        f.Show();
+        f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show();
         bool closed = false, seen = false;
         while (sw.ElapsedMilliseconds < 30000)
         {
@@ -854,7 +854,7 @@ public static class ProofreadSegmentTest
             var write = (Button)Field(f, "_write"); var text = (RichTextBox)Field(f, "_text"); var header = (Label)Field(f, "_header");
             var discard = (Button)Field(f, "_discard");
             var token = TokenOf(f);
-            f.Show(); Pump(200);
+            f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(200);
             Check(started == 1, "B the work is started once, when the window is on screen");
             Check(f.Text.StartsWith("Proofread active segment") && f.Text.Contains("segment 12") && !f.Text.Contains("FuzzyFixer"), "B the title is its own (" + f.Text + ")");
             Check((string)Field(f, "_helpTopic") == "trados/ai-proofreader/", "B ? and F1 open the AI Proofreader help page (" + Field(f, "_helpTopic") + ")");
@@ -908,7 +908,7 @@ public static class ProofreadSegmentTest
         }
         {
             var f = Open(d => { throw new InvalidOperationException("boom"); }, null);
-            f.Show(); Pump(100);
+            f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(100);
             var body = ((RichTextBox)Field(f, "_text")).Text;
             Check(body.Contains("Proofread active segment could not start: boom") && !((Button)Field(f, "_write")).Enabled,
                 "B failure: work that cannot even start is reported in the window under this feature's name (" + body + ")");
@@ -1132,7 +1132,7 @@ public static class ProofreadSegmentTest
                 var rr = new RunResult();
                 Task task = null;
                 var f = Open(d => { task = Task.Run(() => (Task)View.GetMethod("ProofreadSegmentRun", Any).Invoke(null, new object[] { waiting, d, (Action<string>)(c => rr.Handed = true) })); }, null);
-                f.Show(); Pump(300);
+                f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(300);
                 f.Close();
                 var sw2 = Stopwatch.StartNew();
                 while (sw2.ElapsedMilliseconds < 10000 && (task == null || !task.IsCompleted)) { Application.DoEvents(); Thread.Sleep(5); }

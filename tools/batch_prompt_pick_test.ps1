@@ -252,7 +252,7 @@ public static class BatchPromptPickTest {
 
         Console.WriteLine("J  mouse wheel over the closed prompt list");
         Rebuild(global, prompts, false);
-        host.Show(); Application.DoEvents();
+        host.StartPosition = FormStartPosition.Manual; host.Location = new System.Drawing.Point(-5000, -5000); host.Show(); Application.DoEvents();
         var shownBefore = Shown;
         var storedBefore = ProjectSettings.Load(ProjectPath).ActivePromptPath;
         _picks = 0;

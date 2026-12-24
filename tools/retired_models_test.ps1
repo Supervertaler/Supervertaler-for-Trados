@@ -80,7 +80,7 @@ try {
     Check ($ai.OpenRouterModel -eq 'qwen/qwen3.8-27b:free') "OpenRouter's withdrawn free Qwen is NOT moved to the paid one (215): $($ai.OpenRouterModel)"
     Check ($ai.MistralModel -eq 'mistral-large') "mistral-large-latest reads back as mistral-large: $($ai.MistralModel)"
     Check ($ai.GetTaskModelChoice('openai', $Prompt) -eq 'gpt-6-luna') "OpenAI AutoPrompt: GPT-4o moved to GPT-6 Luna"
-    Check ($ai.GetTaskModelChoice('claude', $Light) -eq 'claude-sonnet-5-5') "Claude Light: Sonnet 4.5 (retired) moved to Sonnet 5.5"
+    Check ($ai.GetTaskModelChoice('claude', $Light) -eq 'claude-sonnet-5-6') "Claude Light: Sonnet 4.5 (retired) moved to Sonnet 5.6"
     Check ($ai.ClaudeModel -eq 'claude-sonnet-5') "a superseded model that still answers is kept: $($ai.ClaudeModel)"
     Check ($ai.OllamaModel -eq 'gemini-2.5-flash') "a local model is never renamed: $($ai.OllamaModel)"
     Check ($ai.GetSelectedModel() -eq 'gemini-4-carbon') "the Translation model is Carbon"

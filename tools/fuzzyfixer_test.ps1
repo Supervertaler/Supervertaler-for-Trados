@@ -502,7 +502,7 @@ public static class FuzzyFixerTest
             });
         }, null);
         var sw = Stopwatch.StartNew();
-        f.Show();
+        f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show();
         bool closed = false;
         while (sw.ElapsedMilliseconds < 30000)
         {
@@ -674,7 +674,7 @@ public static class FuzzyFixerTest
             var f = Open(d => started++, "This segment is already confirmed. Writing the repair replaces its translation.");
             var write = (Button)Field(f, "_write"); var text = (RichTextBox)Field(f, "_text"); var header = (Label)Field(f, "_header");
             var token = TokenOf(f);
-            f.Show(); Pump(200);
+            f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(200);
             Check(started == 1, "E the work is started once, when the window is on screen");
             Check(f.Text.Contains("FuzzyFixer") && f.Text.Contains("Segment 12"), "E the title names the segment (" + f.Text + ")");
             Check(!write.Enabled, "E while working, Write to target is disabled, so Enter writes nothing");
@@ -716,7 +716,7 @@ public static class FuzzyFixerTest
         {
             var f = Open(d => { }, null);
             var write = (Button)Field(f, "_write"); var text = (RichTextBox)Field(f, "_text");
-            f.Show(); Pump(100);
+            f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(100);
             Check(!((Label)Field(f, "_note")).Visible, "E a draft segment: no warning line");
             Say(f, "ShowProblem", "No translation memory has a match of 70% or higher."); Pump(100);
             Check(!write.Enabled && text.Text.Contains("70% or higher") && ((Label)Field(f, "_header")).Text == "Nothing was written.",
@@ -726,7 +726,7 @@ public static class FuzzyFixerTest
         }
         {
             var f = Open(d => { throw new InvalidOperationException("boom"); }, null);
-            f.Show(); Pump(100);
+            f.StartPosition = FormStartPosition.Manual; f.Location = new System.Drawing.Point(-5000, -5000); f.Show(); Pump(100);
             Check(((RichTextBox)Field(f, "_text")).Text.Contains("boom") && !((Button)Field(f, "_write")).Enabled,
                 "E failure: work that cannot even start is reported in the window, not thrown at Studio");
             f.Close(); f.Dispose();

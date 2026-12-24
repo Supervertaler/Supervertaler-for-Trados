@@ -83,7 +83,7 @@ try {
     $settingsType = $asm.GetType('Supervertaler.Trados.Settings.AiSettings', $true)
     $taskType = $asm.GetType('Supervertaler.Trados.Settings.AiTask', $true)
     $Translation = [Enum]::Parse($taskType, 'Translation'); $Light = [Enum]::Parse($taskType, 'Light'); $Prompt = [Enum]::Parse($taskType, 'PromptWriting')
-    function NewAi { $a = [Activator]::CreateInstance($settingsType); $a.SelectedProvider = 'claude'; $a.ClaudeModel = 'claude-sonnet-5-5'; $a }
+    function NewAi { $a = [Activator]::CreateInstance($settingsType); $a.SelectedProvider = 'claude'; $a.ClaudeModel = 'claude-sonnet-5-6'; $a }
     function ToJson($a) {
         $ser = New-Object System.Runtime.Serialization.Json.DataContractJsonSerializer($settingsType)
         $ms = New-Object System.IO.MemoryStream; $ser.WriteObject($ms, $a); [Text.Encoding]::UTF8.GetString($ms.ToArray())
@@ -95,27 +95,37 @@ try {
 
     Write-Host "A  the resolver"
     $ai = NewAi
-    Check (($ai.GetModelFor($Translation) -eq 'claude-sonnet-5-5') -and ($ai.GetModelFor($Light) -eq 'claude-sonnet-5-5') -and ($ai.GetModelFor($Prompt) -eq 'claude-sonnet-5-5')) "A nothing chosen: every task uses the Translation model"
+    Check (($ai.GetModelFor($Translation) -eq 'claude-sonnet-5-6') -and ($ai.GetModelFor($Light) -eq 'claude-sonnet-5-6') -and ($ai.GetModelFor($Prompt) -eq 'claude-sonnet-5-6')) "A nothing chosen: every task uses the Translation model"
     Check ([object]::ReferenceEquals($ai.ForTask($Light), $ai)) "A nothing chosen: the settings are handed on as they are, no copy"
 
-    $ai.SetTaskModel('claude', $Light, 'claude-opus-5-5')
+    $ai.SetTaskModel('claude', $Light, 'claude-opus-5-6')
     $ai.SetTaskModel('claude', $Prompt, 'claude-fable-5-2')
-    Check (($ai.GetModelFor($Light) -eq 'claude-opus-5-5') -and ($ai.GetModelFor($Prompt) -eq 'claude-fable-5-2') -and ($ai.GetModelFor($Translation) -eq 'claude-sonnet-5-5')) "A a model chosen per task: each task gets its own, Translation is untouched"
-    Check ($ai.GetSelectedModel() -eq 'claude-sonnet-5-5') "A GetSelectedModel still answers with the Translation model"
+    Check (($ai.GetModelFor($Light) -eq 'claude-opus-5-6') -and ($ai.GetModelFor($Prompt) -eq 'claude-fable-5-2') -and ($ai.GetModelFor($Translation) -eq 'claude-sonnet-5-6')) "A a model chosen per task: each task gets its own, Translation is untouched"
+    Check ($ai.GetSelectedModel() -eq 'claude-sonnet-5-6') "A GetSelectedModel still answers with the Translation model"
 
-    $ai.ClaudeModel = 'claude-opus-5-5'
-    Check (($ai.GetModelFor($Translation) -eq 'claude-opus-5-5') -and ($ai.GetModelFor($Prompt) -eq 'claude-fable-5-2')) "A changing Translation (the quick pickers do) leaves a chosen task model alone"
+    $ai.ClaudeModel = 'claude-opus-5-6'
+    Check (($ai.GetModelFor($Translation) -eq 'claude-opus-5-6') -and ($ai.GetModelFor($Prompt) -eq 'claude-fable-5-2')) "A changing Translation (the quick pickers do) leaves a chosen task model alone"
     $ai.SetTaskModel('claude', $Prompt, '')
-    Check ($ai.GetModelFor($Prompt) -eq 'claude-opus-5-5') "A back on 'Follow Translation': the task follows Translation again"
-    $ai.ClaudeModel = 'claude-sonnet-5-5'
+    Check ($ai.GetModelFor($Prompt) -eq 'claude-opus-5-6') "A back on 'Follow Translation': the task follows Translation again"
+    $ai.ClaudeModel = 'claude-sonnet-5-6'
 
     $ai.SelectedProvider = 'openai'
     Check ($ai.GetModelFor($Light) -eq $ai.OpenAiModel) "A another provider has its own choices: none made, so its Translation model"
     $ai.SelectedProvider = 'claude'
-    Check ($ai.GetModelFor($Light) -eq 'claude-opus-5-5') "A back on the first provider: its choice is still there"
+    Check ($ai.GetModelFor($Light) -eq 'claude-opus-5-6') "A back on the first provider: its choice is still there"
+
+    # Superseded, not shut down: out of the short list, still answering and still priced.
+    foreach ($m in 'claude-opus-5-5', 'claude-sonnet-5-5') {
+        foreach ($t in $Light, $Prompt) {
+            $kept = NewAi; $kept.SetTaskModel('claude', $t, $m)
+            Check (-not $kept.IsListedModel('claude', $m) -and ($kept.GetModelFor($t) -eq $m)) "A a superseded model ($m) chosen for $t is still used"
+        }
+    }
+    $kept = NewAi; $kept.SelectedProvider = 'openrouter'; $kept.SetTaskModel('openrouter', $Light, 'anthropic/claude-opus-5.5')
+    Check ($kept.GetModelFor($Light) -eq 'anthropic/claude-opus-5.5') "A and the same through OpenRouter"
 
     $ai.SetTaskModel('claude', $Light, 'claude-retired-model-1')
-    Check ($ai.GetModelFor($Light) -eq 'claude-sonnet-5-5') "A a model the provider no longer lists: the task uses Translation, never a failed request"
+    Check ($ai.GetModelFor($Light) -eq 'claude-sonnet-5-6') "A a model the provider no longer lists: the task uses Translation, never a failed request"
     Check ($ai.GetTaskModelChoice('claude', $Light) -eq 'claude-retired-model-1') "A the stale choice is not thrown away by reading it"
     $fetched = [Activator]::CreateInstance($asm.GetType('Supervertaler.Trados.Settings.FetchedModelEntry', $true))
     $fetched.Provider = 'claude'; $fetched.Id = 'claude-retired-model-1'
@@ -128,28 +138,28 @@ try {
         Check ($x.GetModelFor($Light) -eq $x.GetSelectedModel()) "A ${p}: one endpoint, one model - a task never gets another"
     }
     $x = NewAi; $x.TaskModels = $null
-    Check (($x.GetModelFor($Light) -eq 'claude-sonnet-5-5') -and ($x.GetTaskModelChoice('claude', $Light) -eq '')) "A no list at all (a settings object from an old file): reads as 'Follow Translation'"
-    $x.SetTaskModel('claude', $Light, 'claude-opus-5-5')
-    Check ($x.GetModelFor($Light) -eq 'claude-opus-5-5') "A and a choice can still be stored in it"
-    $x.SetTaskModel('claude', $Translation, 'claude-opus-5-5'); $x.SetTaskModel('', $Light, 'claude-opus-5-5')
+    Check (($x.GetModelFor($Light) -eq 'claude-sonnet-5-6') -and ($x.GetTaskModelChoice('claude', $Light) -eq '')) "A no list at all (a settings object from an old file): reads as 'Follow Translation'"
+    $x.SetTaskModel('claude', $Light, 'claude-opus-5-6')
+    Check ($x.GetModelFor($Light) -eq 'claude-opus-5-6') "A and a choice can still be stored in it"
+    $x.SetTaskModel('claude', $Translation, 'claude-opus-5-6'); $x.SetTaskModel('', $Light, 'claude-opus-5-6')
     Check ($x.TaskModels.Count -eq 1) "A Translation is not a task model, and a blank provider stores nothing"
 
-    $old = FromJson '{"selectedProvider":"claude","claudeModel":"claude-opus-5-5"}'
-    Check (($old.GetModelFor($Light) -eq 'claude-opus-5-5') -and ($old.GetModelFor($Prompt) -eq 'claude-opus-5-5')) "A a settings file written before 209: every task on the model it had"
-    $ai = NewAi; $ai.SetTaskModel('claude', $Light, 'claude-opus-5-5')
+    $old = FromJson '{"selectedProvider":"claude","claudeModel":"claude-opus-5-6"}'
+    Check (($old.GetModelFor($Light) -eq 'claude-opus-5-6') -and ($old.GetModelFor($Prompt) -eq 'claude-opus-5-6')) "A a settings file written before 209: every task on the model it had"
+    $ai = NewAi; $ai.SetTaskModel('claude', $Light, 'claude-opus-5-6')
     $json = ToJson $ai
     $back = FromJson $json
-    Check (($json -match '"taskModels"') -and ($back.GetModelFor($Light) -eq 'claude-opus-5-5')) "A a choice is saved and read back"
+    Check (($json -match '"taskModels"') -and ($back.GetModelFor($Light) -eq 'claude-opus-5-6')) "A a choice is saved and read back"
     Check (-not ((ToJson (NewAi)) -match '"taskModels":\[\{')) "A with nothing chosen, nothing about tasks is written"
 
     $ai.ApiKeys.Claude = 'test-key-not-real'
     $copy = $ai.ForTask($Light)
-    Check ((-not [object]::ReferenceEquals($copy, $ai)) -and ($copy.GetSelectedModel() -eq 'claude-opus-5-5') -and ($copy.SelectedProvider -eq 'claude')) "A settings for a Light task: a copy on the task's model, same provider"
-    Check (($ai.ClaudeModel -eq 'claude-sonnet-5-5') -and ($ai.GetSelectedModel() -eq 'claude-sonnet-5-5')) "A the real settings still say the Translation model"
+    Check ((-not [object]::ReferenceEquals($copy, $ai)) -and ($copy.GetSelectedModel() -eq 'claude-opus-5-6') -and ($copy.SelectedProvider -eq 'claude')) "A settings for a Light task: a copy on the task's model, same provider"
+    Check (($ai.ClaudeModel -eq 'claude-sonnet-5-6') -and ($ai.GetSelectedModel() -eq 'claude-sonnet-5-6')) "A the real settings still say the Translation model"
     Check (($copy.ApiKeys.Claude -eq 'test-key-not-real') -and ($copy.BatchSize -eq $ai.BatchSize)) "A the copy carries the rest of the settings"
     Check ([object]::ReferenceEquals($ai.ForTask($Translation), $ai)) "A settings for Translation: the settings themselves"
 
-    Check (([Activator]::CreateInstance($settingsType)).ClaudeModel -eq 'claude-sonnet-5-5') "A a new installation starts on Sonnet for Claude, although Haiku heads the list"
+    Check (([Activator]::CreateInstance($settingsType)).ClaudeModel -eq 'claude-sonnet-5-6') "A a new installation starts on Sonnet for Claude, although Haiku heads the list"
     $coreModels = $asm.GetType('Supervertaler.Core.LlmModels', $true).GetField('ClaudeModels').GetValue($null)
     Check (($coreModels[0].Id -eq 'claude-haiku-5-5') -and ($coreModels.Count -eq 4)) "A Claude's short list: four models, Haiku 5.5 first ($(($coreModels | ForEach-Object { $_.Id }) -join ', '))"
 
@@ -180,35 +190,43 @@ try {
     $ai = NewAi
     $panel.PopulateFromSettings($ai); [System.Windows.Forms.Application]::DoEvents()
     Check (($cmbLight.SelectedIndex -eq 0) -and ($cmbPrompt.SelectedIndex -eq 0)) "B nothing chosen: both lists stand on their first entry"
-    Check (($cmbLight.Items[0].ToString() -eq 'Follow Translation (Claude Sonnet 5.5)') -and ($cmbPrompt.Items[0].ToString() -eq 'Follow Translation (Claude Sonnet 5.5)')) "B that entry names the Translation model: '$($cmbLight.Items[0])'"
+    Check (($cmbLight.Items[0].ToString() -eq 'Follow Translation (Claude Sonnet 5.6)') -and ($cmbPrompt.Items[0].ToString() -eq 'Follow Translation (Claude Sonnet 5.6)')) "B that entry names the Translation model: '$($cmbLight.Items[0])'"
     Check (($cmbLight.Items.Count -eq $cmbModel.Items.Count + 1) -and $cmbLight.Enabled -and $cmbPrompt.Enabled) "B below it, the provider's models ($($cmbLight.Items.Count - 1))"
 
-    [void](SelectId $cmbModel 'claude-opus-5-5'); [System.Windows.Forms.Application]::DoEvents()
-    Check (($cmbLight.Items[0].ToString() -eq 'Follow Translation (Claude Opus 5.5)') -and ($cmbLight.SelectedIndex -eq 0)) "B Translation changed: the first entry follows it, the selection stays"
+    [void](SelectId $cmbModel 'claude-opus-5-6'); [System.Windows.Forms.Application]::DoEvents()
+    Check (($cmbLight.Items[0].ToString() -eq 'Follow Translation (Claude Opus 5.6)') -and ($cmbLight.SelectedIndex -eq 0)) "B Translation changed: the first entry follows it, the selection stays"
     $saved = NewAi; $panel.ApplyToSettings($saved)
-    Check (($saved.ClaudeModel -eq 'claude-opus-5-5') -and ($saved.GetModelFor($Light) -eq 'claude-opus-5-5') -and (($saved.TaskModels | Measure-Object).Count -eq 0)) "B saved with nothing chosen: no task model stored"
+    Check (($saved.ClaudeModel -eq 'claude-opus-5-6') -and ($saved.GetModelFor($Light) -eq 'claude-opus-5-6') -and (($saved.TaskModels | Measure-Object).Count -eq 0)) "B saved with nothing chosen: no task model stored"
 
-    Check (SelectId $cmbLight 'claude-sonnet-5-5') "B a model can be picked for Light tasks"
+    Check (SelectId $cmbLight 'claude-sonnet-5-6') "B a model can be picked for Light tasks"
     Check (SelectId $cmbPrompt 'claude-fable-5-2') "B and one for AutoPrompt"
-    [void](SelectId $cmbModel 'claude-sonnet-5-5'); [System.Windows.Forms.Application]::DoEvents()
-    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-5') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2')) "B a picked model stays picked when Translation changes"
+    [void](SelectId $cmbModel 'claude-sonnet-5-6'); [System.Windows.Forms.Application]::DoEvents()
+    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-6') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2')) "B a picked model stays picked when Translation changes"
     SelectProvider 'openai'
     Check (($cmbLight.SelectedIndex -eq 0) -and ($cmbPrompt.SelectedIndex -eq 0) -and ($cmbLight.Items[0].ToString() -like 'Follow Translation (*')) "B another provider: its own lists, nothing chosen there"
     SelectProvider 'ollama'
     Check ((-not $cmbLight.Enabled) -and (-not $cmbPrompt.Enabled) -and ($cmbLight.Items.Count -eq 1)) "B a local server: the two lists are greyed out, on 'Follow Translation'"
     SelectProvider 'claude'
-    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-5') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2') -and $cmbLight.Enabled) "B back on the first provider: both choices are still there"
-    [void](SelectId $cmbModel 'claude-opus-5-5')
+    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-6') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2') -and $cmbLight.Enabled) "B back on the first provider: both choices are still there"
+    [void](SelectId $cmbModel 'claude-opus-5-6')
     $saved = NewAi; $panel.ApplyToSettings($saved)
-    Check (($saved.GetModelFor($Translation) -eq 'claude-opus-5-5') -and ($saved.GetModelFor($Light) -eq 'claude-sonnet-5-5') -and ($saved.GetModelFor($Prompt) -eq 'claude-fable-5-2')) "B saved: Translation, Light tasks and AutoPrompt each on its model"
+    Check (($saved.GetModelFor($Translation) -eq 'claude-opus-5-6') -and ($saved.GetModelFor($Light) -eq 'claude-sonnet-5-6') -and ($saved.GetModelFor($Prompt) -eq 'claude-fable-5-2')) "B saved: Translation, Light tasks and AutoPrompt each on its model"
 
     $panel.PopulateFromSettings($saved); [System.Windows.Forms.Application]::DoEvents()
-    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-5') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2') -and ($cmbModel.SelectedItem.Id -eq 'claude-opus-5-5')) "B opened again: the three lists show what was saved"
+    Check (($cmbLight.SelectedItem.Id -eq 'claude-sonnet-5-6') -and ($cmbPrompt.SelectedItem.Id -eq 'claude-fable-5-2') -and ($cmbModel.SelectedItem.Id -eq 'claude-opus-5-6')) "B opened again: the three lists show what was saved"
     $cmbLight.SelectedIndex = 0
-    $saved2 = NewAi; $saved2.SetTaskModel('claude', $Light, 'claude-sonnet-5-5'); $panel.ApplyToSettings($saved2)
-    Check (($saved2.GetTaskModelChoice('claude', $Light) -eq '') -and ($saved2.GetModelFor($Light) -eq 'claude-opus-5-5')) "B put back on the first entry and saved: the stored choice is removed"
+    $saved2 = NewAi; $saved2.SetTaskModel('claude', $Light, 'claude-sonnet-5-6'); $panel.ApplyToSettings($saved2)
+    Check (($saved2.GetTaskModelChoice('claude', $Light) -eq '') -and ($saved2.GetModelFor($Light) -eq 'claude-opus-5-6')) "B put back on the first entry and saved: the stored choice is removed"
+
+    $old55 = NewAi; $old55.SetTaskModel('claude', $Light, 'claude-opus-5-5')
+    SelectProvider 'openai'   # as in a new Settings window: loading then switches provider and fills the lists
+    $panel.PopulateFromSettings($old55); [System.Windows.Forms.Application]::DoEvents()
+    Check ($cmbLight.SelectedItem.Id -eq 'claude-opus-5-5') "B a superseded model chosen for a task stays selected in its list"
+    $saved = NewAi; $panel.ApplyToSettings($saved)
+    Check ($saved.GetModelFor($Light) -eq 'claude-opus-5-5') "B and is still chosen after OK"
 
     $stale = NewAi; $stale.SetTaskModel('claude', $Light, 'claude-retired-model-1')
+    SelectProvider 'openai'
     $panel.PopulateFromSettings($stale); [System.Windows.Forms.Application]::DoEvents()
     Check ($cmbLight.SelectedIndex -eq 0) "B a stored model the provider no longer lists: the list shows 'Follow Translation'"
 

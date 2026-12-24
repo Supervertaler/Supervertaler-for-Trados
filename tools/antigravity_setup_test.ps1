@@ -42,6 +42,10 @@ $script:probed = @{}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Web.Extensions
 $asm = [Reflection.Assembly]::LoadFrom($dll)
+# Never the real data folder: the code under test writes to the diagnostic log.
+$svData = Join-Path $env:TEMP 'sv-antigravity-log'
+New-Item -ItemType Directory -Force -Path $svData | Out-Null
+$asm.GetType('Supervertaler.Core.SupervertalerPaths', $true).GetMethod('Set', [Reflection.BindingFlags]'Public,NonPublic,Static').Invoke($null, @([string]$svData)) | Out-Null
 $T = $asm.GetType('Supervertaler.Trados.Core.AntigravityMcpSetup')
 $D = $asm.GetType('Supervertaler.Trados.Controls.McpConnectDialog')
 if (-not $T) { throw 'AntigravityMcpSetup not found' }

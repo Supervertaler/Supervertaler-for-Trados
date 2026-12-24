@@ -185,7 +185,7 @@ public static class TypeToFilterTest {
         foreach (var c in new[] { plain, hooked }) { for (int i = 0; i < 20; i++) c.Items.Add("prompt " + i); c.SelectedIndex = 5; pane.Controls.Add(c); }
         ComboFilter.Attach(hooked, null);
         int changes = 0; hooked.SelectedIndexChanged += delegate { changes++; };
-        host.Show(); Application.DoEvents();
+        host.StartPosition = FormStartPosition.Manual; host.Location = new System.Drawing.Point(-5000, -5000); host.Show(); Application.DoEvents();
 
         Wheel(plain, -3);
         Check(plain.SelectedIndex != 5, "control: a plain closed list DOES change on the wheel (" + plain.SelectedIndex + "), so the test means something");
@@ -226,7 +226,7 @@ public static class TypeToFilterTest {
         g.Rows.Add(true,  true,  true,  true,  "CONTOSO_XYZ Machines",   "English \u2192 Dutch");
         g.Rows.Add(false, false, false, false, "Glossar Musterwerk",    "German \u2192 English");
         g.Rows.Add(true,  false, false, false, "LEGAL",                 "Dutch \u2192 English");
-        host.Show();
+        host.StartPosition = FormStartPosition.Manual; host.Location = new System.Drawing.Point(-5000, -5000); host.Show();
         g.CurrentCell = g.Rows[1].Cells["colName"]; g.Rows[1].Selected = true;
 
         var r = TermbaseGridFilter.Apply(g, "german", "colName", "colLanguages", Ticks);
@@ -277,7 +277,7 @@ public static class TypeToFilterTest {
         var host2 = new Form { Width = 800, Height = 600 };
         var big = Grid(host2, 0);
         for (int i = 0; i < n; i++) big.Rows.Add(i % 3 == 0, false, false, i % 5 == 0, "Client " + i.ToString("0000"), i % 2 == 0 ? "English \u2192 Dutch" : "German \u2192 English");
-        host2.Show();
+        host2.StartPosition = FormStartPosition.Manual; host2.Location = new System.Drawing.Point(-5000, -5000); host2.Show();
         long worst = 0;
         foreach (var t in new[] { "g", "ge", "ger", "germ", "germa", "german", "german 1", "german 19", "german 199", "" }) {
             var k = Stopwatch.StartNew(); TermbaseGridFilter.Apply(big, t, "colName", "colLanguages", Ticks); worst = Math.Max(worst, k.ElapsedMilliseconds);
