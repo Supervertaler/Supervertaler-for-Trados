@@ -9,17 +9,17 @@
 > (`17.20.199`), with the same tail; headings name only the 2024 and 2026
 > numbers, and the website's changelog page adds the 2022 one.
 
-## [18.20.217 / 19.20.217] – Unreleased
+## [18.20.217 / 19.20.217] – 2026-12-24
 
 ### Added
 
 - ★ **TermLens, EverTM Matches and the segment’s comments now share one Matches tab in the Supervertaler Assistant pane.** It is on in new installations, and Trados Studio offers it once to existing users. The three boxes can be resized and reordered, and the layout and the tab you used last are remembered. To go back, untick **TermLens and EverTM Matches, on a Matches tab** under Settings > General > Supervertaler Assistant pane and restart.
-- **An AI app connected through the MCP server can find your files and folders by name.** Tick **Allow file search** under Settings > AI Settings > External AI assistants (MCP) and list the folders it may search; it is off until you do. It needs the program Everything (voidtools) with its command line tool `es.exe`. File and folder names in those folders are sent to the AI provider you use; what is in the files is not, and nothing can be opened, changed or deleted.
+- **An AI app connected through the MCP server can find your files and folders by name.** Tick **Allow file search** under Settings > AI Settings > External AI assistants (MCP) and list the folders it may search; it is off until you do. It needs the program Everything (voidtools) with its command line tool `es.exe`. Names found there are sent to your AI provider; the contents of files are not, and nothing can be opened, changed or deleted.
 
 ### Changed
 
 - **SuperSearch is a tab of the Supervertaler Assistant pane in new installations.** The tick box that moves it, **SuperSearch, as a tab**, is now under Settings > General > Supervertaler Assistant pane (the section was headed Panels). An existing installation keeps SuperSearch where it is, and is offered the tab once, in the same notice as the Matches tab: either can be turned on without the other, and the change applies after a restart.
-- **Quick-add has new shortcuts: Ctrl+Shift+Down adds the selected terms to your write termbases, Ctrl+Shift+Up to the project termbase.** They replace Alt+Down and Alt+Up, unless you changed those yourself. Trados Studio uses the same keys for Select Next and Previous Row Content, so a one-time notice offers to free them with one click; someone still on Alt+Down and Alt+Up is offered the switch. The voice commands follow whatever keys you use.
+- ★ **Quick-add has new shortcuts: Ctrl+Shift+Down adds the selected terms to your write termbases, Ctrl+Shift+Up to the project termbase.** They replace Alt+Down and Alt+Up, unless you changed those yourself. Trados Studio uses the same keys for Select Next and Previous Row Content, so a one-time notice offers to free them with one click; someone still on Alt+Down and Alt+Up is offered the switch. The voice commands follow whatever keys you use.
 - **EverTM Matches now also shows matches from the project's Studio TMs, unless you switched this off.** **Also show matches from the project's Studio TMs** under the pane's Options is on by default; if you switched it off, it stays off. EverTM's own matches never wait for the Studio TMs.
 - **Connect AI assistant now sets Google Antigravity up in one click.** **Set up Antigravity** (Settings > AI Settings > Connect AI assistant…) downloads the MCP server, registers it in Antigravity's configuration and installs the skill; it used to install the skill only, leaving Antigravity without Supervertaler tools. Other servers in that file are kept and the file is backed up first. Restart Antigravity afterwards.
 - **Claude Opus 5.6 and Claude Sonnet 5.6 replace Opus 5.5 and Sonnet 5.5 in the model lists.** Same prices: $4/$20 and $2/$10 per million tokens. Sonnet 5.6 is the default for a new installation. If you chose a 5.5 model, it stays chosen and keeps working; pick 5.6 from the list to switch. Anthropic keeps what you send to Opus 5.6 for 30 days, unless your organisation has agreed otherwise with Anthropic.
