@@ -11,6 +11,10 @@
 
 ## [18.20.218 / 19.20.218] – Unreleased
 
+### Added
+
+- **Alt+A brings the Supervertaler Assistant pane to the front.** It also works when the pane is behind another tab, such as Translation Results, or tucked away at the side. The pane opens on the tab you used last; on the Chat tab the cursor goes straight to the message box. Press Alt+A again to go back to the segment. You can change the shortcut in Trados Studio under File > Options > Keyboard Shortcuts: **Show Supervertaler Assistant**.
+
 ### Fixed
 
 - **Three windows are no longer cut off on screens with a high display scaling, such as 250%.** On the Reports tab, the segment number no longer covers half of each finding's tick box. In Edit in EverTM, a message at the bottom is shown whole, also when it needs two lines. In Import termbase, the lists of languages and termbases keep their bottom edge.

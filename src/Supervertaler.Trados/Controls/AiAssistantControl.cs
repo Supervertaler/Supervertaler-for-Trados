@@ -2323,6 +2323,18 @@ namespace Supervertaler.Trados.Controls
         }
 
         /// <summary>
+        /// Puts the keyboard in the tab that is open: the message box on Chat; on any other tab the
+        /// row of tabs, where the arrow keys move between them and nothing can be clicked by accident.
+        /// </summary>
+        public void FocusSelectedTab()
+        {
+            if (_tabControl.SelectedTab == _chatPage && _txtInput != null && _txtInput.CanFocus)
+                _txtInput.Focus();
+            else
+                _tabControl.Focus();
+        }
+
+        /// <summary>
         /// Programmatically sets the input text and submits it, as if the user typed it and
         /// pressed Enter. Used by QuickLauncherAction to inject fully-expanded prompt content.
         /// Does nothing if a request is already in progress.

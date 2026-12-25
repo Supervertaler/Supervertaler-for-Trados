@@ -232,6 +232,7 @@ namespace Supervertaler.Trados.Controls
                 // opened by itself.
                 ("Alt+L",          "Show TermLens popup"),
                 ("Alt+P",          "Show TermPicker (list of matches)"),
+                ("Alt+A",          "Show Supervertaler Assistant, or go back to the segment"),
                 ("Alt+S",          "SuperSearch the selection"),
                 ("Alt+W",          "Search the web for the selection"),
                 // Alt+Q, not Ctrl+Q: Studio's "View Internally Source" holds

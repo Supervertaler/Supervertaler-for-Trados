@@ -18421,6 +18421,40 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
         }
 
         /// <summary>
+        /// Alt+A (<see cref="ShowAssistantAction"/>): brings the pane to the front with the keyboard
+        /// in it; when it already has the keyboard, back to the segment.
+        /// </summary>
+        public static void ToggleFocus()
+        {
+            try
+            {
+                if (_control.IsValueCreated && _control.Value.ContainsFocus)
+                {
+                    Core.StudioEditor.Controller?.Activate();
+                    return;
+                }
+
+                // Asked for by type, not _currentInstance: that is null until the pane has started.
+                var pane = Core.StudioEditor.Pane<AiAssistantViewPart>();
+                if (pane == null) return;
+                pane.Activate();
+
+                // In a later tick: Studio is still handling the key here and settles the focus after
+                // us, and an auto-hidden pane has no visible controls until it has slid out.
+                var control = _control.Value;
+                if (control.IsHandleCreated)
+                    control.BeginInvoke((Action)(() =>
+                    {
+                        try { control.FocusSelectedTab(); } catch { }
+                    }));
+            }
+            catch (Exception ex)
+            {
+                Core.DiagnosticLog.WriteAlways("ShowAssistant", ex.GetType().Name + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>
         /// Called by the launcher tab to activate/focus the AI Assistant panel.
         /// </summary>
         public static void Focus()
