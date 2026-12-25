@@ -18444,8 +18444,7 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     _coveredPane = null;
                     Core.TranslationResultsGuard.LeaveBehind(pane);
                     if (covered != null) Core.StudioPanes.Show(view, covered);
-                    if (!Core.StudioPanes.FocusDocument(view, Core.StudioEditor.Controller?.ActiveDocument))
-                        Core.DiagnosticLog.WriteAlways("ShowAssistant", "no document to go back to");
+                    Core.StudioPanes.ReturnToSegment();
                     return;
                 }
 

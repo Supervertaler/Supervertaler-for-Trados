@@ -100,6 +100,13 @@ $threw = $null
 try { $plugin.GetType('Supervertaler.Trados.AiAssistantViewPart', $true).GetMethod('ToggleFocus', $Any).Invoke($null, @()) | Out-Null } catch { $threw = $_ }
 Check ($null -eq $threw) "outside Studio nothing is thrown $threw"
 
+$back = $null; $threw = $null
+try { $back = $plugin.GetType('Supervertaler.Trados.Core.StudioPanes', $true).GetMethod('ReturnToSegment', $Any).Invoke($null, @()) } catch { $threw = $_ }
+Check ($null -eq $threw -and $back -eq $false) "back to the segment outside Studio: false, nothing thrown $threw"
+# Nothing may go back to EditorController.Activate() for this: it does nothing while the Editor view is showing.
+$left = @(Get-ChildItem (Join-Path $repo 'src\Supervertaler.Trados') -Recurse -Filter *.cs | Where-Object { $_.FullName -notmatch '\\(obj|bin)\\' } | Select-String -Pattern 'StudioEditor\.Controller\?*\.Activate\(\)')
+Check ($left.Count -eq 0) "no pane relies on EditorController.Activate() $($left -join ' ')"
+
 # 3. The second press: the covered pane comes back and the document gets the keyboard.
 #    Stand-ins shaped like Studio's docking view, then the real Studio types' members.
 Add-Type -TypeDefinition @"

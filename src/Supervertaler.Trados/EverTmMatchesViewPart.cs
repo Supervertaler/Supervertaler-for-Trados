@@ -718,7 +718,7 @@ namespace Supervertaler.Trados
             {
                 // Typing goes on in the target, as after inserting from Translation Results.
                 if (fromPane)
-                    try { c?.BeginInvoke((Action)(() => { try { StudioEditor.Controller?.Activate(); } catch { } })); } catch { }
+                    try { c?.BeginInvoke((Action)(() => StudioPanes.ReturnToSegment())); } catch { }
             }
         }
     }

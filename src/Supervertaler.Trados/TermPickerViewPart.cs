@@ -167,12 +167,7 @@ namespace Supervertaler.Trados
             if (ctrl == null || ctrl.IsDisposed || !ctrl.IsHandleCreated
                 || !ctrl.Visible || !ctrl.ContainsFocus)
                 return false;
-            try
-            {
-                Core.StudioEditor.Controller?.Activate();
-                return true;
-            }
-            catch { return false; }
+            return Core.StudioPanes.ReturnToSegment();
         }
 
         /// <summary>Persists the pane's column widths (called on shutdown).</summary>

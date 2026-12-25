@@ -432,11 +432,7 @@ namespace Supervertaler.Trados.Controls
                     return true;
                 if (EscapeReturnsFocusToEditor)
                 {
-                    try
-                    {
-                        Core.StudioEditor.Controller?.Activate();
-                    }
-                    catch { /* editor may be mid-transition; Escape just does nothing */ }
+                    Core.StudioPanes.ReturnToSegment();
                     return true;
                 }
             }

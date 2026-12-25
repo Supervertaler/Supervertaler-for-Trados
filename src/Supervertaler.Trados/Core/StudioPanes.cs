@@ -7,7 +7,8 @@ namespace Supervertaler.Trados.Core
 {
     /// <summary>
     /// Studio's own panes in the Editor view: which are in view, bringing one forward, and putting the keyboard back in
-    /// the document. For Alt+A (<see cref="AiAssistantViewPart.ToggleFocus"/>).
+    /// the document. For Alt+A (<see cref="AiAssistantViewPart.ToggleFocus"/>), Esc in the TermPicker pane and inserting
+    /// from the EverTM Matches pane.
     ///
     /// <para><b>Why not <c>EditorController.Activate()</c></b>: it only sets Studio's active VIEW, and does nothing when
     /// the Editor view is already the active one - which it always is when the keyboard is in one of our panes (read
@@ -76,6 +77,25 @@ namespace Supervertaler.Trados.Core
         {
             if (part == null || Find(part.GetType(), "IsInView") != null) return part;
             return Read(part, "IsInitialized") as bool? == true ? Read(part, "ViewPart") : null;
+        }
+
+        /// <summary>
+        /// Puts the keyboard back in the segment, from whichever pane has it. False, with a line in the log, when that
+        /// can't be done. The Assistant's pane is only the way to the Editor view: it is always loaded, open or not.
+        /// </summary>
+        internal static bool ReturnToSegment()
+        {
+            try
+            {
+                var pane = StudioEditor.Pane<AiAssistantViewPart>();
+                if (pane != null && FocusDocument(TranslationResultsGuard.ViewOf(pane), StudioEditor.Controller?.ActiveDocument)) return true;
+                DiagnosticLog.WriteAlways("Panes", "no document to put the keyboard back in");
+            }
+            catch (Exception ex)
+            {
+                try { DiagnosticLog.WriteAlways("Panes", "keyboard not put back in the document: " + ex.GetType().Name + ": " + ex.Message); } catch { }
+            }
+            return false;
         }
 
         static object Read(object o, string name) => o == null ? null : Find(o.GetType(), name)?.GetValue(o);
