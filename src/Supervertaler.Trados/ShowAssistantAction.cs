@@ -9,7 +9,7 @@ namespace Supervertaler.Trados
     /// Keyboard action: Alt+A brings the Supervertaler Assistant pane to the front and puts the
     /// keyboard in it, also when it is behind another pane's tab (Translation Results, which Studio
     /// brings forward by itself at every TM lookup) or auto-hidden. Pressed again while the pane has
-    /// the keyboard, it goes back to the segment.
+    /// the keyboard, it brings back the pane it covered and goes back to the segment.
     ///
     /// <para>No licence check: the pane shows its own notice when there is no licence. No context
     /// menu entry - keyboard only.</para>

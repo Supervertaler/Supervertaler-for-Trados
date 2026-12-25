@@ -18420,23 +18420,38 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
             instance.RefreshMemoryBankDropdown();
         }
 
+        /// <summary>The Studio pane that Alt+A covered, to bring back on the next press.</summary>
+        private static object _coveredPane;
+
         /// <summary>
-        /// Alt+A (<see cref="ShowAssistantAction"/>): brings the pane to the front with the keyboard
-        /// in it; when it already has the keyboard, back to the segment.
+        /// Alt+A (<see cref="ShowAssistantAction"/>) and the voice command "assistant": brings the pane
+        /// to the front with the keyboard in it. When it already has the keyboard: brings back the pane
+        /// it covered, if any, and goes back to the segment.
         /// </summary>
         public static void ToggleFocus()
         {
             try
             {
-                if (_control.IsValueCreated && _control.Value.ContainsFocus)
-                {
-                    Core.StudioEditor.Controller?.Activate();
-                    return;
-                }
-
                 // Asked for by type, not _currentInstance: that is null until the pane has started.
                 var pane = Core.StudioEditor.Pane<AiAssistantViewPart>();
                 if (pane == null) return;
+                object view = null;
+                try { view = Core.TranslationResultsGuard.ViewOf(pane); } catch { }
+
+                if (_control.IsValueCreated && _control.Value.ContainsFocus)
+                {
+                    var covered = _coveredPane;
+                    _coveredPane = null;
+                    Core.TranslationResultsGuard.LeaveBehind(pane);
+                    if (covered != null) Core.StudioPanes.Show(view, covered);
+                    if (!Core.StudioPanes.FocusDocument(view, Core.StudioEditor.Controller?.ActiveDocument))
+                        Core.DiagnosticLog.WriteAlways("ShowAssistant", "no document to go back to");
+                    return;
+                }
+
+                bool wasInView = false;
+                try { wasInView = pane.IsInView; } catch { }
+                var before = wasInView ? null : Core.StudioPanes.InView(view);
                 pane.Activate();
 
                 // In a later tick: Studio is still handling the key here and settles the focus after
@@ -18446,6 +18461,8 @@ Always list the original source filename(s) in the `sources:` frontmatter field.
                     control.BeginInvoke((Action)(() =>
                     {
                         try { control.FocusSelectedTab(); } catch { }
+                        // Already in view: the pane covered by an earlier press, if any, still stands.
+                        if (before != null) _coveredPane = before.Find(p => !Core.StudioPanes.IsInView(p));
                     }));
             }
             catch (Exception ex)

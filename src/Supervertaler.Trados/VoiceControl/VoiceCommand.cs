@@ -134,9 +134,9 @@ namespace Supervertaler.Trados.VoiceControl
         /// 8 = select all (20.192), 9 = numbers / source numbers (#128),
         /// 10 = press enter, 11 = super search / web search (20.198),
         /// 12 = split segment / merge segments (20.204),
-        /// 13 = repair match (FuzzyFixer, 20.208).
+        /// 13 = repair match (FuzzyFixer, 20.208), 14 = assistant (20.218).
         /// </summary>
-        internal const int CurrentDefaultsVersion = 13;
+        internal const int CurrentDefaultsVersion = 14;
 
         public static string CommandsFilePath =>
             Path.Combine(UserDataPath.TradosSettingsDir, "voice_commands.json");
@@ -239,6 +239,10 @@ namespace Supervertaler.Trados.VoiceControl
                 // Said naturally, "SuperSearch" is heard as these two.
                 new VoiceCommand { Phrase = "super search", ActionType = "keystroke", Action = "alt+s", Description = "SuperSearch the selection across the project's files (Alt+S)", Category = "lookup", AddedIn = 11 },
                 new VoiceCommand { Phrase = "web search", Aliases = new List<string> { "search the web" }, ActionType = "keystroke", Action = "alt+w", Description = "Open the selection in the enabled SuperSearch web resources (Alt+W)", Category = "lookup", AddedIn = 11 },
+
+                // Internal, not a keystroke: a keystroke is refused while the cursor is in one of
+                // our panes, and saying it again there is how you go back to the segment.
+                new VoiceCommand { Phrase = "assistant", Aliases = new List<string> { "show assistant" }, ActionType = "internal", Action = "show_assistant", Description = "Bring the Supervertaler Assistant to the front; say it again to go back to the segment (Alt+A)", Category = "view", AddedIn = 14 },
 
                 // Editor font size. Studio's font-adaptation actions ship with NO
                 // default shortcut. One-time setup: File > Options > Keyboard

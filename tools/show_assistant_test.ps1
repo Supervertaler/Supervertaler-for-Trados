@@ -100,7 +100,85 @@ $threw = $null
 try { $plugin.GetType('Supervertaler.Trados.AiAssistantViewPart', $true).GetMethod('ToggleFocus', $Any).Invoke($null, @()) | Out-Null } catch { $threw = $_ }
 Check ($null -eq $threw) "outside Studio nothing is thrown $threw"
 
-# 3. The About window's list
+# 3. The second press: the covered pane comes back and the document gets the keyboard.
+#    Stand-ins shaped like Studio's docking view, then the real Studio types' members.
+Add-Type -TypeDefinition @"
+using System; using System.Collections.Generic;
+public interface IPart { bool IsInView { get; } }
+public class Inner { public object Descriptor { get { return 1; } } }
+public class InnerDoc : Inner { public new string Descriptor { get { return "d"; } } }
+public class Doc { internal InnerDoc InternalDocument { get; set; } public static Doc Make(InnerDoc i) { return new Doc { InternalDocument = i }; } }
+public class Part : IPart { public string Name; public bool Visible; public bool Broken; bool IPart.IsInView { get { if (Broken) throw new InvalidOperationException(); return Visible; } } }
+public interface IDocPart { object Document { get; } }
+public class DocPart : Part, IDocPart { public object D; object IDocPart.Document { get { return D; } } }
+public class ViewBase { public List<Part> ViewParts { get; set; } public Part ActiveViewPart { get; set; } public Part Shown; public void ShowViewPart(Part p, bool selectTab = true) { Shown = selectTab ? p : null; p.Visible = true; } }
+public class EdView : ViewBase { }
+public class PartRef { public Part P; public bool IsInitialized { get { return P != null; } } public Part ViewPart { get { if (P == null) throw new InvalidOperationException("would create it"); return P; } } }
+public class View22 { public List<PartRef> ViewParts { get; set; } public PartRef ActiveViewPart { get; set; } public PartRef Shown; public void ShowViewPart(PartRef r, bool selectTab = true) { Shown = selectTab ? r : null; } }
+"@
+$panes = $plugin.GetType('Supervertaler.Trados.Core.StudioPanes', $true)
+function Call($n, $a) {   # unwrapped: reflection would otherwise be handed PowerShell's own wrappers
+    $raw = New-Object object[] $a.Count
+    for ($i = 0; $i -lt $a.Count; $i++) { $raw[$i] = if ($null -eq $a[$i]) { $null } else { $a[$i].PSObject.BaseObject } }
+    return ,$panes.GetMethod($n, $Any).Invoke($null, $raw)
+}
+$i1 = New-Object InnerDoc; $i2 = New-Object InnerDoc
+$tr = New-Object Part -Property @{ Name = 'TR'; Visible = $true }
+$bad = New-Object Part -Property @{ Name = 'broken'; Broken = $true }
+$as = New-Object Part -Property @{ Name = 'Assistant' }
+$d1 = New-Object DocPart -Property @{ Name = 'one'; Visible = $true; D = $i1 }
+$d2 = New-Object DocPart -Property @{ Name = 'two'; Visible = $true; D = $i2 }
+$v = New-Object EdView; $v.ViewParts = New-Object 'Collections.Generic.List[Part]'
+foreach ($p in $tr, $bad, $as, $d1, $d2) { $v.ViewParts.Add($p) }
+$names = (Call 'InView' @($v) | ForEach-Object { $_ } | ForEach-Object { $_.Name }) -join ','
+Check ($names -eq 'TR,one,two') "panes in view: $names (one that can't be read is skipped)"
+$tr.Visible = $false
+Check ((Call 'Show' @($v, $tr)) -and $v.Shown -eq $tr -and $null -eq $v.ActiveViewPart) "the covered pane is shown, without the keyboard"
+Check ((Call 'FocusDocument' @($v, [Doc]::Make($i2))) -and $v.ActiveViewPart -eq $d2) "with two documents open, the active one gets the keyboard"
+$v.ActiveViewPart = $as
+Check (-not (Call 'FocusDocument' @($v, [Doc]::Make((New-Object InnerDoc))))) "a document without a pane: nothing done"
+Check (-not (Call 'FocusDocument' @($v, $null)) -and -not (Call 'FocusDocument' @($null, [Doc]::Make($i1))) -and -not (Call 'Show' @($null, $tr)) -and $v.ActiveViewPart -eq $as) "no document or no view: nothing done, nothing thrown"
+Check ((Call 'InView' @($null)).Count -eq 0) "no view: no panes"
+
+# Studio 2022: a list of references, one of them to a pane that was never opened
+$r0 = New-Object PartRef; $r1 = New-Object PartRef -Property @{ P = $tr }; $r2 = New-Object PartRef -Property @{ P = $d1 }
+$w = New-Object View22; $w.ViewParts = New-Object 'Collections.Generic.List[PartRef]'
+foreach ($r in $r0, $r1, $r2) { $w.ViewParts.Add($r) }
+$list = Call 'InView' @($w)
+Check ($list.Count -eq 2 -and $list[0] -eq $r1 -and $list[1] -eq $r2) "2022: panes in view, by reference; the unopened one is not created"
+Check ((Call 'Show' @($w, $r1)) -and $w.Shown -eq $r1) "2022: the covered pane is shown"
+Check ((Call 'FocusDocument' @($w, [Doc]::Make($i1))) -and $w.ActiveViewPart -eq $r2) "2022: the document gets the keyboard"
+
+$find = $panes.GetMethod('Find', $Any)
+$platform = [Reflection.Assembly]::LoadFrom((Join-Path $studio 'Sdl.Desktop.Platform.dll'))
+$dock = $platform.GetType('Sdl.Desktop.Platform.AbstractDockingView', $true)
+$apv = $find.Invoke($null, @($dock, 'ActiveViewPart'))
+Check ($null -ne $apv -and $apv.CanWrite) "Studio: ActiveViewPart can be set"
+Check ($null -ne $find.Invoke($null, @($dock, 'ViewParts'))) "Studio: ViewParts"
+Check (@($dock.GetMethods() | Where-Object { $_.Name -eq 'ShowViewPart' -and $_.GetParameters().Length -eq 2 -and $_.GetParameters()[1].Name -eq 'selectTab' }).Count -eq 1) "Studio: ShowViewPart"
+$item = $dock.GetProperty('ViewParts').PropertyType.BaseType.GetGenericArguments()[0]
+$members = @($item.GetProperties() | ForEach-Object { $_.Name })
+Check (($members -contains 'IsInView') -or (($members -contains 'IsInitialized') -and ($members -contains 'ViewPart'))) "Studio: the panes are of a known shape ($($item.Name))"
+Check ($null -ne $platform.GetType('Sdl.Desktop.Platform.IViewPart', $true).GetProperty('IsInView')) "Studio: IsInView"
+$api = [Reflection.Assembly]::LoadFrom((Join-Path $studio 'Sdl.TranslationStudioAutomation.IntegrationApi.dll'))
+Check ($null -ne $find.Invoke($null, @($api.GetType('Sdl.TranslationStudioAutomation.IntegrationApi.Document', $true), 'InternalDocument'))) "Studio: Document.InternalDocument"
+$ed = [Reflection.Assembly]::LoadFrom((Join-Path $studio 'Sdl.TranslationStudio.Editor.dll'))
+$dp = $ed.GetType('Sdl.TranslationStudio.Editor.TranslationEditor.TranslatableDocumentViewPart', $true)
+Check ($null -ne $find.Invoke($null, @($dp, 'Document'))) "Studio: a document pane gives its document"
+
+# 4. The voice command
+$setT = $plugin.GetType('Supervertaler.Trados.VoiceControl.VoiceCommandSet', $true)
+$cmd = @($setT.GetMethod('Defaults', $Any).Invoke($null, @()) | Where-Object { $_.Phrase -eq 'assistant' })
+Check ($cmd.Count -eq 1 -and $cmd[0].ActionType -eq 'internal' -and $cmd[0].Action -eq 'show_assistant') "voice: 'assistant' is a built-in command"
+$exT = $plugin.GetType('Supervertaler.Trados.VoiceControl.VoiceCommandExecutor', $true)
+$ex = [Activator]::CreateInstance($exT, $true)
+Check ($exT.GetField('_internalHandlers', $Any).GetValue($ex).ContainsKey('show_assistant')) "voice: it has a handler"
+$cmdT = $plugin.GetType('Supervertaler.Trados.VoiceControl.VoiceCommand', $true)
+$saved = [Activator]::CreateInstance([Collections.Generic.List``1].MakeGenericType($cmdT))
+$newer = @($setT.GetMethod('NewDefaultsFor', $Any).Invoke($null, @($saved, 13)) | ForEach-Object { $_.Phrase })
+Check (($newer -join ',') -eq 'assistant') "voice: someone with a saved command list gets it, and only it ($($newer -join ','))"
+
+# 5. The About window's list
 $about = [Activator]::CreateInstance($plugin.GetType('Supervertaler.Trados.Controls.AboutDialog', $true), $true); OffScreen $about
 $about.Show(); [Windows.Forms.Application]::DoEvents()
 $rows = @($about.Controls | Where-Object { $_ -is [Windows.Forms.Label] })

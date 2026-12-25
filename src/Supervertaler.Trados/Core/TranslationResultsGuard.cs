@@ -222,23 +222,31 @@ namespace Supervertaler.Trados.Core
         static PropertyInfo _studioWindow;
         static FieldInfo _viewPartField;
 
+        /// <summary>
+        /// Studio's docking view (the Editor view) that holds a pane, or null. The pane's own view (2022, 2024 and 2026
+        /// all keep an internal IViewPart ViewPart, whose View is the Editor view); failing that, Studio's active view
+        /// (2024 and 2026's private StudioWindow).
+        /// </summary>
+        internal static object ViewOf(AbstractViewPartController part)
+        {
+            if (_viewPartField == null)
+                _viewPartField = typeof(AbstractViewPartController).GetField("ViewPart", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            var view = Get(_viewPartField?.GetValue(part), "View");
+            if (view != null) return view;
+            if (_studioWindow == null)
+                _studioWindow = typeof(AbstractViewPartController).GetProperty("StudioWindow", BindingFlags.Instance | BindingFlags.NonPublic);
+            return Get(_studioWindow?.GetValue(part), "ActiveView");
+        }
+
+        /// <summary>The user has just put this pane behind another one (Alt+A): don't bring it back.</summary>
+        internal static void LeaveBehind(AbstractViewPartController part) => Wanted.Remove(part);
+
         /// <summary>Whether Studio's Translation Results is in view; null when that can't be read (then nothing is done).</summary>
         static bool? TranslationResultsInView(AbstractViewPartController part)
         {
             try
             {
-                // The pane's own view (2022, 2024 and 2026 all keep an internal IViewPart ViewPart, whose View is the
-                // Editor view); failing that, Studio's active view (2024 and 2026's private StudioWindow).
-                if (_viewPartField == null)
-                    _viewPartField = typeof(AbstractViewPartController).GetField("ViewPart", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-                var view = Get(_viewPartField?.GetValue(part), "View");
-                if (view == null)
-                {
-                    if (_studioWindow == null)
-                        _studioWindow = typeof(AbstractViewPartController).GetProperty("StudioWindow", BindingFlags.Instance | BindingFlags.NonPublic);
-                    view = Get(_studioWindow?.GetValue(part), "ActiveView");
-                }
-                var parts = Get(view, "ViewParts");
+                var parts = Get(ViewOf(part), "ViewParts");
                 if (parts == null) return null;
                 object tr = null;
                 foreach (var p in parts.GetType().GetProperties())

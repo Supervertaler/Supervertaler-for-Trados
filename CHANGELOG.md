@@ -13,7 +13,7 @@
 
 ### Added
 
-- **Alt+A brings the Supervertaler Assistant pane to the front.** It also works when the pane is behind another tab, such as Translation Results, or tucked away at the side. The pane opens on the tab you used last; on the Chat tab the cursor goes straight to the message box. Press Alt+A again to go back to the segment. You can change the shortcut in Trados Studio under File > Options > Keyboard Shortcuts: **Show Supervertaler Assistant**.
+- **Alt+A brings the Supervertaler Assistant pane to the front.** It also works when the pane is behind another tab, such as Translation Results, or tucked away at the side. The pane opens on the tab you used last; on the Chat tab the cursor goes straight to the message box. Press Alt+A again to go back to the segment; if the Assistant had covered another pane, that pane comes back. With voice commands on, say **"assistant"** to do the same. You can change the shortcut in Trados Studio under File > Options > Keyboard Shortcuts: **Show Supervertaler Assistant**.
 
 ### Fixed
 

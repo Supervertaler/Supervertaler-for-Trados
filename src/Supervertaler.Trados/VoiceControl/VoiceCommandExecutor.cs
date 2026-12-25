@@ -67,6 +67,7 @@ namespace Supervertaler.Trados.VoiceControl
             // (it used to press Alt+Down / Alt+Up).
             _internalHandlers["quick_add_term"] = () => TermLensEditorViewPart.VoiceRunAction<QuickAddTermAction>();
             _internalHandlers["quick_add_project_term"] = () => TermLensEditorViewPart.VoiceRunAction<QuickAddProjectTermAction>();
+            _internalHandlers["show_assistant"] = () => TermLensEditorViewPart.VoiceRunAction<ShowAssistantAction>();
 
             // #125, step 2 of the voice-selection work: recognition only. Reports
             // what Vosk heard after the prefix and what the segment actually

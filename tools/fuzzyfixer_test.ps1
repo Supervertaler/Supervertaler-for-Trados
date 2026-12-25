@@ -747,8 +747,8 @@ public static class FuzzyFixerTest
         Check(repairCmd != null && (string)repairCmd.GetType().GetProperty("Action").GetValue(repairCmd, null) == "ctrl+alt+f",
             "F the built-in voice command \"repair match\" presses Ctrl+Alt+F");
         var current = (int)voice.GetField("CurrentDefaultsVersion", Any).GetValue(null);
-        Check(repairCmd != null && (int)repairCmd.GetType().GetProperty("AddedIn", Any).GetValue(repairCmd, null) == current,
-            "F it is marked as new in defaults version " + current + ", so existing users get it too");
+        Check(repairCmd != null && (int)repairCmd.GetType().GetProperty("AddedIn", Any).GetValue(repairCmd, null) > 0 && (int)repairCmd.GetType().GetProperty("AddedIn", Any).GetValue(repairCmd, null) <= current,
+            "F it is no newer than defaults version " + current + ", so existing users get it too");
 
         const int CtrlAltF = (int)(Keys.Control | Keys.Alt | Keys.F);
         var owners = new List<string>();

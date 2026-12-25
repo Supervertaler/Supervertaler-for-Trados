@@ -62,7 +62,7 @@ namespace Supervertaler.Trados.VoiceControl
                 Padding = new Padding(UiScale.Pixels(8), UiScale.Pixels(6), UiScale.Pixels(8), 0),
                 Text = "Keystroke actions send a chord to Studio (e.g. \"ctrl+enter\", \"alt+shift+t\", \"f3\") – any Studio or " +
                        "Supervertaler shortcut works. Internal actions call the plugin directly: insert_term_1…insert_term_9, " +
-                       "term_picker, termlens_popup, quick_add_term, quick_add_project_term, navigate_next, navigate_previous, stop_listening, select_phrase, " +
+                       "term_picker, termlens_popup, quick_add_term, quick_add_project_term, show_assistant, navigate_next, navigate_previous, stop_listening, select_phrase, " +
                        "select_source_phrase, delete_selection, dictate_on, dictate_off, dictate_toggle. " +
                        "A phrase ending in {phrase} takes the words spoken after it as its argument. " +
                        "The recogniser only listens for the words below, so prefer distinctive ones: every word here " +
